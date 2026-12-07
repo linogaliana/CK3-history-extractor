@@ -10,6 +10,11 @@ use super::{
 };
 
 use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::parquet_export::{rows_from_map, write_table};
+
+use std::{error::Error, fs, path::Path};
 
 /// Returns a reference to the object with the given key in the map, or inserts a dummy object if it does not exist and returns a reference to that.
 fn get_or_insert_dummy<T: DummyInit>(
@@ -300,6 +305,47 @@ impl GameState {
     /// Returns a iterator over the titles
     pub fn get_title_iter(&self) -> HashMapIter<GameId, Shared<Title>> {
         self.titles.iter()
+    }
+
+    /// Writes every entity table of the game state as a Parquet file into `dir`.
+    pub fn write_parquet(&self, dir: &Path) -> Result<(), Box<dyn Error>> {
+        fs::create_dir_all(dir)?;
+        write_table(
+            &dir.join("characters.parquet"),
+            rows_from_map(self.characters.iter()),
+        )?;
+        write_table(&dir.join("titles.parquet"), rows_from_map(self.titles.iter()))?;
+        write_table(&dir.join("faiths.parquet"), rows_from_map(self.faiths.iter()))?;
+        write_table(
+            &dir.join("cultures.parquet"),
+            rows_from_map(self.cultures.iter()),
+        )?;
+        write_table(
+            &dir.join("dynasties.parquet"),
+            rows_from_map(self.dynasties.iter()),
+        )?;
+        write_table(
+            &dir.join("memories.parquet"),
+            rows_from_map(self.memories.iter()),
+        )?;
+        write_table(
+            &dir.join("artifacts.parquet"),
+            rows_from_map(self.artifacts.iter()),
+        )?;
+        let traits: Vec<Value> = self
+            .traits_lookup
+            .iter()
+            .enumerate()
+            .map(|(index, name)| json!({"id": index, "name": name.as_str()}))
+            .collect();
+        write_table(&dir.join("traits.parquet"), traits)?;
+        let meta = vec![json!({
+            "current_date": self.get_current_date(),
+            "current_year": self.current_year,
+            "offset_date": self.offset_date,
+        })];
+        write_table(&dir.join("meta.parquet"), meta)?;
+        Ok(())
     }
 }
 

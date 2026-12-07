@@ -2,7 +2,7 @@ use clap::Parser;
 use human_panic::setup_panic;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use serde::Serialize;
-use serde_json;
+use serde_json::{self, Value};
 use std::{
     env, fs,
     io::{stdin, stdout, IsTerminal},
@@ -36,6 +36,10 @@ use args::Args;
 
 /// A submodule for handling Steam integration
 mod steam;
+
+/// A submodule that writes the extracted entities as Parquet files for DuckDB frontends.
+mod parquet_export;
+use parquet_export::write_table;
 
 /// The name of the file to dump the game state to.
 const DUMP_FILE: &str = "game_state.json";
@@ -108,7 +112,7 @@ fn main() {
         for path in progress_bar.wrap_iter(include_paths.iter().rev()) {
             let loc_path = path.clone() + "/localization/" + args.language;
             localizer.add_from_path(loc_path);
-            if !args.no_vis && !args.json_only && map.is_none() {
+            if !args.no_vis && !args.json_only && args.parquet.is_none() && map.is_none() {
                 let map_data = path.clone() + "/map_data";
                 let p = Path::new(&map_data);
                 if p.exists() && p.is_dir() {
@@ -133,19 +137,43 @@ fn main() {
     progress_bar.finish_with_message("Save parsing complete");
     //prepare things for rendering
     game_state.localize(&mut localizer);
-    if args.json_only {
+    if args.json_only || args.parquet.is_some() {
         for player in players.iter_mut() {
             player.localize(&mut localizer);
         }
-        let out_dir = args.output.clone().unwrap_or_else(|| ".".to_string());
-        let out_path = Path::new(&out_dir).join(JSON_EXTRACT_FILE);
-        let extract = JsonExtract {
-            players: &players,
-            game_state: &game_state,
-        };
-        let json = serde_json::to_string(&extract).unwrap();
-        fs::write(&out_path, json).unwrap();
-        println!("Extracted data written to {}", out_path.display());
+        if args.json_only {
+            let out_dir = args.output.clone().unwrap_or_else(|| ".".to_string());
+            let out_path = Path::new(&out_dir).join(JSON_EXTRACT_FILE);
+            let extract = JsonExtract {
+                players: &players,
+                game_state: &game_state,
+            };
+            let json = serde_json::to_string(&extract).unwrap();
+            fs::write(&out_path, json).unwrap();
+            println!("Extracted data written to {}", out_path.display());
+        }
+        if let Some(dir) = &args.parquet {
+            let dir = Path::new(dir);
+            game_state.write_parquet(dir).unwrap();
+            let mut player_rows: Vec<Value> = Vec::new();
+            let mut lineage_rows: Vec<Value> = Vec::new();
+            for player in players.iter() {
+                let value = serde_json::to_value(player).unwrap();
+                if let Some(nodes) = value["lineage"].as_array() {
+                    for (position, node) in nodes.iter().enumerate() {
+                        let mut node = node.clone();
+                        if let Value::Object(fields) = &mut node {
+                            fields.insert("player_id".to_string(), Value::from(player.id));
+                            fields.insert("position".to_string(), Value::from(position));
+                        }
+                        lineage_rows.push(node);
+                    }
+                }
+                player_rows.push(value);
+            }
+            write_table(&dir.join("players.parquet"), player_rows).unwrap();
+            write_table(&dir.join("lineage.parquet"), lineage_rows).unwrap();
+        }
         return;
     }
     let grapher;

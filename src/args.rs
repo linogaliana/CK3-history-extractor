@@ -170,6 +170,13 @@ pub struct Args {
     )]
     /// Only parse the save file and write the extracted data to a JSON file (ck3_extract.json) for external frontends. Skips HTML rendering.
     pub json_only: bool,
+    #[arg(
+        long,
+        default_value = None,
+        help = "Write the extracted data as Parquet files (one per entity) into this directory, for DuckDB/DuckDB-WASM frontends. Skips HTML rendering."
+    )]
+    /// Write the extracted data as Parquet files (one per entity) into this directory, for DuckDB/DuckDB-WASM frontends. Skips HTML rendering.
+    pub parquet: Option<String>,
 }
 
 impl Args {
@@ -260,6 +267,7 @@ impl Args {
             no_interaction: false,
             use_internal: false,
             json_only: false,
+            parquet: None,
         }
     }
 }
