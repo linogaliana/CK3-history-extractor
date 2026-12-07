@@ -184,3 +184,11 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+# front-end
+front/node_modules/
+front/dist/
+front/public/data/
+# agent worktrees
+.claude/worktrees/
+# front-end package manifest (the root *.json rule would ignore it)
+!front/package.json

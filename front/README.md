@@ -1,0 +1,28 @@
+# Chronique CK3 — front-end
+
+Site statique qui présente l'histoire d'une partie de Crusader Kings 3 (lignée, personnages, titres,
+dynasties) à partir des fichiers Parquet produits par l'extracteur. Les données sont lues directement
+dans le navigateur grâce à DuckDB-WASM.
+
+## 1. Générer les données
+
+Depuis la racine du dépôt, compiler l'extracteur puis exporter les données de votre sauvegarde :
+
+```sh
+cargo +stable-x86_64-pc-windows-msvc build --release
+ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction
+```
+
+Le dossier `front/public/data/` est ignoré par Git : les données ne sont jamais versionnées.
+
+## 2. Lancer le site
+
+```sh
+cd front
+npm install
+npm run dev
+```
+
+Puis ouvrir l'adresse affichée par Vite (par défaut `http://localhost:5173`).
+
+Pour produire une version statique : `npm run build` (résultat dans `front/dist/`).
