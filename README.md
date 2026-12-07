@@ -79,7 +79,8 @@ And here are the arguments that the utility accepts as of right now:
 7. ```--include %s``` provides the program with a list of mod directories that the program should retrieve data from. These have higher priority than the game path
 8. ```--dump``` makes the tool dump all the extracted data into a json file
 9. ```--no-interaction``` disables automatic output opening and exit prompt
-10. ```--help``` provides a detailed breakdown of the CLI interface
+10. ```--json-only``` only parses the save file and writes the extracted data to a single JSON file named `ck3_extract.json`, placed in the `--output` directory or the current directory if no output path is given. No HTML is rendered, and no graphs, maps or browser windows are produced. The file has two top-level keys: `players` (the player objects) and `game_state` (the parsed game state). It is meant for external frontends.
+11. ```--help``` provides a detailed breakdown of the CLI interface
 
 ## Mod support
 

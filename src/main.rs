@@ -1,6 +1,7 @@
 use clap::Parser;
 use human_panic::setup_panic;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use serde::Serialize;
 use serde_json;
 use std::{
     env, fs,
@@ -38,6 +39,16 @@ mod steam;
 
 /// The name of the file to dump the game state to.
 const DUMP_FILE: &str = "game_state.json";
+
+/// The name of the file written in json-only mode.
+const JSON_EXTRACT_FILE: &str = "ck3_extract.json";
+
+/// The top-level structure written in json-only mode, meant for external frontends.
+#[derive(Serialize)]
+struct JsonExtract<'a> {
+    players: &'a Vec<Player>,
+    game_state: &'a GameState,
+}
 
 /// The interval at which the progress bars should update.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -97,7 +108,7 @@ fn main() {
         for path in progress_bar.wrap_iter(include_paths.iter().rev()) {
             let loc_path = path.clone() + "/localization/" + args.language;
             localizer.add_from_path(loc_path);
-            if !args.no_vis && map.is_none() {
+            if !args.no_vis && !args.json_only && map.is_none() {
                 let map_data = path.clone() + "/map_data";
                 let p = Path::new(&map_data);
                 if p.exists() && p.is_dir() {
@@ -122,6 +133,21 @@ fn main() {
     progress_bar.finish_with_message("Save parsing complete");
     //prepare things for rendering
     game_state.localize(&mut localizer);
+    if args.json_only {
+        for player in players.iter_mut() {
+            player.localize(&mut localizer);
+        }
+        let out_dir = args.output.clone().unwrap_or_else(|| ".".to_string());
+        let out_path = Path::new(&out_dir).join(JSON_EXTRACT_FILE);
+        let extract = JsonExtract {
+            players: &players,
+            game_state: &game_state,
+        };
+        let json = serde_json::to_string(&extract).unwrap();
+        fs::write(&out_path, json).unwrap();
+        println!("Extracted data written to {}", out_path.display());
+        return;
+    }
     let grapher;
     if !args.no_vis {
         grapher = Some(Grapher::new(&game_state));
