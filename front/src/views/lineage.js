@@ -50,7 +50,7 @@ function rulerItem(ruler, index, isCurrent) {
       h(
         'div',
         { class: 'affiliations' },
-        h('span', null, h('span', { class: 'label' }, 'Maison'), ' ', link('dynasty', ruler.house)),
+        h('span', null, h('span', { class: 'label' }, 'Maison'), ' ', link('house', ruler.house)),
         h('span', null, h('span', { class: 'label' }, 'Foi'), ' ', link('faith', ruler.faith)),
         h('span', null, h('span', { class: 'label' }, 'Culture'), ' ', link('culture', ruler.culture)),
       ),
@@ -76,7 +76,7 @@ function rulerItem(ruler, index, isCurrent) {
   );
 }
 
-function lineageSection(player, rulers, metaYear) {
+function lineageSection(player, rulers, metaYear, dynasty) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
   const dynastyName = last.house?.name || player.name;
@@ -95,6 +95,9 @@ function lineageSection(player, rulers, metaYear) {
       { class: 'subtitle' },
       `${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear ?? '?'} à ${currentYear ?? '?'}`,
     ),
+    dynasty && dynasty.id != null
+      ? h('p', { class: 'subtitle' }, 'Dynastie : ', link('dynasty', dynasty))
+      : null,
   );
 
   const stats = h(
@@ -144,6 +147,12 @@ export async function render(root) {
       ORDER BY l.position
     `);
     if (rulers.length === 0) continue;
-    root.append(lineageSection(player, rulers, metaYear));
+    const houseId = rulers[rulers.length - 1].house?.id;
+    const parentRows =
+      houseId != null
+        ? await query(`SELECT parent FROM houses WHERE id = ${sqlId(houseId)}`)
+        : [];
+    const dynasty = parentRows[0]?.parent ?? null;
+    root.append(lineageSection(player, rulers, metaYear, dynasty));
   }
 }

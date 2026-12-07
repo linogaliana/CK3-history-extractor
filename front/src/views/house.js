@@ -1,0 +1,119 @@
+import './titles.css';
+import { query, sqlId } from '../db.js';
+import { h, link, ckDate, ckYear, parseJson, card, chips, stat } from '../ui.js';
+
+// Formats a number for fr-FR display; null or non-numeric shows a dash.
+function num(v) {
+  if (v == null) return '—';
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n).toLocaleString('fr-FR') : '—';
+}
+
+function yearOr(s, fallback) {
+  const y = ckYear(s);
+  return y === null ? fallback : y;
+}
+
+export async function render(root, params) {
+  const sid = sqlId(params.id);
+  const rows = await query(`SELECT * FROM houses WHERE id = ${sid}`);
+  const d = rows[0];
+  if (!d) throw new Error('Maison introuvable');
+  document.title = `Maison ${d.name} — Chronique`;
+
+  const leaders = (Array.isArray(d.leaders) ? d.leaders : []).filter((l) => l && l.id != null);
+  const leaderIds = leaders.map((l) => l.id);
+
+  const [leaderRows, members] = await Promise.all([
+    leaderIds.length
+      ? query(`SELECT id, birth, date, nick FROM characters WHERE id IN (${leaderIds.map((x) => sqlId(x)).join(', ')})`)
+      : Promise.resolve([]),
+    query(
+      `SELECT id, name, nick, birth, date, titles FROM characters WHERE house.id = ${sid} ORDER BY len(titles) DESC, birth LIMIT 40`,
+    ),
+  ]);
+
+  const hasParent = !!(d.parent && d.parent.id != null);
+
+  const header = h(
+    'div',
+    { class: 'page-header' },
+    h('h1', null, `Maison ${d.name}`),
+    hasParent ? h('p', { class: 'subtitle' }, 'Branche de la dynastie ', link('dynasty', d.parent)) : null,
+    d.motto ? h('p', { class: 'subtitle' }, h('em', null, d.motto)) : null,
+    d.found_date ? h('p', { class: 'subtitle' }, `Fondée le ${ckDate(d.found_date)}`) : null,
+  );
+
+  const stats = h(
+    'div',
+    { class: 'stats' },
+    stat('Membres', num(d.members)),
+    stat('Prestige', num(d.prestige)),
+    stat('Prestige total', num(d.prestige_tot)),
+  );
+
+  const perks = parseJson(d.perks);
+  const perkItems = (Array.isArray(perks) ? perks : [])
+    .filter((p) => Array.isArray(p))
+    .map(([name, level]) => `${name} (niveau ${level})`);
+  const perksCard = card('Héritages de la maison', chips(perkItems));
+
+  const leaderById = new Map(leaderRows.map((r) => [r.id, r]));
+  const leaderItems = leaders.map((l) => {
+    const r = leaderById.get(l.id) || {};
+    const by = yearOr(r.birth, '?');
+    const dy = r.date ? yearOr(r.date, '?') : '…';
+    return h(
+      'li',
+      null,
+      link('character', l),
+      ' ',
+      h('span', { class: 'muted' }, `(${by} – ${dy})`),
+      r.nick ? h('span', { class: 'muted' }, ` · ${r.nick}`) : null,
+    );
+  });
+  const leadersCard = card(
+    'Chefs de la maison',
+    leaderItems.length ? h('ol', null, leaderItems) : h('p', { class: 'muted' }, 'Aucun chef connu.'),
+  );
+
+  const thead = h(
+    'thead',
+    null,
+    h(
+      'tr',
+      null,
+      ['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres'].map((x) => h('th', null, x)),
+    ),
+  );
+  const tbody = h(
+    'tbody',
+    null,
+    members.map((m) =>
+      h(
+        'tr',
+        null,
+        h('td', null, link('character', m)),
+        h('td', null, m.nick || '—'),
+        h('td', null, yearOr(m.birth, '—')),
+        h('td', null, m.date ? yearOr(m.date, '—') : '—'),
+        h('td', null, Array.isArray(m.titles) ? m.titles.length : 0),
+      ),
+    ),
+  );
+  const membersCard = card(
+    'Membres notables',
+    members.length ? h('table', { class: 'data' }, thead, tbody) : h('p', { class: 'muted' }, 'Aucun membre connu.'),
+  );
+
+  root.append(
+    h(
+      'div',
+      { class: 'titles-view' },
+      header,
+      stats,
+      h('div', { class: 'grid' }, perksCard, leadersCard),
+      membersCard,
+    ),
+  );
+}

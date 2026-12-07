@@ -51,7 +51,7 @@ function resultList(items, render) {
     : h('p', { class: 'muted' }, 'Aucun résultat.');
 }
 
-function renderResults(q, chars, titles, dyns) {
+function renderResults(q, chars, titles, dyns, houses) {
   const charList = resultList(chars, (c) => {
     const by = ckYear(c.birth);
     const death = c.date ? ckYear(c.date) : null;
@@ -69,12 +69,18 @@ function renderResults(q, chars, titles, dyns) {
     h('li', null, anchor('title', t.id, t.name, q), ' ', tierBadge(t.tier)),
   );
 
-  const dynList = resultList(dyns, (d) =>
+  const dynEntries = [
+    ...dyns.map((d) => ({ kind: 'dynasty', row: d })),
+    ...houses.map((m) => ({ kind: 'house', row: m })),
+  ];
+  const dynList = resultList(dynEntries, ({ kind, row }) =>
     h(
       'li',
       null,
-      anchor('dynasty', d.id, d.name, q),
-      h('span', { class: 'result-context' }, ` ${Number(d.members || 0).toLocaleString('fr-FR')} membres`),
+      anchor(kind, row.id, row.name, q),
+      ' ',
+      h('span', { class: 'badge' }, kind === 'house' ? 'maison' : 'dynastie'),
+      h('span', { class: 'result-context' }, ` ${Number(row.members || 0).toLocaleString('fr-FR')} membres`),
     ),
   );
 
@@ -83,7 +89,7 @@ function renderResults(q, chars, titles, dyns) {
     { class: 'grid' },
     card(`Personnages (${chars.length})`, charList),
     card(`Titres (${titles.length})`, titleList),
-    card(`Dynasties (${dyns.length})`, dynList),
+    card(`Dynasties et maisons (${dynEntries.length})`, dynList),
   );
 }
 
@@ -114,7 +120,7 @@ export async function render(root, params) {
     results.replaceChildren(loading());
     const pat = `ILIKE ('%' || ${sqlString(q)} || '%')`;
     try {
-      const [chars, titles, dyns] = await Promise.all([
+      const [chars, titles, dyns, houses] = await Promise.all([
         query(
           `SELECT id, name, nick, birth, date, house FROM characters WHERE name ${pat} OR nick ${pat} ORDER BY len(titles) DESC LIMIT ${LIMIT}`,
         ),
@@ -122,9 +128,10 @@ export async function render(root, params) {
           `SELECT id, name, tier FROM titles WHERE name ${pat} ORDER BY CASE tier WHEN 'Empire' THEN 0 WHEN 'Kingdom' THEN 1 WHEN 'Duchy' THEN 2 WHEN 'County' THEN 3 WHEN 'Barony' THEN 4 ELSE 5 END, name LIMIT ${LIMIT}`,
         ),
         query(`SELECT id, name, members FROM dynasties WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
+        query(`SELECT id, name, members FROM houses WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
       ]);
       if (my !== seq) return;
-      results.replaceChildren(renderResults(q, chars, titles, dyns));
+      results.replaceChildren(renderResults(q, chars, titles, dyns, houses));
     } catch (err) {
       if (my === seq) results.replaceChildren(errorBox(err));
     }
