@@ -175,7 +175,7 @@ export async function render(root, params) {
     h(
       'p',
       { class: 'character-info' },
-      infoItem('Dynastie', link('dynasty', c.house)),
+      infoItem('Maison', link('house', c.house)),
       infoItem('Foi', link('faith', c.faith)),
       infoItem('Culture', link('culture', c.culture)),
       infoItem('Suzerain', link('character', c.liege)),

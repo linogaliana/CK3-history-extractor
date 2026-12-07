@@ -31,6 +31,9 @@ function resolveRoute(hash) {
   if (kind === 'dynasty' && segs.length === 2) {
     return { load: () => import('./views/dynasty.js'), params: { id } };
   }
+  if (kind === 'house' && segs.length === 2) {
+    return { load: () => import('./views/house.js'), params: { id } };
+  }
   if (kind === 'search' && segs.length === 1) {
     const q = new URLSearchParams(search).get('q') ?? '';
     return { load: () => import('./views/search.js'), params: { q } };

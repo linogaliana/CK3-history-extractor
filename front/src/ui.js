@@ -48,7 +48,7 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
-const KIND_PATH = { character: 'character', title: 'title', dynasty: 'dynasty' };
+const KIND_PATH = { character: 'character', title: 'title', dynasty: 'dynasty', house: 'house' };
 
 export function link(kind, ref) {
   if (!ref || ref.id === null || ref.id === undefined) {

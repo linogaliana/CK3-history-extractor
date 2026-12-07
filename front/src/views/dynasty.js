@@ -24,23 +24,22 @@ export async function render(root, params) {
   const leaders = (Array.isArray(d.leaders) ? d.leaders : []).filter((l) => l && l.id != null);
   const leaderIds = leaders.map((l) => l.id);
 
-  const [cadets, leaderRows, members] = await Promise.all([
-    query(`SELECT id, name, members FROM dynasties WHERE parent.id = ${sid} ORDER BY members DESC`),
+  const [houses, leaderRows, members] = await Promise.all([
+    query(
+      `SELECT id, name, members, found_date FROM houses WHERE parent.id = ${sid} ORDER BY members DESC`,
+    ),
     leaderIds.length
       ? query(`SELECT id, birth, date, nick FROM characters WHERE id IN (${leaderIds.map((x) => sqlId(x)).join(', ')})`)
       : Promise.resolve([]),
     query(
-      `SELECT id, name, nick, birth, date, titles FROM characters WHERE house.id = ${sid} ORDER BY len(titles) DESC, birth LIMIT 40`,
+      `SELECT id, name, nick, birth, date, titles, house FROM characters WHERE house.id IN (SELECT id FROM houses WHERE parent.id = ${sid}) ORDER BY len(titles) DESC, birth LIMIT 40`,
     ),
   ]);
-
-  const isCadet = !!(d.parent && d.parent.id != null);
 
   const header = h(
     'div',
     { class: 'page-header' },
-    h('h1', null, isCadet ? `Maison ${d.name}` : `Dynastie ${d.name}`),
-    isCadet ? h('p', { class: 'subtitle' }, 'Branche cadette de ', link('dynasty', d.parent)) : null,
+    h('h1', null, `Dynastie ${d.name}`),
     d.motto ? h('p', { class: 'subtitle' }, h('em', null, d.motto)) : null,
     d.found_date ? h('p', { class: 'subtitle' }, `Fondée le ${ckDate(d.found_date)}`) : null,
   );
@@ -79,14 +78,25 @@ export async function render(root, params) {
     leaderItems.length ? h('ol', null, leaderItems) : h('p', { class: 'muted' }, 'Aucun chef connu.'),
   );
 
-  const cadetsCard = card(
-    'Branches cadettes',
-    cadets.length
+  const housesCard = card(
+    'Maisons',
+    houses.length
       ? h(
           'ul',
           { class: 'result-list' },
-          cadets.map((c) =>
-            h('li', null, link('dynasty', c), ' ', h('span', { class: 'muted' }, `${num(c.members)} membres`)),
+          houses.map((m) =>
+            h(
+              'li',
+              null,
+              link('house', m),
+              ' ',
+              h(
+                'span',
+                { class: 'muted' },
+                `${num(m.members)} membres` +
+                  (ckYear(m.found_date) !== null ? ` · fondée en ${ckYear(m.found_date)}` : ''),
+              ),
+            ),
           ),
         )
       : h('p', { class: 'muted' }, 'Aucune.'),
@@ -98,7 +108,7 @@ export async function render(root, params) {
     h(
       'tr',
       null,
-      ['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres'].map((x) => h('th', null, x)),
+      ['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres', 'Maison'].map((x) => h('th', null, x)),
     ),
   );
   const tbody = h(
@@ -113,6 +123,7 @@ export async function render(root, params) {
         h('td', null, yearOr(m.birth, '—')),
         h('td', null, m.date ? yearOr(m.date, '—') : '—'),
         h('td', null, Array.isArray(m.titles) ? m.titles.length : 0),
+        h('td', null, link('house', m.house)),
       ),
     ),
   );
@@ -127,7 +138,7 @@ export async function render(root, params) {
       { class: 'titles-view' },
       header,
       stats,
-      h('div', { class: 'grid' }, perksCard, leadersCard, cadetsCard),
+      h('div', { class: 'grid' }, perksCard, leadersCard, housesCard),
       membersCard,
     ),
   );

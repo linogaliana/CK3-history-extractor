@@ -13,6 +13,7 @@ const TABLES = [
   'characters',
   'titles',
   'dynasties',
+  'houses',
   'faiths',
   'cultures',
   'memories',
