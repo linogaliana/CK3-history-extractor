@@ -20,7 +20,7 @@ use parser::{process_section, GameState, SaveFile};
 /// A submodule that provides [GameObjectDerived](crate::structures::GameObjectDerived) objects which are serialized and rendered into HTML.
 /// You can think of them like frontend DB view objects into parsed save files.
 mod structures;
-use structures::Player;
+use structures::{GameObjectDerived, Player};
 
 /// The submodule responsible for creating the [minijinja::Environment] and loading of templates.
 mod jinja_env;
@@ -158,16 +158,24 @@ fn main() {
             let mut player_rows: Vec<Value> = Vec::new();
             let mut lineage_rows: Vec<Value> = Vec::new();
             for player in players.iter() {
-                let value = serde_json::to_value(player).unwrap();
-                if let Some(nodes) = value["lineage"].as_array() {
-                    for (position, node) in nodes.iter().enumerate() {
-                        let mut node = node.clone();
-                        if let Value::Object(fields) = &mut node {
-                            fields.insert("player_id".to_string(), Value::from(player.id));
-                            fields.insert("position".to_string(), Value::from(position));
-                        }
-                        lineage_rows.push(node);
+                // nested characters are replaced by their id, so the frontend can join on characters.parquet
+                let mut value = serde_json::to_value(player).unwrap();
+                if let Value::Object(fields) = &mut value {
+                    fields.remove("character");
+                    fields.remove("lineage");
+                    let character_id = player.character.as_ref().map(|c| c.borrow().get_id());
+                    fields.insert("character_id".to_string(), Value::from(character_id));
+                }
+                for (position, node) in player.lineage.iter().enumerate() {
+                    let mut row = serde_json::to_value(node).unwrap();
+                    if let Value::Object(fields) = &mut row {
+                        fields.remove("character");
+                        let character_id = node.get_character().borrow().get_id();
+                        fields.insert("character_id".to_string(), Value::from(character_id));
+                        fields.insert("player_id".to_string(), Value::from(player.id));
+                        fields.insert("position".to_string(), Value::from(position));
                     }
+                    lineage_rows.push(row);
                 }
                 player_rows.push(value);
             }
