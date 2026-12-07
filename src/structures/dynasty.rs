@@ -186,16 +186,11 @@ fn get_prestige(base: &GameObjectMap) -> (f32, f32) {
 }
 
 ///Gets the parent dynasty of the dynasty or house
-///A dynasty entry has `dynasty` set to its own id, so it is never made its own parent
-fn get_parent(
-    base: &GameObjectMap,
-    own_id: GameId,
-    game_state: &mut GameState,
-) -> Option<Shared<Dynasty>> {
+///A dynasty entry has `dynasty` set to its own id: it is then being initialized (mutably borrowed),
+///so `try_get_internal_mut` fails and it is never made its own parent.
+///A house may share its id with its parent dynasty: they live in separate maps, so this is not a self reference.
+fn get_parent(base: &GameObjectMap, game_state: &mut GameState) -> Option<Shared<Dynasty>> {
     let parent_id = base.get("dynasty")?.as_id();
-    if parent_id == own_id {
-        return None;
-    }
     let p = game_state.get_dynasty(&parent_id).clone();
     let m = p.try_get_internal_mut();
     if m.is_err() {
@@ -279,7 +274,7 @@ impl DummyInit for Dynasty {
             self.prestige_tot = res.0;
             self.prestige = res.1;
         }
-        self.parent = get_parent(&base, self.id, game_state);
+        self.parent = get_parent(&base, game_state);
         let (name, prefix) = get_name(&base, self.parent.clone(), game_state);
         if self.name.is_none() {
             self.name = name;
