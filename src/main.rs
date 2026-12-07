@@ -41,6 +41,9 @@ mod steam;
 mod parquet_export;
 use parquet_export::write_table;
 
+/// A submodule that reads the house definitions (names and prefixes) from the game files.
+mod game_files;
+
 /// The name of the file to dump the game state to.
 const DUMP_FILE: &str = "game_state.json";
 
@@ -127,6 +130,11 @@ fn main() {
     let save = SaveFile::open(args.filename.as_str()).unwrap();
     // this is sort of like the first round of filtering where we store the objects we care about
     let mut game_state: GameState = GameState::new();
+    // houses have no name in the save, so their definitions come from the game files
+    // iterated in the same order as the localization, so higher priority paths override
+    for path in include_paths.iter().rev() {
+        game_state.add_house_definitions(game_files::read_house_definitions(path));
+    }
     let mut players: Vec<Player> = Vec::new();
     let progress_bar = ProgressBar::new(save.len() as u64);
     progress_bar.set_style(bar_style.clone());

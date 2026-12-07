@@ -55,6 +55,8 @@ pub struct GameState {
     cultures: HashMap<GameId, Shared<Culture>>,
     /// A dynasty id->Dynasty transform
     dynasties: HashMap<GameId, Shared<Dynasty>>,
+    /// A house id->House transform. Houses use the same struct as dynasties but a separate id space.
+    houses: HashMap<GameId, Shared<Dynasty>>,
     /// A memory id->Memory transform
     memories: HashMap<GameId, Shared<Memory>>,
     /// A artifact id->Artifact transform
@@ -69,6 +71,9 @@ pub struct GameState {
     current_year: Option<u32>,
     /// The date from which data should be considered
     offset_date: Option<u32>,
+    /// House key->(prefix loc key, name loc key) read from the game files, not part of the extract
+    #[serde(skip)]
+    house_names: HashMap<String, (Option<String>, String)>,
 }
 
 impl GameState {
@@ -80,6 +85,7 @@ impl GameState {
             faiths: HashMap::default(),
             cultures: HashMap::default(),
             dynasties: HashMap::default(),
+            houses: HashMap::default(),
             memories: HashMap::default(),
             artifacts: HashMap::default(),
             traits_lookup: Vec::new(),
@@ -87,7 +93,18 @@ impl GameState {
             current_date: None,
             current_year: None,
             offset_date: None,
+            house_names: HashMap::default(),
         }
+    }
+
+    /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
+    pub fn add_house_definitions(&mut self, defs: HashMap<String, (Option<String>, String)>) {
+        self.house_names.extend(defs);
+    }
+
+    /// Gets the game file definition (prefix loc key, name loc key) of a house by its key
+    pub fn get_house_definition(&self, key: &str) -> Option<&(Option<String>, String)> {
+        self.house_names.get(key)
     }
 
     /// Add a lookup table for traits
@@ -168,6 +185,11 @@ impl GameState {
         get_or_insert_dummy(&mut self.dynasties, key)
     }
 
+    /// Get a house by key
+    pub fn get_house(&mut self, key: &GameId) -> Shared<Dynasty> {
+        get_or_insert_dummy(&mut self.houses, key)
+    }
+
     /// Get a memory by key
     pub fn get_memory(&mut self, key: &GameId) -> Shared<Memory> {
         get_or_insert_dummy(&mut self.memories, key)
@@ -215,6 +237,13 @@ impl GameState {
     /// Add a dynasty to the game state
     pub fn add_dynasty(&mut self, value: &GameObjectMap) {
         get_or_insert_dummy_from_value(&mut self.dynasties, value)
+            .get_internal_mut()
+            .init(value, self);
+    }
+
+    /// Add a house to the game state
+    pub fn add_house(&mut self, value: &GameObjectMap) {
+        get_or_insert_dummy_from_value(&mut self.houses, value)
             .get_internal_mut()
             .init(value, self);
     }
@@ -325,6 +354,10 @@ impl GameState {
             rows_from_map(self.dynasties.iter()),
         )?;
         write_table(
+            &dir.join("houses.parquet"),
+            rows_from_map(self.houses.iter()),
+        )?;
+        write_table(
             &dir.join("memories.parquet"),
             rows_from_map(self.memories.iter()),
         )?;
@@ -365,6 +398,9 @@ impl Localizable for GameState {
         }
         for (_, dynasty) in &mut self.dynasties {
             dynasty.get_internal_mut().localize(localization);
+        }
+        for (_, house) in &mut self.houses {
+            house.get_internal_mut().localize(localization);
         }
         for (_, memory) in &mut self.memories {
             memory.get_internal_mut().localize(localization);

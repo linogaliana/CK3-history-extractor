@@ -25,6 +25,8 @@ pub struct Dynasty {
     found_date: Option<GameString>,
     motto: Option<(GameString, Vec<GameString>)>,
     depth: usize,
+    /// Localization key of the name prefix (e.g. "de" in "de Briain"), combined with the name on localize
+    prefix: Option<GameString>,
 }
 
 impl Dynasty {
@@ -183,40 +185,62 @@ fn get_prestige(base: &GameObjectMap) -> (f32, f32) {
     (prestige_tot, prestige)
 }
 
-///Gets the parent dynasty of the dynasty
-fn get_parent(base: &GameObjectMap, game_state: &mut GameState) -> Option<Shared<Dynasty>> {
-    let parent_id = base.get("dynasty");
-    match parent_id {
-        None => None,
-        k => {
-            let p = game_state.get_dynasty(&k.unwrap().as_id()).clone();
-            let m = p.try_get_internal_mut();
-            if m.is_err() {
-                return None;
-            }
-            m.unwrap().register_house();
-            Some(p)
-        }
+///Gets the parent dynasty of the dynasty or house
+///A dynasty entry has `dynasty` set to its own id, so it is never made its own parent
+fn get_parent(
+    base: &GameObjectMap,
+    own_id: GameId,
+    game_state: &mut GameState,
+) -> Option<Shared<Dynasty>> {
+    let parent_id = base.get("dynasty")?.as_id();
+    if parent_id == own_id {
+        return None;
     }
+    let p = game_state.get_dynasty(&parent_id).clone();
+    let m = p.try_get_internal_mut();
+    if m.is_err() {
+        return None;
+    }
+    m.unwrap().register_house();
+    Some(p)
 }
 
-fn get_name(base: &GameObjectMap, parent: Option<Shared<Dynasty>>) -> Option<GameString> {
-    let mut n = base.get("name");
-    if n.is_none() {
-        n = base.get("localized_name");
-        if n.is_none() {
-            if parent.is_none() {
-                return None;
-            }
-            let p = parent.as_ref().unwrap().get_internal();
-            if p.name.is_none() {
-                return None;
-            }
-            //this may happen for dynasties with a house with the same name
-            return Some(p.name.as_ref().unwrap().clone());
+///Gets the name and the name prefix of the dynasty or house
+///The name is looked up in the save, then in the house definitions of the game files, then in the parent dynasty
+fn get_name(
+    base: &GameObjectMap,
+    parent: Option<Shared<Dynasty>>,
+    game_state: &GameState,
+) -> (Option<GameString>, Option<GameString>) {
+    let save_prefix = base.get("prefix").map(|p| p.as_string());
+    if let Some(n) = base.get("name") {
+        return (Some(n.as_string()), save_prefix);
+    }
+    if let Some(n) = base.get("localized_name") {
+        return (Some(n.as_string()), save_prefix);
+    }
+    if let Some(SaveFileValue::String(key)) = base.get("key") {
+        if let Some((def_prefix, def_name)) = game_state.get_house_definition(key.as_str()) {
+            let prefix = save_prefix
+                .or_else(|| def_prefix.as_ref().map(|p| GameString::wrap(p.clone())));
+            return (Some(GameString::wrap(def_name.clone())), prefix);
         }
     }
-    Some(n.unwrap().as_string())
+    if let Some(parent) = parent {
+        //this may happen for dynasties with a house with the same name
+        let p = parent.get_internal();
+        return (p.name.clone(), save_prefix);
+    }
+    (None, save_prefix)
+}
+
+///Uppercases the first character of a string, Unicode-safe
+fn capitalize_first(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
 }
 
 fn get_date(base: &GameObjectMap) -> Option<GameString> {
@@ -242,6 +266,7 @@ impl DummyInit for Dynasty {
             depth: 0,
             motto: None,
             member_list: Vec::new(),
+            prefix: None,
         }
     }
 
@@ -254,10 +279,11 @@ impl DummyInit for Dynasty {
             self.prestige_tot = res.0;
             self.prestige = res.1;
         }
-        self.parent = get_parent(&base, game_state);
-        let name = get_name(&base, self.parent.clone());
+        self.parent = get_parent(&base, self.id, game_state);
+        let (name, prefix) = get_name(&base, self.parent.clone(), game_state);
         if self.name.is_none() {
             self.name = name;
+            self.prefix = prefix;
         }
         self.found_date = get_date(&base);
         if let Some(motto_node) = base.get("motto") {
@@ -372,11 +398,26 @@ impl Renderable for Dynasty {
 
 impl Localizable for Dynasty {
     fn localize(&mut self, localization: &mut Localizer) {
-        if let Some(name) = &self.name {
-            self.name = Some(localization.localize(name.as_str()));
-        } else {
-            return;
-        }
+        let name = match &self.name {
+            Some(name) => localization.localize(name.as_str()),
+            None => return,
+        };
+        self.name = Some(match self.prefix.take() {
+            Some(prefix) => {
+                let prefix = localization.localize(prefix.as_str());
+                // the localized prefix usually ends with a space already, e.g. "ua " or "de "
+                let mut combined: String = prefix.as_str().to_owned();
+                let ends_ok = combined.ends_with(' ')
+                    || combined.ends_with('\'')
+                    || combined.ends_with('\u{2019}');
+                if !ends_ok {
+                    combined.push(' ');
+                }
+                combined.push_str(name.as_str());
+                GameString::wrap(capitalize_first(&combined))
+            }
+            None => name,
+        });
         for perk in self.perks.iter_mut() {
             perk.0 = localization.localize(perk.0.as_str());
         }

@@ -86,11 +86,17 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             for (_, d) in r.as_map().into_iter() {
                 match d.as_object() {
                     SaveFileObject::Map(o) => {
-                        if o.get_name() == "dynasty_house" || o.get_name() == "dynasties" {
+                        // houses and dynasties have separate id spaces, so they must not share a map
+                        let is_house = o.get_name() == "dynasty_house";
+                        if is_house || o.get_name() == "dynasties" {
                             for (_, h) in o.into_iter() {
                                 match h {
                                     SaveFileValue::Object(o) => {
-                                        game_state.add_dynasty(o.as_map());
+                                        if is_house {
+                                            game_state.add_house(o.as_map());
+                                        } else {
+                                            game_state.add_dynasty(o.as_map());
+                                        }
                                     }
                                     _ => {
                                         continue;

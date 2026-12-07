@@ -409,7 +409,7 @@ fn get_dynasty(
     self_id: &GameId,
 ) -> Option<Shared<Dynasty>> {
     if let Some(dynasty_id) = base.get("dynasty_house") {
-        let d = game_state.get_dynasty(&dynasty_id.as_id());
+        let d = game_state.get_house(&dynasty_id.as_id());
         d.get_internal_mut()
             .register_member(game_state.get_character(&self_id));
         return Some(d);
