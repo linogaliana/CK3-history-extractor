@@ -4,17 +4,19 @@ import { h, link, ckDate, ckYear, parseJson, card } from '../ui.js';
 
 const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
+// Keys are lower-case: events come from the save with varying case (Inherited, destroyed, CREATED...).
 const EVENTS = {
-  Inherited: 'Héritage',
-  Created: 'Création',
-  Conquest: 'Conquête',
+  inherited: 'Héritage',
+  created: 'Création',
   conquest: 'Conquête',
-  Usurped: 'Usurpation',
-  Granted: 'Concession',
-  Destroyed: 'Destruction',
-  Abdicated: 'Abdication',
-  Election: 'Élection',
-  'Leased out': 'Bail',
+  conquered: 'Conquête',
+  usurped: 'Usurpation',
+  granted: 'Concession',
+  destroyed: 'Destruction',
+  abdicated: 'Abdication',
+  election: 'Élection',
+  elected: 'Élection',
+  'leased out': 'Bail',
 };
 const VASSAL_LIMIT = 50;
 const HISTORY_LIMIT = 200;
@@ -119,7 +121,8 @@ function historyCard(raw) {
   const shown = truncated ? entries.slice(-HISTORY_LIMIT) : entries;
 
   const items = shown.map((e) => {
-    const label = e.event ? (has(EVENTS, e.event) ? EVENTS[e.event] : String(e.event)) : '';
+    const key = e.event ? String(e.event).toLowerCase() : '';
+    const label = e.event ? (has(EVENTS, key) ? EVENTS[key] : String(e.event)) : '';
     return h(
       'li',
       null,

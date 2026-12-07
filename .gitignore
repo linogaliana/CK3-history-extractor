@@ -192,3 +192,4 @@ front/public/data/
 .claude/worktrees/
 # front-end package manifest (the root *.json rule would ignore it)
 !front/package.json
+!front/package-lock.json

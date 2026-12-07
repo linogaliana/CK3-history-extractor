@@ -4,6 +4,7 @@ import { h, link, ckDate, ckYear, parseJson, card, stat, chips } from '../ui.js'
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
+const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie' };
 const RESOURCES = [
   ['gold', 'Or'],
   ['prestige', 'Prestige'],
@@ -241,7 +242,7 @@ export async function render(root, params) {
               'li',
               null,
               tier
-                ? h('span', { class: `badge tier-${tier.toLowerCase()}` }, tier)
+                ? h('span', { class: `badge tier-${tier.toLowerCase()}` }, TIER_FR[tier] ?? tier)
                 : null,
               link('title', ref),
             ),
