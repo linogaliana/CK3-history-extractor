@@ -51,7 +51,11 @@ fn handle_stack(
     result: &mut String,
 ) {
     // sanity check?
-    if start > result.len() || *end > result.len() {
+    if start > result.len()
+        || *end > result.len()
+        || !result.is_char_boundary(start)
+        || !result.is_char_boundary(*end)
+    {
         return;
     }
     //TODO add more handling, will improve the accuracy of localization, especially for memories
@@ -137,7 +141,8 @@ fn resolve_stack(str: &GameString) -> GameString {
                     }
                 }
             }
-            ind += 1;
+            // byte offset, since it is used to slice `value`
+            ind += c.len_utf8();
         }
     }
     return GameString::wrap(value);
@@ -343,6 +348,13 @@ mod tests {
         let mut end = 10;
         handle_stack(stack, start, &mut end, &mut result);
         assert_eq!(result, "Trait test");
+    }
+
+    #[test]
+    fn test_non_ascii_before_call() {
+        let input = "Né à Dublin [GetTrait(trait_test).GetName()] é";
+        let result = resolve_stack(&GameString::wrap(input.to_owned()));
+        assert_eq!(result.as_str(), "Né à Dublin Trait test é");
     }
 
     #[test]
