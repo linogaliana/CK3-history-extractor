@@ -214,7 +214,7 @@ function relationCell(ruler, index, rulers, cache) {
   if (!person) return h('span', { class: 'muted' }, 'Sans lien direct');
   // French elision: "Fils d'Airleid", "Fille d'Íte"
   const name = person?.name ?? '';
-  const elide = /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(name.normalize('NFC'));
+  const elide = /^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(name.normalize('NFC'));
   return [label, elide ? ' d’' : ' de ', link('character', person)];
 }
 
@@ -336,7 +336,7 @@ function lineageSection(player, rulers, metaYear, dynasty, cache) {
   const header = h(
     'header',
     { class: 'page-header' },
-    h('h1', null, `La lignée ${/^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`),
+    h('h1', null, `La lignée ${/^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`),
     h(
       'p',
       { class: 'subtitle' },
