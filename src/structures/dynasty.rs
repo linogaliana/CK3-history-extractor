@@ -204,6 +204,7 @@ fn get_parent(base: &GameObjectMap, game_state: &mut GameState) -> Option<Shared
 ///The name is looked up in the save, then in the house definitions of the game files, then in the parent dynasty
 fn get_name(
     base: &GameObjectMap,
+    own_id: GameId,
     parent: Option<Shared<Dynasty>>,
     game_state: &GameState,
 ) -> (Option<GameString>, Option<GameString>) {
@@ -219,6 +220,15 @@ fn get_name(
             let prefix = save_prefix
                 .or_else(|| def_prefix.as_ref().map(|p| GameString::wrap(p.clone())));
             return (Some(GameString::wrap(def_name.clone())), prefix);
+        }
+    }
+    // a dynasty created during the game has no definition, but its main house shares its id and name
+    // (for a house, the entry with its own id is itself, mutably borrowed during init, so it is skipped)
+    if let Some(house) = game_state.find_house(&own_id) {
+        if let Ok(h) = house.try_borrow() {
+            if h.name.is_some() {
+                return (h.name.clone(), h.prefix.clone().or(save_prefix));
+            }
         }
     }
     if let Some(parent) = parent {
@@ -275,7 +285,7 @@ impl DummyInit for Dynasty {
             self.prestige = res.1;
         }
         self.parent = get_parent(&base, game_state);
-        let (name, prefix) = get_name(&base, self.parent.clone(), game_state);
+        let (name, prefix) = get_name(&base, self.id, self.parent.clone(), game_state);
         if self.name.is_none() {
             self.name = name;
             self.prefix = prefix;

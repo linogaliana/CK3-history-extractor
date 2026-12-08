@@ -190,6 +190,11 @@ impl GameState {
         get_or_insert_dummy(&mut self.houses, key)
     }
 
+    /// Get a house by key without inserting a dummy if it is unknown
+    pub fn find_house(&self, key: &GameId) -> Option<Shared<Dynasty>> {
+        self.houses.get(key).cloned()
+    }
+
     /// Get a memory by key
     pub fn get_memory(&mut self, key: &GameId) -> Shared<Memory> {
         get_or_insert_dummy(&mut self.memories, key)

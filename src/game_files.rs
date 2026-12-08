@@ -1,29 +1,32 @@
-//! A submodule that reads the historical house definitions from the CK3 game files (`common/dynasty_houses`).
-//! Houses in a save carry only their key (e.g. `house_british_isles_briain`), their names live in these files.
+//! A submodule that reads the dynasty and house definitions from the CK3 game files
+//! (`common/dynasties` and `common/dynasty_houses`).
+//! Historical dynasties and houses in a save carry only their key (e.g. `100009` or
+//! `house_british_isles_briain`), their names live in these files. Dynasty keys are numbers and
+//! house keys are identifiers, so both fit in one map.
 use crate::types::HashMap;
 
 use std::{fs, path::Path};
 
-/// Reads every `*.txt` file in `<game_path>/common/dynasty_houses/` and returns house key -> (prefix loc key, name loc key).
-/// Returns an empty map if the directory does not exist.
+/// Reads every `*.txt` file in `<game_path>/common/dynasty_houses/` and `<game_path>/common/dynasties/`
+/// and returns key -> (prefix loc key, name loc key). Missing directories are skipped.
 pub fn read_house_definitions(game_path: &str) -> HashMap<String, (Option<String>, String)> {
     let mut out = HashMap::default();
-    let dir = Path::new(game_path)
-        .join("common")
-        .join("dynasty_houses");
-    let entries = match fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(_) => return out,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("txt") {
-            continue;
-        }
-        if let Ok(bytes) = fs::read(&path) {
-            let raw = String::from_utf8_lossy(&bytes);
-            let text = raw.trim_start_matches('\u{feff}');
-            parse_house_definitions(text, &mut out);
+    for sub in ["dynasties", "dynasty_houses"] {
+        let dir = Path::new(game_path).join("common").join(sub);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => continue,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("txt") {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&path) {
+                let raw = String::from_utf8_lossy(&bytes);
+                let text = raw.trim_start_matches('\u{feff}');
+                parse_house_definitions(text, &mut out);
+            }
         }
     }
     out
@@ -116,6 +119,13 @@ mod tests {
             Some(&(Some("dynnp_de".to_owned()), "dynn_Chiny".to_owned()))
         );
         assert_eq!(out.get("house_x"), Some(&(None, "dynn_X".to_owned())));
+    }
+
+    #[test]
+    fn parses_numeric_dynasty_keys() {
+        let mut out = HashMap::default();
+        parse_house_definitions("100009 = {\n\tname = \"dynn_DA_l_gCais\"\n\tculture = \"irish\"\n}\n", &mut out);
+        assert_eq!(out.get("100009"), Some(&(None, "dynn_DA_l_gCais".to_owned())));
     }
 
     #[test]
