@@ -715,8 +715,9 @@ impl Serialize for Character {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Character", 30)?;
+        let mut state = serializer.serialize_struct("Character", 31)?;
         state.serialize_field("name", &self.get_name())?;
+        state.serialize_field("female", &self.female)?;
         state.serialize_field("nick", &self.nick)?;
         state.serialize_field("birth", &self.birth)?;
         state.serialize_field("dead", &self.dead)?;
