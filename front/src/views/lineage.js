@@ -1,10 +1,23 @@
 import './lineage.css';
 import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, card, stat, chips } from '../ui.js';
+import { h, link, ckDate, ckYear, card, stat } from '../ui.js';
+
+const MAX_GENERATIONS = 8;
+const BATCH_SIZE = 500;
 
 const ROMAN = [
   ['M', 1000], ['CM', 900], ['D', 500], ['CD', 400], ['C', 100], ['XC', 90],
   ['L', 50], ['XL', 40], ['X', 10], ['IX', 9], ['V', 5], ['IV', 4], ['I', 1],
+];
+
+const TABLE_HEADERS = [
+  'N°',
+  'Souverain',
+  'Règne',
+  'Naissance',
+  'Mort',
+  'Lien avec le prédécesseur',
+  'Maison',
 ];
 
 function roman(n) {
@@ -19,71 +32,302 @@ function roman(n) {
   return out;
 }
 
-function lifeSpan(ruler) {
-  const birth = ckYear(ruler.birth) ?? '?';
-  let death;
-  if (ruler.dead) death = ckYear(ruler.death) ?? '?';
-  else death = 'aujourd’hui';
+// Ids from a LIST ref column (array of {id, name}), null-safe.
+function idsOf(refs) {
+  const out = [];
+  for (const ref of refs ?? []) {
+    if (ref && ref.id !== null && ref.id !== undefined) out.push(Number(ref.id));
+  }
+  return out;
+}
+
+function years(n) {
+  return n === 1 ? '1 an' : `${n} ans`;
+}
+
+function lifeSpan(person) {
+  const birth = ckYear(person.birth) ?? '?';
+  const death = person.dead ? (ckYear(person.date) ?? '?') : 'aujourd’hui';
   return `(${birth} – ${death})`;
 }
 
-function rulerItem(ruler, index, isCurrent) {
-  const titles = (ruler.titles ?? []).slice(0, 3);
-  const perks = ruler.perks ?? [];
-  const lifestyleChips = [ruler.lifestyle, ...perks].filter(Boolean);
+// Age at death, or at currentYear for a living person. Null when unknown.
+function ageOf(person, currentYear) {
+  const birth = ckYear(person.birth);
+  const end = person.dead ? ckYear(person.date) : currentYear;
+  if (birth === null || end === null || end === undefined) return null;
+  return end - birth;
+}
+
+// Loads character rows into `cache` (Map id -> row, or null when the id does not exist).
+async function fetchPeople(ids, cache) {
+  const missing = [...new Set(ids)].filter((id) => id !== null && id !== undefined && !cache.has(id));
+  for (let i = 0; i < missing.length; i += BATCH_SIZE) {
+    const batch = missing.slice(i, i + BATCH_SIZE);
+    const rows = await query(`
+      SELECT id, name, nick, birth, date, dead, female, parents, spouses, former, children, house
+      FROM characters
+      WHERE id IN (${batch.map(sqlId).join(', ')})
+    `);
+    const found = new Map(rows.map((row) => [Number(row.id), row]));
+    for (const id of batch) cache.set(id, found.get(id) ?? null);
+  }
+  return cache;
+}
+
+// Walks up the parents of the rulers, breadth-first, up to MAX_GENERATIONS.
+async function loadAncestry(rulerIds, cache) {
+  let frontier = rulerIds;
+  for (let depth = 0; depth <= MAX_GENERATIONS && frontier.length > 0; depth++) {
+    await fetchPeople(frontier, cache);
+    const next = [];
+    for (const id of frontier) {
+      for (const pid of idsOf(cache.get(id)?.parents)) {
+        if (!cache.has(pid)) next.push(pid);
+      }
+    }
+    frontier = [...new Set(next)];
+  }
+}
+
+/**
+ * Relation of ruler `b` to his or her predecessor `a`.
+ * Returns { label, person }: label is the gendered French term (or null), person is `a`.
+ */
+export function relation(b, a, people) {
+  const none = { label: null, person: null };
+  if (!b || !a) return none;
+
+  const female = Boolean(b.female);
+  const pick = (masculine, feminine) => (female ? feminine : masculine);
+  const done = (label) => ({ label, person: a });
+
+  const parentsOf = (id) => idsOf(people.get(id)?.parents);
+  const bParents = idsOf(b.parents);
+  const aParents = idsOf(a.parents);
+
+  if (bParents.includes(a.id)) return done(pick('Fils', 'Fille'));
+
+  const grandparents = bParents.flatMap(parentsOf);
+  if (grandparents.includes(a.id)) return done(pick('Petit-fils', 'Petite-fille'));
+
+  const greatGrandparents = grandparents.flatMap(parentsOf);
+  if (greatGrandparents.includes(a.id)) {
+    return done(pick('Arrière-petit-fils', 'Arrière-petite-fille'));
+  }
+
+  if (bParents.some((p) => aParents.includes(p))) return done(pick('Frère', 'Sœur'));
+
+  // A parent of B is a sibling of A.
+  if (bParents.some((p) => parentsOf(p).some((x) => aParents.includes(x)))) {
+    return done(pick('Neveu', 'Nièce'));
+  }
+
+  // A parent of B and a parent of A are siblings.
+  const cousin = bParents.some((p) => {
+    const pp = parentsOf(p);
+    return aParents.some((q) => parentsOf(q).some((x) => pp.includes(x)));
+  });
+  if (cousin) return done(pick('Cousin', 'Cousine'));
+
+  const spouseIds = [...idsOf(b.spouses), ...idsOf(b.former)];
+  if (spouseIds.some((s) => parentsOf(s).includes(a.id))) {
+    return done(pick('Gendre', 'Belle-fille'));
+  }
+
+  return none;
+}
+
+// Shortest upward path (BFS) from `startId` to a person already in the tree.
+// Returns [treeMember, ..., startId] top-down, or null.
+function findPathToTree(startId, nodes, cache) {
+  const childOf = new Map([[startId, null]]);
+  let frontier = [startId];
+  for (let depth = 0; depth < MAX_GENERATIONS && frontier.length > 0; depth++) {
+    const next = [];
+    for (const id of frontier) {
+      for (const pid of idsOf(cache.get(id)?.parents)) {
+        if (childOf.has(pid)) continue;
+        childOf.set(pid, id);
+        if (nodes.has(pid)) {
+          const path = [];
+          for (let cur = pid; cur !== null; cur = childOf.get(cur)) path.push(cur);
+          return path;
+        }
+        next.push(pid);
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+// Tree of nodes { id, parentId, children: [ids], unlinked } connecting the rulers.
+function buildTree(rulers, cache) {
+  const nodes = new Map();
+  const addNode = (id, parentId) => {
+    nodes.set(id, { id, parentId, children: [], unlinked: false });
+    if (parentId !== null) nodes.get(parentId).children.push(id);
+    return nodes.get(id);
+  };
+
+  rulers.forEach((ruler, index) => {
+    if (nodes.has(ruler.id)) return;
+    if (index === 0) {
+      addNode(ruler.id, null);
+      return;
+    }
+    const path = findPathToTree(ruler.id, nodes, cache);
+    if (path === null) {
+      addNode(ruler.id, null).unlinked = true;
+      return;
+    }
+    for (let k = 1; k < path.length; k++) addNode(path[k], path[k - 1]);
+  });
+
+  return nodes;
+}
+
+// Per-ruler reign data: index, start year, end year (start of next reign), and whether it is the last.
+function reignInfo(rulers) {
+  const info = new Map();
+  rulers.forEach((ruler, index) => {
+    const isLast = index === rulers.length - 1;
+    info.set(ruler.id, {
+      index,
+      isLast,
+      start: ckYear(ruler.reign_start),
+      end: isLast ? null : ckYear(rulers[index + 1].reign_start),
+    });
+  });
+  return info;
+}
+
+function reignLabel(info) {
+  if (info.isLast) return `r. depuis ${info.start ?? '?'}`;
+  return `r. ${info.start ?? '?'}–${info.end ?? '?'}`;
+}
+
+function relationCell(ruler, index, rulers, cache) {
+  if (index === 0) return 'Fondateur de la lignée';
+  const { label, person } = relation(ruler, rulers[index - 1], cache);
+  if (!person) return h('span', { class: 'muted' }, 'Sans lien direct');
+  return [label, ' de ', link('character', person)];
+}
+
+function rulersTable(rulers, reign, currentYear, cache) {
+  const rows = rulers.map((ruler, index) => {
+    const info = reign.get(ruler.id);
+    const end = info.isLast ? currentYear : info.end;
+    const duration = info.start !== null && end !== null ? end - info.start : null;
+    const age = ageOf(ruler, currentYear);
+    const reignText = info.isLast
+      ? `depuis ${info.start ?? '?'}`
+      : `${info.start ?? '?'} – ${info.end ?? '?'}`;
+
+    return h(
+      'tr',
+      { class: info.isLast ? 'current' : null },
+      h('td', { class: 'col-num' }, roman(index + 1)),
+      h(
+        'td',
+        null,
+        h('strong', null, link('character', ruler)),
+        ruler.nick ? h('div', { class: 'nick' }, h('em', null, ruler.nick)) : null,
+      ),
+      h(
+        'td',
+        null,
+        h('div', null, reignText),
+        duration !== null ? h('span', { class: 'sub' }, years(duration)) : null,
+      ),
+      h('td', null, ckDate(ruler.birth)),
+      h(
+        'td',
+        null,
+        ruler.dead ? ckDate(ruler.date) : '—',
+        age !== null
+          ? h('span', { class: 'sub' }, `(${ruler.dead ? 'à ' : ''}${years(age)})`)
+          : null,
+      ),
+      h('td', null, relationCell(ruler, index, rulers, cache)),
+      h('td', null, link('house', ruler.house)),
+    );
+  });
 
   return h(
-    'li',
-    { class: isCurrent ? 'ruler current' : 'ruler' },
-    h('span', { class: 'timeline-date' }, ckDate(ruler.reign_start)),
+    'div',
+    { class: 'table-scroll' },
     h(
-      'div',
-      { class: 'timeline-body' },
-      h(
-        'div',
-        { class: 'ruler-name' },
-        h('span', { class: 'ordinal' }, roman(index + 1)),
-        link('character', { id: ruler.id, name: ruler.name }),
-        ruler.nick ? h('em', null, ruler.nick) : null,
-      ),
-      h('div', { class: 'life muted' }, lifeSpan(ruler)),
-      h(
-        'div',
-        { class: 'affiliations' },
-        h('span', null, h('span', { class: 'label' }, 'Maison'), ' ', link('house', ruler.house)),
-        h('span', null, h('span', { class: 'label' }, 'Foi'), ' ', link('faith', ruler.faith)),
-        h('span', null, h('span', { class: 'label' }, 'Culture'), ' ', link('culture', ruler.culture)),
-      ),
-      titles.length > 0
-        ? h(
-            'div',
-            { class: 'titles' },
-            h('span', { class: 'label' }, 'Titres'),
-            ' ',
-            titles.map((t, i) => [i > 0 ? ' · ' : null, link('title', t)]),
-          )
-        : null,
-      h('div', { class: 'traits-line' }, chips(lifestyleChips)),
-      h('div', { class: 'traits-line' }, chips(ruler.traits ?? [])),
-      h(
-        'div',
-        { class: 'score-line' },
-        h('span', { class: 'label' }, 'Score'),
-        ' ',
-        h('strong', null, ruler.score ?? 0),
-      ),
+      'table',
+      { class: 'wikitable' },
+      h('thead', null, h('tr', null, TABLE_HEADERS.map((t) => h('th', null, t)))),
+      h('tbody', null, rows),
     ),
   );
 }
 
-function lineageSection(player, rulers, metaYear, dynasty) {
+function personBox(node, person, info) {
+  return h(
+    'div',
+    { class: info ? 'person ruler' : 'person person-ancestor' },
+    info ? h('div', { class: 'person-ordinal' }, roman(info.index + 1)) : null,
+    h('div', { class: 'person-name' }, link('character', { id: person.id, name: person.name })),
+    person.nick ? h('div', { class: 'person-nick' }, h('em', null, person.nick)) : null,
+    h('div', { class: 'person-life' }, lifeSpan(person)),
+    info ? h('div', { class: 'person-reign' }, reignLabel(info)) : null,
+    node.unlinked ? h('div', { class: 'person-note' }, 'lien non trouvé') : null,
+  );
+}
+
+// The spouse who is the other parent of a child of this node, if known.
+function spouseOf(node, cache) {
+  const row = cache.get(node.id);
+  if (!row) return null;
+  const spouseIds = new Set([...idsOf(row.spouses), ...idsOf(row.former)]);
+  for (const childId of node.children) {
+    for (const pid of idsOf(cache.get(childId)?.parents)) {
+      if (pid !== node.id && spouseIds.has(pid) && cache.get(pid)) return cache.get(pid);
+    }
+  }
+  return null;
+}
+
+function renderTreeNode(node, nodes, cache, reign) {
+  const info = reign.get(node.id) ?? null;
+  const person = cache.get(node.id) ?? { id: node.id, name: String(node.id) };
+  const spouse = info ? spouseOf(node, cache) : null;
+  const kids = node.children
+    .map((id) => nodes.get(id))
+    .filter(Boolean)
+    .map((child) => renderTreeNode(child, nodes, cache, reign));
+
+  return h(
+    'li',
+    null,
+    personBox(node, person, info),
+    spouse ? h('div', { class: 'person-spouse' }, '∞ ', link('character', spouse)) : null,
+    kids.length > 0 ? h('ul', null, kids) : null,
+  );
+}
+
+function familyTree(nodes, cache, reign) {
+  const roots = [...nodes.values()].filter((node) => node.parentId === null);
+  return h(
+    'div',
+    { class: 'tree-scroll' },
+    h('div', { class: 'tree' }, h('ul', null, roots.map((root) => renderTreeNode(root, nodes, cache, reign)))),
+  );
+}
+
+function lineageSection(player, rulers, metaYear, dynasty, cache) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
   const dynastyName = last.house?.name || player.name;
   const firstYear = ckYear(first.reign_start);
   const currentYear = metaYear ?? ckYear(last.reign_start);
   const totalScore = rulers.reduce((sum, r) => sum + (Number(r.score) || 0), 0);
-  const years = firstYear !== null && currentYear !== null ? currentYear - firstYear : null;
+  const yearsCovered = firstYear !== null && currentYear !== null ? currentYear - firstYear : null;
   const count = rulers.length;
 
   const header = h(
@@ -105,19 +349,19 @@ function lineageSection(player, rulers, metaYear, dynasty) {
     { class: 'stats' },
     stat('Souverains', count),
     stat('Score total', totalScore.toLocaleString('fr-FR')),
-    stat('Années couvertes', years ?? '—'),
+    stat('Années couvertes', yearsCovered ?? '—'),
   );
 
-  const items = rulers.map((ruler, index) =>
-    rulerItem(ruler, index, index === rulers.length - 1),
-  );
+  const reign = reignInfo(rulers);
+  const nodes = buildTree(rulers, cache);
 
   return h(
     'section',
     { class: 'lineage-section' },
     header,
     stats,
-    card(null, h('ol', { class: 'timeline' }, items)),
+    card('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
+    card('Arbre généalogique', familyTree(nodes, cache, reign)),
   );
 }
 
@@ -131,28 +375,50 @@ export async function render(root) {
   const metaYear = meta.length > 0 && meta[0].current_year != null ? Number(meta[0].current_year) : null;
 
   if (players.length === 0) {
-    root.append(card(null, h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.')));
+    root.append(h('div', { class: 'lineage-view' }, card(null, h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'))));
     return;
   }
 
+  const sections = [];
   for (const player of players) {
-    const rulers = await query(`
-      SELECT l.position, l.date AS reign_start, l.score, l.prestige AS l_prestige, l.piety AS l_piety,
-             l.dread AS l_dread, l.lifestyle, l.perks,
-             c.id, c.name, c.nick, c.birth, c.date AS death, c.dead, c.reason, c.house, c.faith,
-             c.culture, c.titles, c.traits, c.skills
+    const rulerRows = await query(`
+      SELECT l.position, l.date AS reign_start, l.score, l.character_id AS id
       FROM lineage l
-      JOIN characters c ON c.id = l.character_id
       WHERE l.player_id = ${sqlId(player.id)}
       ORDER BY l.position
     `);
-    if (rulers.length === 0) continue;
-    const houseId = rulers[rulers.length - 1].house?.id;
+    if (rulerRows.length === 0) continue;
+
+    const rulerIds = rulerRows.map((r) => Number(r.id));
+    const cache = new Map();
+    await fetchPeople(rulerIds, cache);
+    const spouseIds = rulerIds.flatMap((id) => [
+      ...idsOf(cache.get(id)?.spouses),
+      ...idsOf(cache.get(id)?.former),
+    ]);
+    await fetchPeople(spouseIds, cache);
+    await loadAncestry(rulerIds, cache);
+
+    const rulers = rulerRows.map((r) => {
+      const id = Number(r.id);
+      const person = cache.get(id) ?? { id, name: String(id) };
+      return { ...person, id, reign_start: r.reign_start, score: r.score, position: r.position };
+    });
+
+    const last = rulers[rulers.length - 1];
+    const houseId = last.house?.id;
     const parentRows =
       houseId != null
         ? await query(`SELECT parent FROM houses WHERE id = ${sqlId(houseId)}`)
         : [];
     const dynasty = parentRows[0]?.parent ?? null;
-    root.append(lineageSection(player, rulers, metaYear, dynasty));
+
+    sections.push(lineageSection(player, rulers, metaYear, dynasty, cache));
   }
+
+  const body =
+    sections.length > 0
+      ? sections
+      : card(null, h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'));
+  root.append(h('div', { class: 'lineage-view' }, body));
 }
