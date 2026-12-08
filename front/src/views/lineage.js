@@ -212,7 +212,10 @@ function relationCell(ruler, index, rulers, cache) {
   if (index === 0) return 'Fondateur de la lignée';
   const { label, person } = relation(ruler, rulers[index - 1], cache);
   if (!person) return h('span', { class: 'muted' }, 'Sans lien direct');
-  return [label, ' de ', link('character', person)];
+  // French elision: "Fils d'Airleid", "Fille d'Íte"
+  const name = person?.name ?? '';
+  const elide = /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(name.normalize('NFC'));
+  return [label, elide ? ' d’' : ' de ', link('character', person)];
 }
 
 function rulersTable(rulers, reign, currentYear, cache) {
@@ -333,7 +336,7 @@ function lineageSection(player, rulers, metaYear, dynasty, cache) {
   const header = h(
     'header',
     { class: 'page-header' },
-    h('h1', null, `La lignée de ${dynastyName}`),
+    h('h1', null, `La lignée ${/^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`),
     h(
       'p',
       { class: 'subtitle' },
