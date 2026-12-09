@@ -299,6 +299,19 @@ impl Localizer {
             return res;
         }
     }
+
+    /// Localizes the first of `keys` that exists in the localization data.
+    /// If none of the keys exist, the last key is localized instead, so the demangling
+    /// fallback of [Localizer::localize] applies to it. For this reason the plain key
+    /// should be passed last. `keys` must not be empty.
+    pub fn localize_first(&mut self, keys: &[&str]) -> GameString {
+        for k in keys {
+            if self.data.contains_key(*k) {
+                return self.localize(k);
+            }
+        }
+        self.localize(keys[keys.len() - 1])
+    }
 }
 
 /// A trait that allows an object to be localized.
@@ -362,5 +375,13 @@ mod tests {
         let input = "[GetTrait(trait_test).GetName()]";
         let result = resolve_stack(&GameString::wrap(input.to_owned()));
         assert_eq!(result.as_str(), "Trait test");
+    }
+
+    #[test]
+    fn test_localize_first() {
+        let mut localizer = Localizer::new();
+        localizer.data.insert("warfare_legacy_track".to_string(), GameString::wrap("Guerre".to_owned()));
+        assert_eq!(localizer.localize_first(&["warfare_legacy_track", "warfare_legacy"]).as_str(), "Guerre");
+        assert_eq!(localizer.localize_first(&["foo_track", "foo_bar"]).as_str(), "Foo bar");
     }
 }
