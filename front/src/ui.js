@@ -56,7 +56,7 @@ export function link(kind, ref) {
   }
   const name = ref.name || String(ref.id);
   if (kind === 'faith' || kind === 'culture') {
-    return h('span', { class: 'chip' }, name);
+    return h('span', null, name);
   }
   const path = KIND_PATH[kind] ?? kind;
   return h('a', { class: `ref ref-${kind}`, href: `#/${path}/${ref.id}` }, name);
@@ -87,31 +87,177 @@ export function parseJson(s) {
   }
 }
 
+// Kept for compatibility: a card is now a plain section.
 export function card(title, ...children) {
-  return h(
-    'section',
-    { class: 'card' },
-    title === null || title === undefined ? null : h('h2', null, title),
-    children,
-  );
+  return section(title, ...children);
 }
 
 export function stat(label, value) {
   return h(
-    'div',
+    'span',
     { class: 'stat' },
-    h('span', { class: 'stat-value' }, value),
     h('span', { class: 'stat-label' }, label),
+    ' : ',
+    h('span', { class: 'stat-value' }, value),
   );
 }
 
 export function chips(items) {
   const list = (items ?? []).filter((item) => item !== null && item !== undefined && item !== '');
   if (list.length === 0) return h('span', { class: 'muted' }, '—');
+  const children = [];
+  list.forEach((item, i) => {
+    if (i > 0) children.push(' · ');
+    children.push(h('span', null, item));
+  });
+  return h('span', { class: 'inline-list' }, children);
+}
+
+export function section(title, ...children) {
+  return h(
+    'section',
+    { class: 'wiki-section' },
+    title === null || title === undefined ? null : h('h2', null, title),
+    children,
+  );
+}
+
+export function subsection(title, ...children) {
   return h(
     'div',
-    { class: 'chips' },
-    list.map((item) => h('span', { class: 'chip' }, item)),
+    { class: 'wiki-subsection' },
+    title === null || title === undefined ? null : h('h3', null, title),
+    children,
+  );
+}
+
+function isEmptyValue(value) {
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    value === false ||
+    (Array.isArray(value) && value.length === 0)
+  );
+}
+
+export function infobox(title, rows, opts) {
+  const o = opts ?? {};
+  const trs = [
+    h('tr', null, h('th', { colspan: 2, class: 'infobox-title' }, title)),
+  ];
+  if (o.subtitle) {
+    trs.push(h('tr', null, h('td', { colspan: 2, class: 'infobox-subtitle' }, o.subtitle)));
+  }
+
+  // Group rows under their header; a header without data rows is dropped.
+  const groups = [{ header: null, rows: [] }];
+  for (const item of rows ?? []) {
+    if (item === null || item === undefined) continue;
+    if (!Array.isArray(item) && typeof item === 'object' && 'header' in item) {
+      groups.push({ header: item.header, rows: [] });
+      continue;
+    }
+    if (!Array.isArray(item)) continue;
+    const [label, value] = item;
+    if (isEmptyValue(value)) continue;
+    groups[groups.length - 1].rows.push(
+      h('tr', null, h('th', { scope: 'row' }, label), h('td', null, value)),
+    );
+  }
+  for (const group of groups) {
+    if (group.header !== null) {
+      if (group.rows.length === 0) continue;
+      trs.push(h('tr', null, h('th', { colspan: 2, class: 'infobox-header' }, group.header)));
+    }
+    trs.push(...group.rows);
+  }
+
+  return h(
+    'table',
+    { class: 'infobox' },
+    o.caption ? h('caption', null, o.caption) : null,
+    h('tbody', null, trs),
+  );
+}
+
+export function wikitable(headers, rows, opts) {
+  const o = opts ?? {};
+  const className = o.className ? `wikitable ${o.className}` : 'wikitable';
+  return h(
+    'table',
+    { class: className },
+    o.caption ? h('caption', null, o.caption) : null,
+    h(
+      'thead',
+      null,
+      h(
+        'tr',
+        null,
+        (headers ?? []).map((head) => h('th', { scope: 'col' }, head)),
+      ),
+    ),
+    h(
+      'tbody',
+      null,
+      (rows ?? []).map((row) => h('tr', null, row.map((cell) => h('td', null, cell)))),
+    ),
+  );
+}
+
+export function article(title, opts, ...sections) {
+  const o = opts ?? {};
+  const body = sections.filter((s) => s !== null && s !== undefined && s !== false);
+
+  // Number the sections that have a heading; they get ids s-1, s-2, ...
+  const headed = [];
+  for (const node of body) {
+    if (node instanceof Element && node.querySelector(':scope > h2')) {
+      headed.push(node);
+      node.id = `s-${headed.length}`;
+    }
+  }
+
+  let toc = null;
+  if (headed.length >= 3) {
+    const items = headed.map((node, index) => {
+      const number = index + 1;
+      const text = node.querySelector(':scope > h2').textContent;
+      return h(
+        'li',
+        null,
+        h(
+          'a',
+          {
+            href: `#s-${number}`,
+            onclick: (event) => {
+              // Scroll without changing location.hash (hash routing).
+              event.preventDefault();
+              node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            },
+          },
+          h('span', { class: 'tocnumber' }, String(number)),
+          ' ',
+          h('span', { class: 'toctext' }, text),
+        ),
+      );
+    });
+    toc = h('div', { class: 'toc' }, h('div', { class: 'toc-title' }, 'Sommaire'), h('ol', null, items));
+  }
+
+  return h(
+    'article',
+    { class: 'wiki-article' },
+    h('h1', { class: 'firstHeading' }, title),
+    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique CK3.'),
+    h(
+      'div',
+      { class: 'wiki-body' },
+      o.infobox ?? null,
+      o.lead ?? null,
+      toc,
+      body,
+    ),
   );
 }
 

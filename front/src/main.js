@@ -69,22 +69,11 @@ async function renderRoute() {
 }
 
 function buildHeader() {
-  const subtitle = h('span', { class: 'brand-sub' }, 'Chronique d’une partie');
-
-  // Loaded lazily: the header must not wait for DuckDB to be ready.
-  query('SELECT "current_date" AS date FROM meta LIMIT 1')
-    .then((rows) => {
-      if (rows.length > 0 && rows[0].date) {
-        subtitle.textContent = `Au ${ckDate(rows[0].date)}`;
-      }
-    })
-    .catch((err) => console.error(err));
-
   const input = h('input', {
     type: 'search',
     name: 'q',
-    placeholder: 'Rechercher un personnage, un titre, une dynastie…',
-    'aria-label': 'Rechercher',
+    placeholder: 'Rechercher dans la Chronique',
+    'aria-label': 'Rechercher dans la Chronique',
   });
 
   const form = h(
@@ -99,7 +88,7 @@ function buildHeader() {
       },
     },
     input,
-    h('button', { type: 'submit' }, 'Chercher'),
+    h('button', { type: 'submit' }, 'Rechercher'),
   );
 
   return h(
@@ -111,12 +100,43 @@ function buildHeader() {
       h(
         'a',
         { class: 'brand', href: '#/' },
-        h('span', { class: 'brand-name' }, 'Chronique'),
-        subtitle,
+        h('span', { class: 'brand-emblem', 'aria-hidden': 'true' }, '⚜'),
+        h(
+          'span',
+          { class: 'brand-text' },
+          h('span', { class: 'brand-name' }, 'Chronique'),
+          h('span', { class: 'brand-sub' }, 'L’encyclopédie de votre partie'),
+        ),
       ),
-      h('nav', { class: 'site-nav' }, h('a', { href: '#/' }, 'Lignée')),
       form,
     ),
+  );
+}
+
+function buildSidebar() {
+  const date = h('div', { class: 'sidebar-date' }, '…');
+
+  // Loaded lazily: the page must not wait for DuckDB to be ready.
+  query('SELECT "current_date" AS date FROM meta LIMIT 1')
+    .then((rows) => {
+      if (rows.length > 0 && rows[0].date) {
+        date.textContent = `Au ${ckDate(rows[0].date)}`;
+      }
+    })
+    .catch((err) => console.error(err));
+
+  return h(
+    'aside',
+    { class: 'sidebar' },
+    h('h2', { class: 'sidebar-heading' }, 'Navigation'),
+    h(
+      'ul',
+      { class: 'sidebar-links' },
+      h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
+      h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
+    ),
+    h('h2', { class: 'sidebar-heading' }, 'Partie'),
+    date,
   );
 }
 
@@ -126,9 +146,13 @@ function buildLayout() {
   const footer = h(
     'footer',
     { class: 'site-footer' },
-    'Chronique CK3 — récit tiré d’une partie de Crusader Kings 3',
+    'Cette page a été générée à partir d’une sauvegarde de Crusader Kings III. Le contenu est disponible selon les caprices de vos ancêtres.',
   );
-  app.replaceChildren(buildHeader(), main, footer);
+  app.replaceChildren(
+    buildHeader(),
+    h('div', { class: 'page-layout' }, buildSidebar(), main),
+    footer,
+  );
 }
 
 buildLayout();
