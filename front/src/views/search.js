@@ -1,17 +1,18 @@
 import './titles.css';
+import './lineage.css';
 import { query, sqlString } from '../db.js';
-import { h, ckYear, errorBox, loading, card } from '../ui.js';
+import { h, ckYear, errorBox, loading, article, section } from '../ui.js';
 
 const DEBOUNCE_MS = 300;
 const LIMIT = 50;
+const RESULTS_TITLE = 'Résultats de recherche';
 const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
 
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
-function tierBadge(tier) {
+function tierLabel(tier) {
   const t = tier == null ? '' : String(tier);
-  const label = has(TIER_FR, t) ? TIER_FR[t] : t;
-  return h('span', { class: t ? `badge tier-${t.toLowerCase()}` : 'badge' }, label);
+  return has(TIER_FR, t) ? TIER_FR[t] : t;
 }
 
 function escapeRegExp(s) {
@@ -42,54 +43,60 @@ function highlight(text, q) {
 
 // Same markup as link(), but the name is highlighted.
 function anchor(kind, id, name, q) {
-  return h('a', { class: `ref ref-${kind}`, href: `#/${kind}/${id}` }, highlight(name, q));
+  return h('a', { class: `ref ref-${kind} search-result-title`, href: `#/${kind}/${id}` }, highlight(name, q));
 }
 
 function resultList(items, render) {
   return items.length
-    ? h('ul', { class: 'result-list' }, items.map(render))
+    ? h('ul', { class: 'plainlist result-list' }, items.map(render))
     : h('p', { class: 'muted' }, 'Aucun résultat.');
 }
 
+// One result: blue title link, then a grey one-line description.
+function resultItem(titleNode, description) {
+  return h(
+    'li',
+    null,
+    titleNode,
+    description ? h('div', { class: 'search-result-desc' }, description) : null,
+  );
+}
+
 function renderResults(q, chars, titles, dyns, houses) {
+  const total = chars.length + titles.length + dyns.length + houses.length;
+
   const charList = resultList(chars, (c) => {
     const by = ckYear(c.birth);
     const death = c.date ? ckYear(c.date) : null;
     const years = `(${by === null ? '?' : by} – ${death === null ? '…' : death})`;
     const houseName = c.house && c.house.name ? c.house.name : '';
-    return h(
-      'li',
-      null,
+    return resultItem(
       anchor('character', c.id, c.name, q),
-      h('span', { class: 'result-context' }, [' ', years, houseName ? ` · ${houseName}` : '']),
+      [years, houseName].filter(Boolean).join(' · '),
     );
   });
 
   const titleList = resultList(titles, (t) =>
-    h('li', null, anchor('title', t.id, t.name, q), ' ', tierBadge(t.tier)),
+    resultItem(anchor('title', t.id, t.name, q), tierLabel(t.tier)),
   );
 
-  const dynEntries = [
-    ...dyns.map((d) => ({ kind: 'dynasty', row: d })),
-    ...houses.map((m) => ({ kind: 'house', row: m })),
-  ];
-  const dynList = resultList(dynEntries, ({ kind, row }) =>
-    h(
-      'li',
-      null,
-      anchor(kind, row.id, row.name, q),
-      ' ',
-      h('span', { class: 'badge' }, kind === 'house' ? 'maison' : 'dynastie'),
-      h('span', { class: 'result-context' }, ` ${Number(row.members || 0).toLocaleString('fr-FR')} membres`),
-    ),
+  const dynList = resultList(dyns, (d) =>
+    resultItem(anchor('dynasty', d.id, d.name, q), `${Number(d.members || 0).toLocaleString('fr-FR')} membres`),
   );
 
-  return h(
-    'div',
-    { class: 'grid' },
-    card(`Personnages (${chars.length})`, charList),
-    card(`Titres (${titles.length})`, titleList),
-    card(`Dynasties et maisons (${dynEntries.length})`, dynList),
+  const houseList = resultList(houses, (m) =>
+    resultItem(anchor('house', m.id, m.name, q), `${Number(m.members || 0).toLocaleString('fr-FR')} membres`),
+  );
+
+  return article(
+    RESULTS_TITLE,
+    {
+      lead: h('p', null, `${total} ${total > 1 ? 'résultats' : 'résultat'} pour « ${q} »`),
+    },
+    section(`Personnages (${chars.length})`, charList),
+    section(`Titres (${titles.length})`, titleList),
+    section(`Dynasties (${dyns.length})`, dynList),
+    section(`Maisons (${houses.length})`, houseList),
   );
 }
 
@@ -113,11 +120,13 @@ export async function render(root, params) {
 
     const q = value.trim();
     if (q.length < 2) {
-      results.replaceChildren(h('p', { class: 'muted' }, 'Tapez au moins deux lettres.'));
+      results.replaceChildren(
+        article(RESULTS_TITLE, { lead: h('p', { class: 'muted' }, 'Tapez au moins deux lettres.') }),
+      );
       return;
     }
 
-    results.replaceChildren(loading());
+    results.replaceChildren(article(RESULTS_TITLE, { lead: loading() }));
     const pat = `ILIKE ('%' || ${sqlString(q)} || '%')`;
     try {
       const [chars, titles, dyns, houses] = await Promise.all([
@@ -133,7 +142,7 @@ export async function render(root, params) {
       if (my !== seq) return;
       results.replaceChildren(renderResults(q, chars, titles, dyns, houses));
     } catch (err) {
-      if (my === seq) results.replaceChildren(errorBox(err));
+      if (my === seq) results.replaceChildren(article(RESULTS_TITLE, { lead: errorBox(err) }));
     }
   }
 
@@ -150,15 +159,7 @@ export async function render(root, params) {
   });
   input.value = initial;
 
-  root.append(
-    h(
-      'div',
-      { class: 'titles-view' },
-      h('div', { class: 'page-header' }, h('h1', null, 'Recherche')),
-      input,
-      results,
-    ),
-  );
+  root.append(h('div', { class: 'titles-view' }, input, results));
 
   await run(initial, false);
 }

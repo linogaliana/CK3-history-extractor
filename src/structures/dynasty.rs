@@ -424,7 +424,8 @@ impl Localizable for Dynasty {
             None => name,
         });
         for perk in self.perks.iter_mut() {
-            perk.0 = localization.localize(perk.0.as_str());
+            let track_key = format!("{}_track", perk.0.as_str());
+            perk.0 = localization.localize_first(&[track_key.as_str(), perk.0.as_str()]);
         }
         if let Some(motto) = &mut self.motto {
             motto.0 = localization.localize(motto.0.as_str());
