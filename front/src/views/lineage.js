@@ -1,6 +1,6 @@
 import './lineage.css';
 import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, card, stat } from '../ui.js';
+import { h, link, ckDate, ckYear, article, section, infobox } from '../ui.js';
 
 const MAX_GENERATIONS = 8;
 const BATCH_SIZE = 500;
@@ -329,43 +329,40 @@ function lineageSection(player, rulers, metaYear, dynasty, cache) {
   const dynastyName = last.house?.name || player.name;
   const firstYear = ckYear(first.reign_start);
   const currentYear = metaYear ?? ckYear(last.reign_start);
-  const totalScore = rulers.reduce((sum, r) => sum + (Number(r.score) || 0), 0);
-  const yearsCovered = firstYear !== null && currentYear !== null ? currentYear - firstYear : null;
   const count = rulers.length;
-
-  const header = h(
-    'header',
-    { class: 'page-header' },
-    h('h1', null, `La lignée ${/^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`),
-    h(
-      'p',
-      { class: 'subtitle' },
-      `${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear ?? '?'} à ${currentYear ?? '?'}`,
-    ),
-    dynasty && dynasty.id != null
-      ? h('p', { class: 'subtitle' }, 'Dynastie : ', link('dynasty', dynasty))
-      : null,
-  );
-
-  const stats = h(
-    'div',
-    { class: 'stats' },
-    stat('Souverains', count),
-    stat('Score total', totalScore.toLocaleString('fr-FR')),
-    stat('Années couvertes', yearsCovered ?? '—'),
-  );
 
   const reign = reignInfo(rulers);
   const nodes = buildTree(rulers, cache);
 
-  return h(
-    'section',
-    { class: 'lineage-section' },
-    header,
-    stats,
-    card('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
-    card('Arbre généalogique', familyTree(nodes, cache, reign)),
+  const title = `La lignée ${/^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`;
+  const rows = [
+    ['Maison', last.house?.id != null ? link('house', last.house) : null],
+    ['Dynastie', dynasty && dynasty.id != null ? link('dynasty', dynasty) : null],
+    ['Premier souverain', link('character', first)],
+    ['Souverain actuel', link('character', last)],
+    ['Nombre de souverains', String(count)],
+    ['Période', `${firstYear ?? '?'} – aujourd’hui`],
+  ];
+
+  return article(
+    title,
+    {
+      infobox: infobox(dynastyName, rows, { subtitle: 'Lignée des souverains' }),
+      lead: h(
+        'p',
+        null,
+        `La lignée compte ${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear ?? '?'} à ${currentYear ?? '?'}.`,
+      ),
+    },
+    section('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
+    section('Arbre généalogique', familyTree(nodes, cache, reign)),
   );
+}
+
+function emptyArticle() {
+  return article('Lignée des souverains', {
+    lead: h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'),
+  });
 }
 
 export async function render(root) {
@@ -378,7 +375,7 @@ export async function render(root) {
   const metaYear = meta.length > 0 && meta[0].current_year != null ? Number(meta[0].current_year) : null;
 
   if (players.length === 0) {
-    root.append(h('div', { class: 'lineage-view' }, card(null, h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'))));
+    root.append(h('div', { class: 'lineage-view' }, emptyArticle()));
     return;
   }
 
@@ -419,9 +416,6 @@ export async function render(root) {
     sections.push(lineageSection(player, rulers, metaYear, dynasty, cache));
   }
 
-  const body =
-    sections.length > 0
-      ? sections
-      : card(null, h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'));
+  const body = sections.length > 0 ? sections : emptyArticle();
   root.append(h('div', { class: 'lineage-view' }, body));
 }
