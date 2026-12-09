@@ -1,6 +1,18 @@
 import './character.css';
 import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, parseJson, card, stat, chips } from '../ui.js';
+import {
+  h,
+  link,
+  ckDate,
+  ckYear,
+  parseJson,
+  chips,
+  article,
+  section,
+  subsection,
+  infobox,
+  wikitable,
+} from '../ui.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
@@ -29,40 +41,46 @@ function compareDates(a, b) {
   return 0;
 }
 
-function refList(refs) {
-  return (Array.isArray(refs) ? refs : []).filter((r) => r && r.id != null);
-}
-
-function joinLinks(kind, refs) {
-  const list = refList(refs);
-  if (!list.length) return h('span', { class: 'muted' }, '—');
-  return list.flatMap((r, i) => (i ? [', ', link(kind, r)] : [link(kind, r)]));
-}
-
-function familyRow(label, refs) {
-  return [h('dt', null, label), h('dd', null, joinLinks('character', refs))];
-}
-
 function tierRank(tier) {
   const i = TIERS.indexOf(tier);
   return i === -1 ? TIERS.length : i;
 }
 
-function infoItem(label, node) {
-  return h('span', { class: 'character-info-item' }, label, ' : ', node);
+function refList(refs) {
+  return (Array.isArray(refs) ? refs : []).filter((r) => r && r.id != null);
 }
 
-function skillRow(name, value) {
+// A link node, or null when the ref is missing (so infobox rows are skipped).
+function refOrNull(kind, ref) {
+  return ref && ref.id != null ? link(kind, ref) : null;
+}
+
+// Comma-separated links, or null when the list is empty.
+function linkList(kind, refs) {
+  const list = refList(refs);
+  if (!list.length) return null;
+  return list.map((r, i) => h('span', null, i ? ', ' : '', link(kind, r)));
+}
+
+// Muted "(birth–death)" years for a referenced character, when known.
+function yearSpan(r) {
+  const by = ckYear(r.birth);
+  if (by == null) return null;
+  const dy = ckYear(r.date);
+  return h('span', { class: 'muted' }, ` (${by}–${dy ?? ''})`);
+}
+
+function personList(refs) {
   return h(
-    'div',
-    { class: 'skill' },
-    h('span', { class: 'skill-name' }, name, ' ', h('span', { class: 'skill-value muted' }, String(value))),
-    h(
-      'div',
-      { class: 'skill-bar' },
-      h('div', { class: 'skill-fill', style: `width: ${Math.min(100, (value / 30) * 100)}%` }),
-    ),
+    'ul',
+    null,
+    refList(refs).map((r) => h('li', null, link('character', r), yearSpan(r))),
   );
+}
+
+// Wraps children in a section only when at least one child has content.
+function sec(title, ...children) {
+  return children.some(Boolean) ? section(title, ...children) : null;
 }
 
 function memoryItem(m) {
@@ -70,60 +88,49 @@ function memoryItem(m) {
   return h(
     'li',
     null,
-    h('div', { class: 'timeline-date' }, ckDate(m.date)),
-    h(
-      'div',
-      { class: 'timeline-body' },
-      h('strong', null, m.type || '—'),
-      parts.length
-        ? h(
-            'div',
-            { class: 'timeline-participants' },
-            parts.map((p, i) => [
-              i ? ', ' : null,
-              p[0] ? `${p[0]} : ` : null,
-              link('character', p[1] || null),
-            ]),
-          )
-        : null,
-    ),
+    ckDate(m.date),
+    ' — ',
+    m.type || '—',
+    parts.length
+      ? [
+          ', avec ',
+          parts.map((p, i) =>
+            h('span', null, i ? ', ' : '', p[0] ? `${p[0]} : ` : '', link('character', p[1] || null)),
+          ),
+        ]
+      : null,
   );
 }
 
-function artifactTile(a) {
-  const rarity = a.rarity ? String(a.rarity).toLowerCase() : '';
+function artifactRow(a) {
   const history = (Array.isArray(a.history) ? a.history : []).filter(Array.isArray);
-  return h(
-    'article',
-    { class: 'artifact-tile', 'data-rarity': rarity },
-    h('div', { class: 'artifact-name' }, a.name || '—'),
-    h(
-      'div',
-      { class: 'artifact-meta' },
-      a.type ? h('span', { class: 'badge' }, a.type) : null,
-      a.rarity ? h('span', { class: 'badge artifact-rarity' }, a.rarity) : null,
-    ),
-    a.description ? h('p', { class: 'artifact-desc muted' }, a.description) : null,
-    history.length
-      ? h(
-          'ol',
-          { class: 'artifact-history' },
-          history.map((e) =>
-            h(
-              'li',
-              null,
-              e[0] || '—',
-              ' — ',
-              ckDate(e[1]),
-              ' — ',
-              link('character', e[2] || null),
-              ' → ',
-              link('character', e[3] || null),
+  return [
+    a.name || '—',
+    a.type || '—',
+    a.rarity || '—',
+    [
+      a.description || null,
+      history.length
+        ? h(
+            'ul',
+            { class: 'plainlist' },
+            history.map((e) =>
+              h(
+                'li',
+                null,
+                e[0] || '—',
+                ' — ',
+                ckDate(e[1]),
+                ' — ',
+                link('character', e[2] || null),
+                ' → ',
+                link('character', e[3] || null),
+              ),
             ),
-          ),
-        )
-      : null,
-  );
+          )
+        : null,
+    ],
+  ];
 }
 
 export async function render(root, params) {
@@ -133,8 +140,9 @@ export async function render(root, params) {
 
   const titleRefs = refList(c.titles);
   const titleIds = titleRefs.map((r) => sqlId(r.id));
+  const houseId = c.house && c.house.id != null ? sqlId(c.house.id) : null;
 
-  const [lineageRows, metaRows, tierRows] = await Promise.all([
+  const [lineageRows, metaRows, tierRows, houseRows] = await Promise.all([
     query(
       `SELECT l.*, p.name AS player FROM lineage l JOIN players p ON p.id = l.player_id WHERE l.character_id = ${sqlId(c.id)}`,
     ),
@@ -142,6 +150,7 @@ export async function render(root, params) {
     titleIds.length
       ? query(`SELECT id, tier FROM titles WHERE id IN (${titleIds.join(', ')})`)
       : Promise.resolve([]),
+    houseId ? query(`SELECT parent FROM houses WHERE id = ${houseId}`) : Promise.resolve([]),
   ]);
 
   const lineage = lineageRows[0] || null;
@@ -153,163 +162,166 @@ export async function render(root, params) {
   const age =
     Number.isFinite(birthYear) && Number.isFinite(endYear) ? endYear - birthYear : null;
 
-  // Subtitle: birth, then death or age.
-  const subParts = [`Né le ${ckDate(c.birth)}`];
-  if (c.dead) {
-    subParts.push(` — mort le ${ckDate(c.date)}`);
-    if (age != null) subParts.push(` à ${age} ans`);
-  } else if (age != null) {
-    subParts.push(` — ${age} ans`);
-  }
-
-  const header = h(
-    'div',
-    { class: 'page-header' },
-    h(
-      'h1',
-      null,
-      c.name || '—',
-      c.nick ? h('span', { class: 'character-nick' }, ` « ${c.nick} »`) : null,
-    ),
-    h('p', { class: 'subtitle' }, subParts.join('')),
-    h(
-      'p',
-      { class: 'character-info' },
-      infoItem('Maison', link('house', c.house)),
-      infoItem('Foi', link('faith', c.faith)),
-      infoItem('Culture', link('culture', c.culture)),
-      infoItem('Suzerain', link('character', c.liege)),
-    ),
-    lineage
-      ? h(
-          'p',
-          null,
-          h(
-            'span',
-            { class: 'badge character-played' },
-            `Souverain joué — règne depuis ${ckDate(lineage.date)}`,
-          ),
-        )
-      : null,
-  );
-
-  // Left column.
-  const skills = Array.isArray(c.skills) ? c.skills : [];
-  const skillsCard = card(
-    'Compétences',
-    h('div', { class: 'skills' }, SKILLS.map((name, i) => skillRow(name, Number(skills[i] ?? 0) || 0))),
-  );
-
-  const traitsCard = card('Traits', chips((c.traits || []).filter(Boolean)));
-
-  const resources = RESOURCES.filter(([k]) => c[k] != null && Number.isFinite(Number(c[k]))).map(
-    ([k, label]) => stat(label, Math.round(Number(c[k])).toLocaleString('fr-FR')),
-  );
-  const resourcesCard = card(
-    'Ressources',
-    resources.length ? h('div', { class: 'stats' }, resources) : h('span', { class: 'muted' }, '—'),
-  );
-
-  const languagesCard = card('Langues', chips((c.languages || []).filter(Boolean)));
-
-  const deathCard = c.dead && c.reason ? card('Mort', h('p', null, c.reason)) : null;
-
-  // Right column.
-  const familyCard = card(
-    'Famille',
-    h(
-      'dl',
-      { class: 'family' },
-      familyRow('Parents', c.parents),
-      familyRow('Conjoints', c.spouses),
-      familyRow('Anciens conjoints', c.former),
-      familyRow('Enfants', c.children),
-    ),
-  );
+  // The house's parent is the dynasty.
+  const dynastyRef = houseRows[0]?.parent && houseRows[0].parent.id != null ? houseRows[0].parent : null;
 
   const tierById = new Map(tierRows.map((t) => [Number(t.id), t.tier || '']));
   const sortedTitles = titleRefs
     .map((r) => ({ ref: r, tier: tierById.get(Number(r.id)) || '' }))
     .sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
-  const titlesCard = sortedTitles.length
-    ? card(
-        'Titres',
-        h(
-          'ul',
-          { class: 'character-list' },
-          sortedTitles.map(({ ref, tier }) =>
-            h(
-              'li',
-              null,
-              tier
-                ? h('span', { class: `badge tier-${tier.toLowerCase()}` }, TIER_FR[tier] ?? tier)
-                : null,
-              link('title', ref),
-            ),
-          ),
-        ),
-      )
-    : null;
+  const topTitle = sortedTitles.length ? sortedTitles[0].ref : null;
+  const topTitleName = topTitle ? topTitle.name || String(topTitle.id) : null;
 
+  const name = c.name || '—';
+  const nick = c.nick ? ` « ${c.nick} »` : '';
+  const heading = c.nick ? [name, h('span', { class: 'character-nick' }, nick)] : name;
+
+  // Lead paragraph.
+  const female = Boolean(c.female);
+  const pick = (masculine, feminine) => (female ? feminine : masculine);
+  const birthTxt = c.birth ? `${pick('né', 'née')} le ${ckDate(c.birth)}` : null;
+  const deathTxt = c.dead && c.date ? `${pick('mort', 'morte')} le ${ckDate(c.date)}` : null;
+  const datesTxt = [birthTxt, deathTxt].filter(Boolean).join(' et ');
+  const descr =
+    c.house && c.house.id != null
+      ? h('span', null, 'est ', pick('un', 'une'), ' membre de la maison ', link('house', c.house))
+      : null;
+  const titleNode = topTitle ? link('title', topTitle) : null;
+  const livingTxt =
+    !c.dead && currentYear != null ? `${pick('vivant', 'vivante')} en ${currentYear}` : null;
+  const clauses = [datesTxt || null, descr, titleNode, livingTxt].filter(Boolean);
+  const leadPara = h(
+    'p',
+    null,
+    h('b', null, name),
+    nick,
+    clauses.length ? ', ' : null,
+    clauses.flatMap((x, i) => (i ? [', ', x] : [x])),
+    '.',
+  );
+
+  // Infobox.
+  const skills = Array.isArray(c.skills) ? c.skills : [];
+  const traits = (c.traits || []).filter(Boolean);
+  const languages = (c.languages || []).filter(Boolean);
+  const children = refList(c.children);
+  const parents = refList(c.parents);
+  const spouses = refList(c.spouses);
+  const former = refList(c.former);
   const vassals = refList(c.vassals);
-  const vassalsCard = vassals.length
-    ? card(
-        'Vassaux',
-        h(
-          'ul',
-          { class: 'character-list' },
-          vassals.slice(0, VASSAL_LIMIT).map((r) => h('li', null, link('character', r))),
-        ),
-        vassals.length > VASSAL_LIMIT
-          ? h('p', { class: 'muted' }, `… et ${vassals.length - VASSAL_LIMIT} autres`)
-          : null,
-      )
-    : null;
-
   const kills = refList(c.kills);
-  const killsCard = kills.length
-    ? card(
-        'Victimes',
-        h(
-          'ul',
-          { class: 'character-list' },
-          kills.map((r) => h('li', null, link('character', r))),
-        ),
-      )
-    : null;
-
-  // Full width: memories timeline.
-  const memories = parseJson(c.memories);
-  const memoryList = (Array.isArray(memories) ? memories : [])
-    .filter((m) => m && typeof m === 'object')
-    .sort((a, b) => compareDates(a.date, b.date));
-  const memoriesCard = memoryList.length
-    ? card('Souvenirs', h('ol', { class: 'timeline' }, memoryList.map(memoryItem)))
-    : null;
-
-  // Full width: artifacts grid.
   const artifacts = parseJson(c.artifacts);
   const artifactList = (Array.isArray(artifacts) ? artifacts : []).filter(
     (a) => a && typeof a === 'object',
   );
-  const artifactsCard = artifactList.length
-    ? card('Artefacts', h('div', { class: 'grid artifact-grid' }, artifactList.map(artifactTile)))
-    : null;
+  const memories = parseJson(c.memories);
+  const memoryList = (Array.isArray(memories) ? memories : [])
+    .filter((m) => m && typeof m === 'object')
+    .sort((a, b) => compareDates(a.date, b.date));
 
-  const view = h(
-    'div',
-    { class: 'character-view' },
-    header,
-    h(
-      'div',
-      { class: 'two-col' },
-      h('div', null, skillsCard, traitsCard, resourcesCard, languagesCard, deathCard),
-      h('div', null, familyCard, titlesCard, vassalsCard, killsCard),
-    ),
-    memoriesCard,
-    artifactsCard,
+  const resources = c.dead
+    ? []
+    : RESOURCES.filter(([k]) => c[k] != null && Number.isFinite(Number(c[k]))).map(([k, label]) => [
+        label,
+        Math.round(Number(c[k])).toLocaleString('fr-FR'),
+      ]);
+
+  const infoRows = [
+    { header: 'Biographie' },
+    c.birth ? ['Naissance', ckDate(c.birth)] : null,
+    c.dead && c.date
+      ? ['Décès', age != null ? `${ckDate(c.date)} (à ${age} ans)` : ckDate(c.date)]
+      : null,
+    c.dead && c.reason ? ['Cause du décès', c.reason] : null,
+    { header: 'Famille' },
+    ['Maison', refOrNull('house', c.house)],
+    ['Dynastie', refOrNull('dynasty', dynastyRef)],
+    ['Parents', linkList('character', parents)],
+    ['Conjoint(s)', linkList('character', spouses)],
+    ['Enfants', children.length ? String(children.length) : null],
+    ['Suzerain', refOrNull('character', c.liege)],
+    { header: 'Croyances et culture' },
+    ['Religion', refOrNull('faith', c.faith)],
+    ['Culture', refOrNull('culture', c.culture)],
+    ['Langues', languages.length ? chips(languages) : null],
+    { header: 'Situation' },
+    ...resources,
+    lineage ? ['Personnage joué', 'Oui'] : null,
+  ];
+
+  // Sections.
+  const bioSec = sec(
+    'Biographie',
+    c.dead && c.reason ? h('p', null, `Cause du décès : ${c.reason}.`) : null,
+    memoryList.length
+      ? subsection('Souvenirs', h('ul', null, memoryList.map(memoryItem)))
+      : null,
+    kills.length ? subsection('Victimes', personList(kills)) : null,
   );
 
-  root.append(view);
+  const titlesSec = sec(
+    'Titres',
+    sortedTitles.length
+      ? wikitable(
+          ['Titre', 'Rang'],
+          sortedTitles.map(({ ref, tier }) => [link('title', ref), TIER_FR[tier] || tier || '—']),
+        )
+      : null,
+  );
+
+  const familySec = sec(
+    'Famille',
+    parents.length ? subsection('Parents', personList(parents)) : null,
+    spouses.length ? subsection('Conjoints', personList(spouses)) : null,
+    former.length ? subsection('Anciens conjoints', personList(former)) : null,
+    children.length ? subsection('Enfants', personList(children)) : null,
+  );
+
+  const skillsSec = sec(
+    'Compétences',
+    skills.length
+      ? wikitable(SKILLS, [SKILLS.map((_, i) => Number(skills[i] ?? 0) || 0)])
+      : null,
+  );
+
+  const traitsSec = sec('Traits', traits.length ? chips(traits) : null);
+
+  const vassalsSec = sec(
+    'Vassaux',
+    vassals.length
+      ? h(
+          'ul',
+          { class: 'columns' },
+          vassals.slice(0, VASSAL_LIMIT).map((r) => h('li', null, link('character', r))),
+        )
+      : null,
+    vassals.length > VASSAL_LIMIT
+      ? h('p', { class: 'muted' }, `… et ${vassals.length - VASSAL_LIMIT} autres`)
+      : null,
+  );
+
+  const artifactsSec = sec(
+    'Artefacts',
+    artifactList.length
+      ? wikitable(['Nom', 'Type', 'Rareté', 'Description'], artifactList.map(artifactRow))
+      : null,
+  );
+
+  root.append(
+    article(
+      heading,
+      {
+        infobox: infobox(name, infoRows, { subtitle: topTitleName }),
+        lead: leadPara,
+      },
+      bioSec,
+      titlesSec,
+      familySec,
+      skillsSec,
+      traitsSec,
+      vassalsSec,
+      artifactsSec,
+    ),
+  );
   document.title = `${c.name} — Chronique`;
 }
