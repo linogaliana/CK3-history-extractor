@@ -1,6 +1,6 @@
 import './titles.css';
 import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, parseJson, card } from '../ui.js';
+import { h, link, ckDate, parseJson, article, section, subsection, infobox, wikitable } from '../ui.js';
 
 const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
@@ -23,11 +23,11 @@ const HISTORY_LIMIT = 200;
 const BREADCRUMB_MAX = 6;
 
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+const hasRef = (ref) => !!ref && ref.id != null;
 
-function tierBadge(tier) {
+function tierLabel(tier) {
   const t = tier == null ? '' : String(tier);
-  const label = has(TIER_FR, t) ? TIER_FR[t] : t;
-  return h('span', { class: t ? `badge tier-${t.toLowerCase()}` : 'badge' }, label);
+  return has(TIER_FR, t) ? TIER_FR[t] : t;
 }
 
 function tierRank(tier) {
@@ -79,11 +79,7 @@ function vassalList(list) {
   return h(
     'div',
     null,
-    h(
-      'ul',
-      { class: 'result-list' },
-      shown.map((r) => h('li', null, tierBadge(r.tier), ' ', link('title', { id: r.id, name: r.name }))),
-    ),
+    h('ul', { class: 'columns' }, shown.map((r) => h('li', null, link('title', { id: r.id, name: r.name })))),
     more > 0 ? h('p', { class: 'muted' }, `… et ${more} autres`) : null,
   );
 }
@@ -95,54 +91,73 @@ function dateKey(s) {
   return y * 10000 + (m || 0) * 100 + (d || 0);
 }
 
-function historyCard(raw) {
+// Parses the save's holder history into chronological entries.
+function holderEntries(raw) {
   const parsed = parseJson(raw);
-  const entries = (Array.isArray(parsed) ? parsed : [])
+  return (Array.isArray(parsed) ? parsed : [])
     .filter((e) => Array.isArray(e))
     .map((e) => ({ date: e[0], holder: e[1] || null, event: e[2] || '', key: dateKey(e[0]) }))
     .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? -1 : 1));
+}
 
-  // Reign lengths are computed on the full history, before any truncation.
-  entries.forEach((e, i) => {
-    if (i === entries.length - 1) {
-      e.reign = 'en cours';
-      return;
-    }
-    const y1 = ckYear(e.date);
-    const y2 = ckYear(entries[i + 1].date);
-    if (y1 !== null && y2 !== null && y2 >= y1) {
-      const n = y2 - y1;
-      e.reign = `${n} an${n > 1 ? 's' : ''}`;
-    }
+function eventLabel(event) {
+  if (!event) return '';
+  const key = String(event).toLowerCase();
+  return has(EVENTS, key) ? EVENTS[key] : String(event);
+}
+
+function leadParagraph(t, current) {
+  const feminine = t.tier === 'Barony';
+  const parts = [feminine ? 'La ' : 'Le ', h('b', null, t.name), ` est ${feminine ? 'une' : 'un'} ${tierLabel(t.tier).toLowerCase()}`];
+  if (current && current.holder && current.date) {
+    parts.push(`, détenu${feminine ? 'e' : ''} au ${ckDate(current.date)} par `, link('character', current.holder));
+  }
+  parts.push('.');
+  return h('p', null, parts);
+}
+
+function holdersSection(entries) {
+  if (!entries.length) return section('Liste des titulaires', h('p', { class: 'muted' }, 'Aucun historique.'));
+  const truncated = entries.length > HISTORY_LIMIT;
+  const offset = truncated ? entries.length - HISTORY_LIMIT : 0;
+  const rows = entries.slice(offset).map((e, i) => {
+    const next = entries[offset + i + 1];
+    return [
+      String(offset + i + 1),
+      e.holder ? link('character', e.holder) : '—',
+      ckDate(e.date),
+      next ? ckDate(next.date) : 'en cours',
+    ];
   });
+  return section(
+    'Liste des titulaires',
+    truncated
+      ? h('p', { class: 'muted' }, `Seules les ${HISTORY_LIMIT} dernières entrées sur ${entries.length} sont affichées.`)
+      : null,
+    wikitable(['N°', 'Titulaire', 'Début', 'Fin'], rows),
+  );
+}
 
-  const total = entries.length;
-  const truncated = total > HISTORY_LIMIT;
+function historySection(entries) {
+  if (!entries.length) return section('Histoire', h('p', { class: 'muted' }, 'Aucun historique.'));
+  const truncated = entries.length > HISTORY_LIMIT;
   const shown = truncated ? entries.slice(-HISTORY_LIMIT) : entries;
-
-  const items = shown.map((e) => {
-    const key = e.event ? String(e.event).toLowerCase() : '';
-    const label = e.event ? (has(EVENTS, key) ? EVENTS[key] : String(e.event)) : '';
-    return h(
+  const items = shown.map((e) =>
+    h(
       'li',
       null,
-      h('span', { class: 'timeline-date' }, ckDate(e.date)),
-      h(
-        'div',
-        { class: 'timeline-body' },
-        link('character', e.holder),
-        label ? [' ', h('span', { class: 'badge muted' }, label)] : null,
-        e.reign ? [' ', h('span', { class: 'muted' }, e.reign)] : null,
-      ),
-    );
-  });
-
-  return card(
-    'Histoire des détenteurs',
+      ckDate(e.date),
+      ' — ',
+      eventLabel(e.event) || 'Changement de détenteur',
+      e.holder ? [' : ', link('character', e.holder)] : null,
+    ),
+  );
+  return section(
+    'Histoire',
     truncated
-      ? h('p', { class: 'muted' }, `Seules les ${HISTORY_LIMIT} dernières entrées sur ${total} sont affichées.`)
+      ? h('p', { class: 'muted' }, `Seules les ${HISTORY_LIMIT} dernières entrées sur ${entries.length} sont affichées.`)
       : null,
-    total ? h('ol', { class: 'timeline' }, items) : h('p', { class: 'muted' }, 'Aucun historique.'),
+    h('ul', null, items),
   );
 }
 
@@ -153,53 +168,47 @@ export async function render(root, params) {
   document.title = `${t.name} — Chronique`;
 
   const [chain, vassals] = await Promise.all([loadAncestors(t), loadVassals(t)]);
+  const entries = holderEntries(t.history);
+  const current = entries.length ? entries[entries.length - 1] : null;
+  const created = entries.find((e) => String(e.event).toLowerCase() === 'created');
 
-  const crumbs = [];
-  chain.forEach((r) => {
-    crumbs.push(link('title', { id: r.id, name: r.name }), h('span', { class: 'sep' }, ' › '));
-  });
-  crumbs.push(h('span', { class: 'current' }, t.name));
+  const infoRows = [
+    ['Rang', tierLabel(t.tier)],
+    ['Titulaire actuel', current && current.holder ? link('character', current.holder) : null],
+    ['Suzerain / titre de jure', hasRef(t.de_jure) ? link('title', t.de_jure) : null],
+    ['Capitale', hasRef(t.capital) ? link('title', t.capital) : null],
+    ['Fondation', created ? ckDate(created.date) : null],
+    ['Foi', t.faith ? link('faith', t.faith) : null],
+    ['Culture', t.culture ? link('culture', t.culture) : null],
+  ];
 
-  const header = h(
-    'div',
-    { class: 'page-header' },
-    chain.length ? h('nav', { class: 'breadcrumb' }, crumbs) : null,
-    h('h1', null, t.name),
-    h(
-      'p',
-      { class: 'subtitle' },
-      tierBadge(t.tier),
-      ' de jure : ',
-      link('title', t.de_jure),
-      ' · de facto : ',
-      link('title', t.de_facto),
-    ),
-    h(
-      'p',
-      { class: 'subtitle' },
-      t.capital ? ['Capitale : ', link('title', t.capital), ' · '] : null,
-      'Foi : ',
-      link('faith', t.faith),
-      ' · Culture : ',
-      link('culture', t.culture),
-    ),
-  );
+  const trail = [...chain.map((r) => link('title', { id: r.id, name: r.name })), t.name];
+  const hierarchy = chain.length
+    ? h('div', { class: 'hatnote' }, 'Hiérarchie : ', trail.map((x, i) => (i ? [' › ', x] : x)))
+    : null;
 
   const claimRefs = (Array.isArray(t.claims) ? t.claims : []).filter((c) => c && c.id != null);
   const claimsBody = claimRefs.length
-    ? h(
-        'ul',
-        { class: 'result-list' },
-        claimRefs.map((c) => h('li', null, link('character', c))),
-      )
+    ? h('ul', null, claimRefs.map((c) => h('li', null, link('character', c))))
     : h('p', { class: 'muted' }, 'Aucun');
 
-  const body = h(
-    'div',
-    { class: 'two-col' },
-    h('div', null, card('Vassaux de jure', vassalList(vassals.jure)), card('Vassaux de facto', vassalList(vassals.facto))),
-    card('Prétendants', claimsBody),
-  );
+  const leadNode = leadParagraph(t, current);
 
-  root.append(h('div', { class: 'titles-view' }, header, body, historyCard(t.history)));
+  root.append(
+    article(
+      t.name,
+      {
+        infobox: infobox(t.name, infoRows, { subtitle: tierLabel(t.tier) }),
+        lead: hierarchy ? [hierarchy, leadNode] : leadNode,
+      },
+      holdersSection(entries),
+      historySection(entries),
+      section(
+        'Titres vassaux',
+        subsection('De jure', vassalList(vassals.jure)),
+        subsection('De facto', vassalList(vassals.facto)),
+      ),
+      section('Prétendants', claimsBody),
+    ),
+  );
 }

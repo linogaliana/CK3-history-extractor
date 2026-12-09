@@ -1,6 +1,6 @@
 import './titles.css';
 import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, parseJson, card, chips, stat } from '../ui.js';
+import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../ui.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
 function num(v) {
@@ -12,6 +12,10 @@ function num(v) {
 function yearOr(s, fallback) {
   const y = ckYear(s);
   return y === null ? fallback : y;
+}
+
+function countText(n, one, many) {
+  return `${num(n)} ${Number(n) === 1 ? one : many}`;
 }
 
 export async function render(root, params) {
@@ -36,110 +40,102 @@ export async function render(root, params) {
     ),
   ]);
 
-  const header = h(
-    'div',
-    { class: 'page-header' },
-    h('h1', null, `Dynastie ${d.name}`),
-    d.motto ? h('p', { class: 'subtitle' }, h('em', null, d.motto)) : null,
-    d.found_date ? h('p', { class: 'subtitle' }, `Fondée le ${ckDate(d.found_date)}`) : null,
-  );
+  const leaderById = new Map(leaderRows.map((r) => [r.id, r]));
+  const living = leaders.filter((l) => !(leaderById.get(l.id) || {}).date);
+  const currentLeader = living.length ? living[living.length - 1] : leaders[leaders.length - 1];
 
-  const stats = h(
-    'div',
-    { class: 'stats' },
-    stat('Membres', num(d.members)),
-    stat('Maisons', num(d.houses)),
-    stat('Prestige', num(d.prestige)),
-    stat('Prestige total', num(d.prestige_tot)),
-  );
+  const hasM = d.members != null && Number.isFinite(Number(d.members));
+  const hasH = d.houses != null && Number.isFinite(Number(d.houses));
 
   const perks = parseJson(d.perks);
   const perkItems = (Array.isArray(perks) ? perks : [])
     .filter((p) => Array.isArray(p))
     .map(([name, level]) => `${name} (niveau ${level})`);
-  const perksCard = card('Héritages dynastiques', chips(perkItems));
 
-  const leaderById = new Map(leaderRows.map((r) => [r.id, r]));
-  const leaderItems = leaders.map((l) => {
+  let count = null;
+  if (hasM && hasH) {
+    count = `Elle compte ${countText(d.members, 'membre', 'membres')} répartis en ${countText(d.houses, 'maison', 'maisons')}.`;
+  } else if (hasM) {
+    count = `Elle compte ${countText(d.members, 'membre', 'membres')}.`;
+  } else if (hasH) {
+    count = `Elle compte ${countText(d.houses, 'maison', 'maisons')}.`;
+  }
+
+  const leadNode = h(
+    'p',
+    null,
+    'La ',
+    h('b', null, `dynastie ${d.name}`),
+    ' est une dynastie',
+    d.found_date ? ` fondée le ${ckDate(d.found_date)}` : null,
+    '.',
+    count ? ` ${count}` : null,
+  );
+
+  const infoRows = [
+    ['Fondation', d.found_date ? ckDate(d.found_date) : null],
+    ['Devise', d.motto ? h('em', null, d.motto) : null],
+    ['Chef actuel', currentLeader ? link('character', currentLeader) : null],
+    ['Membres', hasM ? num(d.members) : null],
+    ['Maisons', hasH ? num(d.houses) : null],
+    ['Prestige', d.prestige != null ? num(d.prestige) : null],
+    ['Prestige total', d.prestige_tot != null ? num(d.prestige_tot) : null],
+    ['Héritages', perkItems.length ? chips(perkItems) : null],
+  ];
+
+  const leaderRowsTable = leaders.map((l, i) => {
     const r = leaderById.get(l.id) || {};
-    const by = yearOr(r.birth, '?');
-    const dy = r.date ? yearOr(r.date, '?') : '…';
-    return h(
-      'li',
-      null,
+    return [
+      String(i + 1),
       link('character', l),
-      ' ',
-      h('span', { class: 'muted' }, `(${by} – ${dy})`),
-      r.nick ? h('span', { class: 'muted' }, ` · ${r.nick}`) : null,
-    );
+      yearOr(r.birth, '—'),
+      r.date ? yearOr(r.date, '—') : '—',
+      r.nick || '—',
+    ];
   });
-  const leadersCard = card(
-    'Chefs successifs',
-    leaderItems.length ? h('ol', null, leaderItems) : h('p', { class: 'muted' }, 'Aucun chef connu.'),
-  );
 
-  const housesCard = card(
-    'Maisons',
-    houses.length
-      ? h(
-          'ul',
-          { class: 'result-list' },
-          houses.map((m) =>
-            h(
-              'li',
-              null,
-              link('house', m),
-              ' ',
-              h(
-                'span',
-                { class: 'muted' },
-                `${num(m.members)} membres` +
-                  (ckYear(m.found_date) !== null ? ` · fondée en ${ckYear(m.found_date)}` : ''),
-              ),
-            ),
-          ),
-        )
-      : h('p', { class: 'muted' }, 'Aucune.'),
-  );
-
-  const thead = h(
-    'thead',
-    null,
-    h(
-      'tr',
-      null,
-      ['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres', 'Maison'].map((x) => h('th', null, x)),
-    ),
-  );
-  const tbody = h(
-    'tbody',
-    null,
-    members.map((m) =>
-      h(
-        'tr',
-        null,
-        h('td', null, link('character', m)),
-        h('td', null, m.nick || '—'),
-        h('td', null, yearOr(m.birth, '—')),
-        h('td', null, m.date ? yearOr(m.date, '—') : '—'),
-        h('td', null, Array.isArray(m.titles) ? m.titles.length : 0),
-        h('td', null, link('house', m.house)),
-      ),
-    ),
-  );
-  const membersCard = card(
-    'Membres notables',
-    members.length ? h('table', { class: 'data' }, thead, tbody) : h('p', { class: 'muted' }, 'Aucun membre connu.'),
-  );
+  const memberRows = members.map((m) => [
+    link('character', m),
+    m.nick || '—',
+    yearOr(m.birth, '—'),
+    m.date ? yearOr(m.date, '—') : '—',
+    Array.isArray(m.titles) ? m.titles.length : 0,
+    link('house', m.house),
+  ]);
 
   root.append(
-    h(
-      'div',
-      { class: 'titles-view' },
-      header,
-      stats,
-      h('div', { class: 'grid' }, perksCard, leadersCard, housesCard),
-      membersCard,
+    article(
+      d.name,
+      { infobox: infobox(d.name, infoRows, { subtitle: 'Dynastie' }), lead: leadNode },
+      section(
+        'Chefs de la dynastie',
+        leaders.length
+          ? wikitable(['N°', 'Chef', 'Naissance', 'Mort', 'Surnom'], leaderRowsTable)
+          : h('p', { class: 'muted' }, 'Aucun chef connu.'),
+      ),
+      section(
+        'Maisons',
+        houses.length
+          ? h(
+              'ul',
+              { class: 'columns' },
+              houses.map((m) =>
+                h(
+                  'li',
+                  null,
+                  link('house', m),
+                  m.members != null ? h('span', { class: 'muted' }, ` — ${countText(m.members, 'membre', 'membres')}`) : null,
+                ),
+              ),
+            )
+          : h('p', { class: 'muted' }, 'Aucune.'),
+      ),
+      section(
+        'Membres',
+        members.length
+          ? wikitable(['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres', 'Maison'], memberRows)
+          : h('p', { class: 'muted' }, 'Aucun membre connu.'),
+      ),
     ),
   );
 }
