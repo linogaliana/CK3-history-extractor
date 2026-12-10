@@ -25,7 +25,7 @@ npm run dev
 
 Puis ouvrir l'adresse affichée par Vite (par défaut `http://localhost:5173`).
 
-Pour produire une version statique, voir la section 6.
+Pour produire une version statique, voir la section 5.
 
 ## 3. Blasons
 
@@ -49,17 +49,7 @@ python tools/export_map_assets.py --game-path "<chemin du dossier game de CK3>"
 
 Les fichiers (`provinces.png`, `provinces.json`, `terrain.jpg`) sont écrits dans `front/public/map/`, ignoré par Git.
 
-## 5. Avatars
-
-Les portraits des personnages sont des avatars stylisés : le jeu dessine les portraits en 3D et ceux-ci ne figurent pas dans la sauvegarde. Les couleurs de la peau, des cheveux et des yeux sont en revanche lues dans l'ADN de chaque personnage. Une seule fois, depuis la racine du dépôt, convertir les palettes de couleurs du jeu en PNG :
-
-```sh
-python tools/export_portrait_palettes.py --game-path "<chemin du dossier game de CK3>"
-```
-
-Les palettes (`hair_palette.png`, `skin_palette.png`, `eye_palette.png`) sont écrites dans `front/public/portraits/`, ignoré par Git. Sans ces fichiers, les avatars s'affichent avec des couleurs neutres.
-
-## 6. Version statique (publication)
+## 5. Version statique (publication)
 
 Le site se compile en fichiers statiques dans `front/dist/`. Depuis la racine du dépôt :
 

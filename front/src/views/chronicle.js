@@ -1,7 +1,6 @@
 import './chronicle.css';
 import { query, sqlId, sqlString } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../ui.js';
-import { avatar } from '../avatar.js';
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const BIG_TIERS = ['Empire', 'Kingdom', 'Duchy'];
@@ -353,7 +352,7 @@ function battlesBlock(battles) {
   );
 }
 
-function reignSubsection(reign, analysis, currentYear) {
+function reignSubsection(reign, analysis) {
   const { ruler } = reign;
   const title = reign.isLast
     ? `${ruler.name} (depuis ${reign.startYear ?? '?'})`
@@ -373,7 +372,6 @@ function reignSubsection(reign, analysis, currentYear) {
     h(
       'p',
       null,
-      avatar(ruler, { size: 64, currentYear }),
       facts.join(' · ') + (facts.length ? ' · ' : ''),
       'Maison ',
       link('house', ruler.house),
@@ -424,7 +422,7 @@ export async function render(root) {
 
   const ids = rulerRows.map((r) => Number(r.id));
   const people = await query(`
-    SELECT id, name, nick, birth, date, dead, female, dna, house
+    SELECT id, name, nick, birth, date, dead, female, house
     FROM characters
     WHERE id IN (${ids.map(sqlId).join(', ')})
   `);
@@ -488,7 +486,7 @@ export async function render(root) {
     section('Frise', frise(reigns, firstYear, maxYear, marks)),
     section(
       'Règnes',
-      reigns.map((reign, i) => reignSubsection(reign, analyses[i], currentYear)),
+      reigns.map((reign, i) => reignSubsection(reign, analyses[i])),
     ),
   );
 

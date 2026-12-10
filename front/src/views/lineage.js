@@ -2,7 +2,6 @@ import './lineage.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, infobox } from '../ui.js';
 import { coatOfArms } from '../coa.js';
-import { avatar } from '../avatar.js';
 import { locatorMap } from '../locator.js';
 
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
@@ -85,7 +84,7 @@ async function fetchPeople(ids, cache) {
   for (let i = 0; i < missing.length; i += BATCH_SIZE) {
     const batch = missing.slice(i, i + BATCH_SIZE);
     const rows = await query(`
-      SELECT id, name, nick, birth, date, dead, female, dna, parents, spouses, former, children, house
+      SELECT id, name, nick, birth, date, dead, female, parents, spouses, former, children, house
       FROM characters
       WHERE id IN (${batch.map(sqlId).join(', ')})
     `);
@@ -255,7 +254,6 @@ function rulersTable(rulers, reign, currentYear, cache) {
       h(
         'td',
         null,
-        avatar(ruler, { size: 40, currentYear }),
         h('strong', null, link('character', ruler)),
         ruler.nick ? h('div', { class: 'nick' }, h('em', null, ruler.nick)) : null,
       ),
