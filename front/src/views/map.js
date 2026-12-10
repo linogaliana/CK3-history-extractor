@@ -200,8 +200,9 @@ async function loadHouses(titleHists, playerCharId) {
   const houseNames = new Map();
   const liegeOf = new Map();
   const aliveSet = new Set();
+  const primaryOf = new Map(); // first title of the domain = primary title
   const fetchChars = async (ids, extra) => {
-    const cols = `id, house.id AS house, house.name AS house_name${extra ? ', liege_title, dead' : ''}`;
+    const cols = `id, house.id AS house, house.name AS house_name${extra ? ', liege_title, dead, titles[1].id AS primary_title' : ''}`;
     const rows = [];
     for (let i = 0; i < ids.length; i += HOUSE_CHUNK) {
       const list = ids.slice(i, i + HOUSE_CHUNK).join(',');
@@ -232,6 +233,8 @@ async function loadHouses(titleHists, playerCharId) {
       const liege = toId(r.liege_title);
       if (liege) liegeOf.set(id, liege);
       if (!r.dead) aliveSet.add(id);
+      const primary = toId(r.primary_title);
+      if (primary) primaryOf.set(id, primary);
     }
   }
   let playerHouse = NO_HOUSE;
@@ -242,7 +245,7 @@ async function loadHouses(titleHists, playerCharId) {
     addRows(rows);
     playerHouse = houseOf.get(playerCharId) ?? NO_HOUSE;
   }
-  return { houseOf, houseNames, playerHouse, liegeOf, aliveSet, realmsAvailable };
+  return { houseOf, houseNames, playerHouse, liegeOf, aliveSet, primaryOf, realmsAvailable };
 }
 
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
@@ -273,7 +276,7 @@ async function loadTables() {
 // Holder index over the titles above barony, and the realm reconstruction. The liege of a holder is the
 // holder of its liege title: liege_title for dead holders; for living ones, the de facto liege of their
 // primary title (their highest-tier title at the current year), or none when independent.
-function buildRealmIndex(titles, titleHists, liegeOf, aliveSet, currentYear) {
+function buildRealmIndex(titles, titleHists, liegeOf, aliveSet, currentYear, primaryOf = new Map()) {
   const holderTitles = new Map();
   for (const [tid, hist] of titleHists) {
     for (const hid of hist.holders) {
@@ -291,10 +294,15 @@ function buildRealmIndex(titles, titleHists, liegeOf, aliveSet, currentYear) {
   const topTitleOf = (ruler, year) => {
     let best = 0;
     let bestRank = 0;
+    const own = liegeOf.get(ruler) ?? 0; // a dead independent ruler's own primary title
+    const main = primaryOf.get(ruler) ?? 0; // first title of the domain
     for (const tid of holderTitles.get(ruler) ?? []) {
       const hist = titleHists.get(tid);
-      const rank = TIER_RANK[hist.tier] ?? 0;
-      if (rank === 0) continue;
+      const tier = TIER_RANK[hist.tier] ?? 0;
+      if (tier === 0) continue;
+      // Among titles of the same tier, prefer the primary one (e.g. Eire over a held HRE).
+      const primary = tid === main || tid === own;
+      const rank = tier * 2 + (primary ? 1 : 0);
       if (!(rank > bestRank || (rank === bestRank && tid < best))) continue;
       if (holderAt(hist, year) !== ruler) continue;
       best = tid;
@@ -513,6 +521,7 @@ function buildModel({ json, W, H, ids }, tables) {
         tables.houses.liegeOf,
         tables.houses.aliveSet,
         tables.currentYear,
+        tables.houses.primaryOf,
       ),
       currentYear: tables.currentYear,
     },
