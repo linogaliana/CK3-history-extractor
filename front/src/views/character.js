@@ -14,6 +14,7 @@ import {
   wikitable,
 } from '../ui.js';
 import { coatOfArms } from '../coa.js';
+import { avatar } from '../avatar.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
@@ -149,7 +150,7 @@ export async function render(root, params) {
     ),
     c.dead ? Promise.resolve([]) : query('SELECT current_year FROM meta'),
     titleIds.length
-      ? query(`SELECT id, tier, coat_of_arms_id FROM titles WHERE id IN (${titleIds.join(', ')})`)
+      ? query(`SELECT id, tier, coat_of_arms_id, color FROM titles WHERE id IN (${titleIds.join(', ')})`)
       : Promise.resolve([]),
     houseId
       ? query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${houseId}`)
@@ -170,6 +171,7 @@ export async function render(root, params) {
 
   const tierById = new Map(tierRows.map((t) => [Number(t.id), t.tier || '']));
   const coaByTitle = new Map(tierRows.map((t) => [Number(t.id), t.coat_of_arms_id ?? null]));
+  const colorByTitle = new Map(tierRows.map((t) => [Number(t.id), t.color ?? null]));
   const sortedTitles = titleRefs
     .map((r) => ({ ref: r, tier: tierById.get(Number(r.id)) || '' }))
     .sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
@@ -180,6 +182,8 @@ export async function render(root, params) {
   const houseCoaId = houseRows[0]?.coat_of_arms_id ?? null;
   const topTitleCoaId = topTitle ? coaByTitle.get(Number(topTitle.id)) ?? null : null;
   const coaId = topTitleCoaId ?? houseCoaId;
+  // Clothing of the avatar: the colour of the highest title, when it has one.
+  const topTitleColor = topTitle ? colorByTitle.get(Number(topTitle.id)) ?? null : null;
 
   const name = c.name || '—';
   const nick = c.nick ? ` « ${c.nick} »` : '';
@@ -236,6 +240,8 @@ export async function render(root, params) {
       ]);
 
   const infoRows = [
+    // Coat of arms under the portrait (a row, so a missing texture removes only this row).
+    coaId !== null ? ['Blason', coatOfArms(coaId, { size: 64 })] : null,
     { header: 'Biographie' },
     c.birth ? ['Naissance', ckDate(c.birth)] : null,
     c.dead && c.date
@@ -322,7 +328,7 @@ export async function render(root, params) {
       {
         infobox: infobox(name, infoRows, {
           subtitle: topTitleName,
-          image: coatOfArms(coaId, { size: 160 }),
+          image: avatar(c, { size: 160, clothing: topTitleColor ?? undefined, currentYear }),
         }),
         lead: leadPara,
       },
