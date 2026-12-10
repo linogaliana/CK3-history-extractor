@@ -31,6 +31,9 @@ function resolveRoute(hash) {
   if (kind === 'dynasty' && segs.length === 2) {
     return { load: () => import('./views/dynasty.js'), params: { id } };
   }
+  if (kind === 'dynasty' && segs.length === 3 && segs[2] === 'tree') {
+    return { load: () => import('./views/dynastyTree.js'), params: { id } };
+  }
   if (kind === 'house' && segs.length === 2) {
     return { load: () => import('./views/house.js'), params: { id } };
   }
@@ -131,6 +134,27 @@ function buildSidebar() {
     })
     .catch((err) => console.error(err));
 
+  // Dynasty of the first player's last ruler; the link stays hidden when it cannot be found.
+  const treeItem = h('li', { hidden: true }, h('a', { href: '#/' }, 'Arbre de la dynastie'));
+  query(
+    `SELECT h.parent.id AS dynasty_id
+     FROM lineage l
+     JOIN characters c ON c.id = l.character_id
+     JOIN houses h ON h.id = c.house.id
+     WHERE l.player_id = (
+       SELECT p.id FROM players p WHERE p.id IN (SELECT player_id FROM lineage) ORDER BY p.id LIMIT 1
+     )
+     ORDER BY l.position DESC
+     LIMIT 1`,
+  )
+    .then((rows) => {
+      const dynastyId = rows[0]?.dynasty_id;
+      if (dynastyId == null) return;
+      treeItem.querySelector('a').setAttribute('href', `#/dynasty/${dynastyId}/tree`);
+      treeItem.hidden = false;
+    })
+    .catch((err) => console.error(err));
+
   return h(
     'aside',
     { class: 'sidebar' },
@@ -139,6 +163,7 @@ function buildSidebar() {
       'ul',
       { class: 'sidebar-links' },
       h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
+      treeItem,
       h('li', null, h('a', { href: '#/map' }, 'Carte du monde')),
       h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
       h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
