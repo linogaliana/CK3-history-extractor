@@ -149,6 +149,7 @@ pub struct Character {
     languages: Vec<GameString>,
     vassals: Vec<Vassal>,
     liege: Option<DerivedRef<Character>>,
+    liege_title: Option<GameId>,
     female: bool,
     depth: usize,
     artifacts: Vec<Shared<Artifact>>,
@@ -189,6 +190,7 @@ fn get_dead(
     data: &mut Option<GameString>,
     titles: &mut Vec<Shared<Title>>,
     liege: &mut Option<DerivedRef<Character>>,
+    liege_title: &mut Option<GameId>,
     self_id: &GameId,
     base: &GameObjectMap,
     game_state: &mut GameState,
@@ -205,6 +207,10 @@ fn get_dead(
             }
         }
         *data = Some(o.get("date").unwrap().as_string());
+        // read before the early return below, so self-liege (independent) still records its title
+        if let Some(liege_title_node) = o.get("liege_title") {
+            *liege_title = Some(liege_title_node.as_id());
+        }
         if let Some(liege_node) = o.get("liege") {
             let id = liege_node.as_id();
             if id == *self_id {
@@ -598,6 +604,7 @@ impl DummyInit for Character {
             languages: Vec::new(),
             vassals: Vec::new(),
             liege: None,
+            liege_title: None,
             female: false,
             id: id,
             depth: 0,
@@ -615,6 +622,7 @@ impl DummyInit for Character {
             &mut self.date,
             &mut self.titles,
             &mut self.liege,
+            &mut self.liege_title,
             &self.id,
             &base,
             game_state,
@@ -715,7 +723,7 @@ impl Serialize for Character {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Character", 31)?;
+        let mut state = serializer.serialize_struct("Character", 32)?;
         state.serialize_field("name", &self.get_name())?;
         state.serialize_field("female", &self.female)?;
         state.serialize_field("nick", &self.nick)?;
@@ -792,6 +800,11 @@ impl Serialize for Character {
         if let Some(liege) = &self.liege {
             state.serialize_field("liege", liege)?;
         }
+        // dead: from the save; living: primary title of the liege (or own primary title if independent)
+        // Only dead characters record their liege's title in the save; for living ones the
+        // front derives it from the de facto liege of their primary title.
+        let liege_title = if self.dead { self.liege_title } else { None };
+        state.serialize_field("liege_title", &liege_title)?;
         state.end()
     }
 }
