@@ -342,6 +342,83 @@ function familyTree(nodes, cache, reign) {
   );
 }
 
+// Reign length in years per ruler (same rule as the table), null when unknown.
+function reignYears(rulers, reign, currentYear) {
+  return rulers.map((ruler) => {
+    const info = reign.get(ruler.id);
+    const end = info.isLast ? currentYear : info.end;
+    return info.start !== null && end !== null && end !== undefined ? end - info.start : null;
+  });
+}
+
+// A section that starts below the floated infobox instead of beside it.
+function clearedSection(title, ...children) {
+  const node = section(title, ...children);
+  node.classList.add('lineage-clear');
+  return node;
+}
+
+// Two lead paragraphs built from the rulers list; any sentence whose data is missing is skipped.
+function leadParagraphs(rulers, reign, currentYear, firstYear) {
+  const count = rulers.length;
+  const first = rulers[0];
+  const last = rulers[count - 1];
+  const lastInfo = reign.get(last.id);
+  const durations = reignYears(rulers, reign, currentYear);
+  const known = durations
+    .map((d, index) => ({ d, ruler: rulers[index], info: reign.get(rulers[index].id) }))
+    .filter((x) => x.d !== null);
+
+  // Paragraph 1: founder, current ruler, size and span.
+  const p1 = [];
+  p1.push('La lignée est fondée par ', link('character', first));
+  p1.push(firstYear !== null ? `, qui règne à partir de ${firstYear}.` : '.');
+  if (count > 1) {
+    p1.push(' Le souverain actuel est ', link('character', last));
+    p1.push(lastInfo.start !== null ? `, sur le trône depuis ${lastInfo.start}.` : '.');
+  }
+  if (firstYear !== null && currentYear !== null && currentYear !== undefined) {
+    p1.push(
+      ` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear} à ${currentYear}, soit ${years(currentYear - firstYear)}.`,
+    );
+  } else {
+    p1.push(` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}.`);
+  }
+
+  // Paragraph 2: reign lengths and houses.
+  const p2 = [];
+  if (known.length > 0) {
+    const sum = known.reduce((acc, x) => acc + x.d, 0);
+    p2.push(`La durée moyenne d’un règne est de ${years(Math.round(sum / known.length))}.`);
+
+    let longest = known[0];
+    for (const x of known) if (x.d > longest.d) longest = x;
+    const range =
+      longest.info.isLast
+        ? `depuis ${longest.info.start ?? '?'}`
+        : `de ${longest.info.start ?? '?'} à ${longest.info.end ?? '?'}`;
+    p2.push(' Le règne le plus long est celui de ', link('character', longest.ruler));
+    p2.push(`, ${range}, soit ${years(longest.d)}${longest.info.isLast ? ' (règne en cours)' : ''}.`);
+  }
+
+  const founderHouse = first.house?.id != null ? first.house : null;
+  if (founderHouse !== null) {
+    const founderHouseId = Number(founderHouse.id);
+    const knownHouses = rulers.filter((r) => r.house?.id != null);
+    const others = knownHouses.filter((r) => Number(r.house.id) !== founderHouseId).length;
+    if (others > 0) {
+      const phrase = others > 1 ? `${others} souverains sont issus` : '1 souverain est issu';
+      p2.push(` ${phrase} d’une autre maison que celle du fondateur (`, link('house', founderHouse), ').');
+    } else if (knownHouses.length === count) {
+      p2.push(' Tous les souverains appartiennent à la maison ', link('house', founderHouse), '.');
+    }
+  }
+
+  const paragraphs = [h('p', null, p1)];
+  if (p2.length > 0) paragraphs.push(h('p', null, p2));
+  return paragraphs;
+}
+
 function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, topTitleId) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
@@ -371,14 +448,10 @@ function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, to
         image: coatOfArms(houseCoaId, { size: 160 }),
         map: locatorMap(topTitleId),
       }),
-      lead: h(
-        'p',
-        null,
-        `La lignée compte ${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear ?? '?'} à ${currentYear ?? '?'}.`,
-      ),
+      lead: leadParagraphs(rulers, reign, currentYear, firstYear),
     },
-    section('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
-    section('Arbre généalogique', familyTree(nodes, cache, reign)),
+    clearedSection('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
+    clearedSection('Arbre généalogique', familyTree(nodes, cache, reign)),
   );
 }
 

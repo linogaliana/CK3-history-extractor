@@ -227,3 +227,7 @@
   border-color: #3366cc;
   box-shadow: inset 0 0 0 1px #3366cc;
 }
+
+.lineage-view .lineage-clear {
+  clear: both;
+}
