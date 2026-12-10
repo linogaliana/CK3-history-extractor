@@ -1,3 +1,4 @@
+import './locator.css';
 import { query } from './db.js';
 import { h } from './ui.js';
 
@@ -280,7 +281,7 @@ function renderCrop(data, grp, palette, rect, outW, outH) {
   return image;
 }
 
-// Returns { image, controlled } with the pixels of the locator, or null when nothing is highlighted.
+// Returns the initial view of the locator { grp, rect, outW, outH, controlled }, or null when nothing is highlighted.
 function draw(data, titleId, width) {
   const sel = highlight(data, titleId);
   if (!sel) return null;
@@ -291,7 +292,7 @@ function draw(data, titleId, width) {
   const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
   const outW = Math.max(1, Math.round(width));
   const outH = Math.round((outW * 3) / 4);
-  return { image: renderCrop(data, hl, LOCATOR_PALETTE, rect, outW, outH), controlled };
+  return { grp: hl, rect, outW, outH, controlled };
 }
 
 // The figure is returned at once and filled when the data is ready.
@@ -309,20 +310,28 @@ export function locatorMap(titleId, opts) {
   const width = opts?.width ?? DEFAULT_WIDTH;
 
   const canvas = h('canvas', null);
+  const wrap = h('div', { class: 'locator-map' }, canvas);
   const caption = h('figcaption', null);
-  const figure = h('figure', { class: 'locator' }, canvas, caption);
+  const figure = h('figure', { class: 'locator' }, wrap, caption);
 
   loadData()
     .then((data) => {
-      const result = data ? draw(data, id, width) : null;
-      if (!result) {
+      const view = data ? draw(data, id, width) : null;
+      if (!view) {
         dropFigure(figure, `aucun territoire pour ${id}`);
         return;
       }
-      canvas.width = result.image.width;
-      canvas.height = result.image.height;
-      canvas.getContext('2d').putImageData(result.image, 0, 0);
-      caption.textContent = result.controlled ? 'Territoire contrôlé' : 'Territoire de jure';
+      makeInteractive(canvas, wrap, {
+        data,
+        grp: view.grp,
+        palette: LOCATOR_PALETTE,
+        rect: view.rect,
+        outW: view.outW,
+        outH: view.outH,
+        points: [],
+        expandable: true,
+      });
+      caption.textContent = view.controlled ? 'Territoire contrôlé' : 'Territoire de jure';
     })
     .catch((err) => dropFigure(figure, err?.message ?? err));
 
@@ -408,38 +417,251 @@ export async function realmMap({ counties, extra, points, width, caption } = {})
   const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
   const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
   const outH = Math.round((outW * 3) / 4);
-  const image = renderCrop(data, grp, palette, rect, outW, outH);
-
   const canvas = h('canvas', { style: 'display:block;max-width:100%;height:auto' });
+  const wrap = h('div', { class: 'locator-map' }, canvas);
+  makeInteractive(canvas, wrap, { data, grp, palette, rect, outW, outH, points: placed, expandable: true });
+  return h('figure', { class: 'locator' }, wrap, caption ? h('figcaption', null, caption) : null);
+}
+
+// Interactive maps: zoom (buttons, double-click, Ctrl + wheel), pan (drag), and an enlarged view in a modal.
+const ZOOM_STEP = 1.5;
+const DBLCLICK_ZOOM = 2;
+const HINT_MS = 1200;
+// Modal panel, as shares of the viewport, and its padding and header height in CSS pixels.
+const MODAL_WIDTH = 0.9;
+const MODAL_HEIGHT = 0.85;
+const MODAL_PAD = 12;
+const MODAL_HEAD = 32;
+// Device pixel ratio cap for the modal canvas, to keep redraws cheap.
+const MAX_DPR = 2;
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+// Raster-width limits for a view of the given aspect: the whole raster at most, and each raster pixel
+// drawn at least 3 canvas pixels wide (no giant pixels).
+function widthLimits(data, outW, aspect) {
+  const maxW = Math.min(data.W, data.H * aspect);
+  return { minW: Math.min(outW / 3, maxW), maxW };
+}
+
+// Makes `canvas` (a child of `wrap`) pannable and zoomable, and renders the view `rect` of the raster.
+// opts: { data, grp, palette, rect, outW, outH, points, wheelZoom, expandable }.
+// `points` are { x, y, color, title } in raster coordinates; their hit areas are rebuilt on each render.
+// `wheelZoom`: a plain wheel zooms (modal); otherwise only Ctrl or Meta + wheel does, with a hint.
+// `expandable`: adds the button opening the modal. The canvas keeps the outW x outH pixel size.
+function makeInteractive(canvas, wrap, opts) {
+  const { data, grp, palette, rect, outW, outH, points = [], wheelZoom = false, expandable = false } = opts;
+  const aspect = outW / outH;
+  const { minW, maxW } = widthLimits(data, outW, aspect);
+  const initial = { ...rect };
+  let view = { ...rect };
+  let frame = 0;
+  let marks = [];
+  let drag = null;
+  let hintTimer = 0;
+
   canvas.width = outW;
   canvas.height = outH;
   const ctx = canvas.getContext('2d');
-  ctx.putImageData(image, 0, 0);
 
-  const scaleX = rect.w / outW;
-  const scaleY = rect.h / outH;
-  const marks = [];
-  for (const p of placed) {
-    const ox = (p.x - rect.x) / scaleX;
-    const oy = (p.y - rect.y) / scaleY;
-    if (ox < 0 || oy < 0 || ox >= outW || oy >= outH) continue;
-    ctx.beginPath();
-    ctx.arc(ox, oy, POINT_RADIUS, 0, Math.PI * 2);
-    ctx.fillStyle = p.color;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#ffffff';
-    ctx.stroke();
-    // Invisible hit area over the point: the native title attribute gives the tooltip.
-    marks.push(
-      h('span', {
+  // Keeps the view inside the raster, at the fixed aspect.
+  function clampView(v) {
+    v.w = Math.min(maxW, Math.max(minW, v.w));
+    v.h = v.w / aspect;
+    v.x = Math.min(data.W - v.w, Math.max(0, v.x));
+    v.y = Math.min(data.H - v.h, Math.max(0, v.y));
+  }
+
+  // Renders the view, then the points inside it.
+  function paint() {
+    frame = 0;
+    ctx.putImageData(renderCrop(data, grp, palette, view, outW, outH), 0, 0);
+    const scaleX = view.w / outW;
+    const scaleY = view.h / outH;
+    for (const m of marks) m.remove();
+    marks = [];
+    for (const p of points) {
+      const ox = (p.x - view.x) / scaleX;
+      const oy = (p.y - view.y) / scaleY;
+      if (ox < 0 || oy < 0 || ox >= outW || oy >= outH) continue;
+      ctx.beginPath();
+      ctx.arc(ox, oy, POINT_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      // Invisible hit area over the point: the native title attribute gives the tooltip.
+      const mark = h('span', {
         class: 'locator-point',
         title: p.title,
         style: `position:absolute;left:${(ox / outW) * 100}%;top:${(oy / outH) * 100}%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;`,
-      }),
-    );
+      });
+      wrap.append(mark);
+      marks.push(mark);
+    }
   }
 
-  const wrap = h('div', { class: 'locator-map', style: 'position:relative;display:inline-block;max-width:100%;' }, canvas, marks);
-  return h('figure', { class: 'locator' }, wrap, caption ? h('figcaption', null, caption) : null);
+  // At most one repaint per animation frame.
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(paint);
+  }
+
+  // Displayed size of the canvas in CSS pixels (the canvas size when it is not laid out).
+  function cssSize() {
+    return { w: canvas.clientWidth || outW, h: canvas.clientHeight || outH };
+  }
+
+  // Pointer position over the canvas, as fractions of its displayed size.
+  function fractionOf(e) {
+    const r = canvas.getBoundingClientRect();
+    const size = cssSize();
+    return {
+      fx: clamp01((e.clientX - r.left - canvas.clientLeft) / size.w),
+      fy: clamp01((e.clientY - r.top - canvas.clientTop) / size.h),
+    };
+  }
+
+  // Zooms by `factor` (above 1 zooms in), keeping the raster point under (fx, fy) in place.
+  function zoomAt(fx, fy, factor) {
+    const rx = view.x + fx * view.w;
+    const ry = view.y + fy * view.h;
+    const w = Math.min(maxW, Math.max(minW, view.w / factor));
+    const nh = w / aspect;
+    view = { x: rx - fx * w, y: ry - fy * nh, w, h: nh };
+    clampView(view);
+    schedule();
+  }
+
+  function showHint() {
+    hint.classList.add('is-visible');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => hint.classList.remove('is-visible'), HINT_MS);
+  }
+
+  // Drag to pan. A press without a move changes nothing.
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.locator-controls')) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, view: { ...view } };
+    wrap.setPointerCapture(e.pointerId);
+    wrap.classList.add('is-dragging');
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const size = cssSize();
+    view = { ...drag.view };
+    view.x -= ((e.clientX - drag.x) * drag.view.w) / size.w;
+    view.y -= ((e.clientY - drag.y) * drag.view.h) / size.h;
+    clampView(view);
+    schedule();
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    if (wrap.hasPointerCapture(e.pointerId)) wrap.releasePointerCapture(e.pointerId);
+    wrap.classList.remove('is-dragging');
+  };
+  wrap.addEventListener('pointerup', endDrag);
+  wrap.addEventListener('pointercancel', endDrag);
+
+  // Wheel: zooms around the pointer with Ctrl or Meta held. Without it, the page scrolls and a hint shows.
+  wrap.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.deltaY === 0 || e.target.closest('.locator-controls')) return;
+      if (!wheelZoom && !(e.ctrlKey || e.metaKey)) {
+        showHint();
+        return;
+      }
+      e.preventDefault();
+      const { fx, fy } = fractionOf(e);
+      zoomAt(fx, fy, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+    },
+    { passive: false },
+  );
+
+  wrap.addEventListener('dblclick', (e) => {
+    if (e.target.closest('.locator-controls')) return;
+    const { fx, fy } = fractionOf(e);
+    zoomAt(fx, fy, DBLCLICK_ZOOM);
+  });
+
+  const button = (label, aria, onClick) =>
+    h('button', { type: 'button', class: 'locator-btn', 'aria-label': aria, title: aria, onclick: onClick }, label);
+  const controls = h(
+    'div',
+    { class: 'locator-controls' },
+    button('+', 'Zoom avant', () => zoomAt(0.5, 0.5, ZOOM_STEP)),
+    button('−', 'Zoom arrière', () => zoomAt(0.5, 0.5, 1 / ZOOM_STEP)),
+    button('⟲', 'Vue initiale', () => {
+      view = { ...initial };
+      schedule();
+    }),
+    ...(expandable ? [button('⛶', 'Agrandir la carte', () => openModal(opts, view))] : []),
+  );
+  const hint = h('div', { class: 'locator-hint', role: 'status' }, 'Ctrl + molette pour zoomer');
+  wrap.append(controls);
+  if (!wheelZoom) wrap.append(hint);
+
+  paint();
+}
+
+// Shows the map, at the size of the panel, in a modal around the current view. Escape, "×" or a click
+// on the backdrop closes it; the small map is left as it was.
+function openModal(opts, view) {
+  const { data } = opts;
+  const previous = document.activeElement;
+  const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  const availW = window.innerWidth * MODAL_WIDTH - 2 * MODAL_PAD;
+  const availH = window.innerHeight * MODAL_HEIGHT - 2 * MODAL_PAD - MODAL_HEAD;
+  const cssW = Math.max(1, Math.floor(Math.min(availW, (availH * 4) / 3)));
+  const cssH = Math.round((cssW * 3) / 4);
+  const outW = Math.max(1, Math.round(cssW * dpr));
+  const outH = Math.round((outW * 3) / 4);
+
+  // Same centre as the small map, at least the same extent, at the modal's aspect.
+  const aspect = outW / outH;
+  const { maxW } = widthLimits(data, outW, aspect);
+  const w = Math.min(maxW, Math.max(view.w, view.h * aspect));
+  const nh = w / aspect;
+  const cx = view.x + view.w / 2;
+  const cy = view.y + view.h / 2;
+  const rect = {
+    x: Math.min(data.W - w, Math.max(0, cx - w / 2)),
+    y: Math.min(data.H - nh, Math.max(0, cy - nh / 2)),
+    w,
+    h: nh,
+  };
+
+  const canvas = h('canvas', { style: `display:block;width:${cssW}px;height:${cssH}px` });
+  const wrap = h('div', { class: 'locator-map' }, canvas);
+  const closeBtn = h(
+    'button',
+    { type: 'button', class: 'locator-btn', 'aria-label': 'Fermer', title: 'Fermer', onclick: () => close() },
+    '×',
+  );
+  const panel = h(
+    'div',
+    { class: 'locator-modal-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carte agrandie' },
+    h('div', { class: 'locator-modal-head' }, closeBtn),
+    wrap,
+  );
+  const overlay = h('div', { class: 'locator-modal' }, panel);
+
+  function close() {
+    document.removeEventListener('keydown', onKey);
+    overlay.remove();
+    if (previous && previous.focus) previous.focus();
+  }
+  function onKey(e) {
+    if (e.key === 'Escape') close();
+  }
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
+  document.addEventListener('keydown', onKey);
+  document.body.append(overlay);
+
+  makeInteractive(canvas, wrap, { ...opts, rect, outW, outH, wheelZoom: true, expandable: false });
+  closeBtn.focus();
 }
