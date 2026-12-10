@@ -1,0 +1,178 @@
+/* Dynasty family tree page. Scoped to .dt-tree.
+ * Geometry: each row is a flex line with an 18px caret column (its centre, 9px, carries the connector lines).
+ * Chains (one child) stay at the same indentation; only branch points (2+ children) indent by 18px. */
+
+.dt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.dt-btn {
+  font: inherit;
+  font-size: 0.9em;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #f8f9fa;
+  color: #36c;
+  cursor: pointer;
+}
+
+.dt-btn:hover {
+  background: #eaf3ff;
+}
+
+/* Horizontal scrolling instead of clipping when the tree is still too wide. */
+.dt-tree-box {
+  overflow-x: auto;
+}
+
+.dt-tree {
+  font-size: 0.95em;
+  line-height: 1.4;
+}
+
+.dt-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dt-tree .dt-node {
+  position: relative;
+}
+
+/* Branch point: its children are indented 18px. */
+.dt-tree .dt-children {
+  margin-left: 18px;
+}
+
+/* One row: caret, card, optional descendant count. */
+.dt-tree .dt-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1.8em;
+  white-space: nowrap;
+}
+
+.dt-tree .dt-toggle,
+.dt-tree .dt-toggle-spacer {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+/* White background masks the connector line behind the caret. */
+.dt-tree .dt-toggle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: #fff;
+  color: #36c;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dt-tree .dt-toggle:hover {
+  color: #002bb8;
+}
+
+.dt-card {
+  display: inline-block;
+  flex: 0 0 auto;
+  padding: 0.15em 0.5em;
+  border: 1px solid #c8ccd1;
+  border-radius: 2px;
+  background: #fff;
+  white-space: nowrap;
+}
+
+.dt-card .dt-nick {
+  color: #54595d;
+}
+
+.dt-card .dt-life {
+  color: #54595d;
+  font-size: 0.9em;
+}
+
+/* House name, only on a cadet branch founder or on a root. */
+.dt-card .dt-house {
+  font-size: 0.8em;
+  color: #72777d;
+}
+
+.dt-count {
+  flex: 0 0 auto;
+  margin-left: 0.4em;
+  font-size: 0.85em;
+  color: #72777d;
+  white-space: nowrap;
+}
+
+/* Played rulers: left accent border, crown and reign order. */
+.dt-card.dt-ruler {
+  border-left: 3px solid #b58b00;
+  background: #fef6e7;
+}
+
+.dt-card.dt-ruler .dt-crown {
+  color: #b58b00;
+}
+
+.dt-card.dt-ruler .dt-order {
+  font-weight: bold;
+  color: #54595d;
+}
+
+.dt-card.dt-ruler a {
+  font-weight: bold;
+}
+
+/* Connectors, classic file-tree style.
+ * An open node draws a vertical line from its caret down to the next row (its chain child, or its first branch child).
+ */
+.dt-tree .dt-node.dt-open > .dt-row::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: calc(50% + 9px);
+  bottom: -0.35em;
+  border-left: 1px solid #a2a9b1;
+}
+
+/* Each branch child draws its own vertical segment at its parent's caret column, and an elbow into its row. */
+.dt-tree .dt-children > .dt-node::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid #a2a9b1;
+}
+
+.dt-tree .dt-children > .dt-node::after {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 0.9em;
+  width: 9px;
+  border-top: 1px solid #a2a9b1;
+}
+
+/* Last child: its vertical segment stops at its elbow, so no line runs past the last child. */
+.dt-tree .dt-children > .dt-node:last-child::before {
+  bottom: auto;
+  height: 0.9em;
+}

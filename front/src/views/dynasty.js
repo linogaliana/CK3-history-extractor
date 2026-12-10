@@ -112,7 +112,12 @@ export async function render(root, params) {
           subtitle: 'Dynastie',
           image: coatOfArms(d.coat_of_arms_id, { size: 160 }),
         }),
-        lead: leadNode,
+        lead: h(
+          'div',
+          null,
+          leadNode,
+          h('p', null, h('a', { href: `#/dynasty/${d.id}/tree` }, "Voir l’arbre généalogique de la dynastie")),
+        ),
       },
       section(
         'Chefs de la dynastie',
