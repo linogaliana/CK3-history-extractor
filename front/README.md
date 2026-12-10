@@ -26,3 +26,15 @@ npm run dev
 Puis ouvrir l'adresse affichée par Vite (par défaut `http://localhost:5173`).
 
 Pour produire une version statique : `npm run build` (résultat dans `front/dist/`).
+
+## 3. Blasons
+
+Les blasons sont dessinés à partir des textures du jeu. Une seule fois, depuis la racine du dépôt, convertir les textures DDS du jeu en PNG :
+
+```sh
+python tools/export_coa_textures.py --game-path "<chemin du dossier game de CK3>"
+```
+
+Par exemple : `--game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"`.
+
+Les images sont extraites de votre installation du jeu et ne sont pas versionnées : elles sont écrites dans `front/public/coa/`, ignoré par Git.

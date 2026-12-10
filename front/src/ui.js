@@ -149,6 +149,9 @@ export function infobox(title, rows, opts) {
   if (o.subtitle) {
     trs.push(h('tr', null, h('td', { colspan: 2, class: 'infobox-subtitle' }, o.subtitle)));
   }
+  if (o.image) {
+    trs.push(h('tr', null, h('td', { colspan: 2, class: 'infobox-image' }, o.image)));
+  }
 
   // Group rows under their header; a header without data rows is dropped.
   const groups = [{ header: null, rows: [] }];
