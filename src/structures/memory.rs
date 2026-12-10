@@ -3,7 +3,7 @@ use serde::{ser::SerializeStruct, Serialize};
 use super::{
     super::{
         display::{Cullable, Localizable, Localizer, RenderableType},
-        parser::{GameId, GameObjectMap, GameState, GameString},
+        parser::{GameId, GameObjectMap, GameState, GameString, SaveFileObject, SaveFileValue},
         types::WrapperMut,
     },
     Character, DerivedRef, DummyInit, GameObjectDerived, Shared,
@@ -15,6 +15,7 @@ pub struct Memory {
     date: Option<GameString>,
     r#type: Option<GameString>,
     participants: Vec<(String, Shared<Character>)>,
+    location: Option<GameId>,
     depth: usize,
 }
 
@@ -34,12 +35,56 @@ fn get_participants(
     }
 }
 
+/// Gets the province where the battle of the memory took place, from the
+/// `battle_location` entry of `variables.data` when its type is `prov`.
+/// Returns None for any missing key or unexpected shape.
+fn get_location(base: &GameObjectMap) -> Option<GameId> {
+    let variables = match base.get("variables")? {
+        SaveFileValue::Object(SaveFileObject::Map(m)) => m,
+        _ => return None,
+    };
+    let entries = match variables.get("data")? {
+        SaveFileValue::Object(SaveFileObject::Array(a)) => a,
+        _ => return None,
+    };
+    for entry in entries {
+        let entry = match entry {
+            SaveFileValue::Object(SaveFileObject::Map(m)) => m,
+            _ => continue,
+        };
+        let is_location = matches!(
+            entry.get("flag"),
+            Some(SaveFileValue::String(flag)) if flag.as_str() == "battle_location"
+        );
+        if !is_location {
+            continue;
+        }
+        let data = match entry.get("data")? {
+            SaveFileValue::Object(SaveFileObject::Map(m)) => m,
+            _ => return None,
+        };
+        let is_prov = matches!(
+            data.get("type"),
+            Some(SaveFileValue::String(tp)) if tp.as_str() == "prov"
+        );
+        if !is_prov {
+            return None;
+        }
+        return match data.get("identity")? {
+            SaveFileValue::String(id) => id.parse::<GameId>().ok(),
+            _ => None,
+        };
+    }
+    None
+}
+
 impl DummyInit for Memory {
     fn dummy(id: GameId) -> Self {
         Memory {
             date: None,
             r#type: None,
             participants: Vec::new(),
+            location: None,
             id: id,
             depth: 0,
         }
@@ -51,6 +96,7 @@ impl DummyInit for Memory {
             self.r#type = Some(tp.as_string());
         }
         get_participants(&mut self.participants, &base, game_state);
+        self.location = get_location(base);
     }
 }
 
@@ -69,7 +115,7 @@ impl Serialize for Memory {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Memory", 3)?;
+        let mut state = serializer.serialize_struct("Memory", 4)?;
         state.serialize_field("date", &self.date)?;
         state.serialize_field("type", &self.r#type)?;
         // serialize the participants as an array of tuples
@@ -78,6 +124,8 @@ impl Serialize for Memory {
             participants.push((part.0.clone(), DerivedRef::from_derived(part.1.clone())));
         }
         state.serialize_field("participants", &participants)?;
+        // province id of the battle, null when the memory has no battle location
+        state.serialize_field("location", &self.location)?;
         state.end()
     }
 }
