@@ -2,7 +2,10 @@ import './map.css';
 import { query } from '../db.js';
 import { h, link, article, section } from '../ui.js';
 
-const TITLE = 'Carte du monde';
+// Two pages share this module: the end-of-game map and the Évolution map (timeline).
+const END_PAGE = 'end';
+const EVOLUTION_PAGE = 'evolution';
+const PAGE_TITLE = { [END_PAGE]: 'Carte du monde', [EVOLUTION_PAGE]: 'Évolution de la carte' };
 // Province ids fit in 16 bits.
 const N = 65536;
 const INVISIBLE = -1;
@@ -248,8 +251,22 @@ async function loadHouses(titleHists, playerCharId) {
   return { houseOf, houseNames, playerHouse, liegeOf, aliveSet, primaryOf, realmsAvailable };
 }
 
+// Houses and realms are only used by the Évolution page: the end-of-game page skips those queries.
+function noHouses() {
+  return {
+    houseOf: new Map(),
+    houseNames: new Map(),
+    playerHouse: NO_HOUSE,
+    liegeOf: new Map(),
+    aliveSet: new Set(),
+    primaryOf: new Map(),
+    realmsAvailable: false,
+  };
+}
+
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
-async function loadTables() {
+async function loadTables(page) {
+  const evolution = page === EVOLUTION_PAGE;
   let provinceRows;
   try {
     provinceRows = await query('SELECT id, barony_id FROM provinces');
@@ -264,11 +281,13 @@ async function loadTables() {
     query('SELECT id, name, color FROM faiths'),
     query('SELECT character_id FROM players').catch(() => []),
     // Holder history is kept for counties and the titles above them; absent in older saves, so failures are tolerated.
-    query("SELECT id, tier, history FROM titles WHERE tier IN ('County', 'Duchy', 'Kingdom', 'Empire')").catch(() => []),
+    evolution
+      ? query("SELECT id, tier, history FROM titles WHERE tier IN ('County', 'Duchy', 'Kingdom', 'Empire')").catch(() => [])
+      : Promise.resolve([]),
     query('SELECT current_year FROM meta').catch(() => []),
   ]);
   const histories = parseHistories(historyRows);
-  const houses = await loadHouses(histories.titles, toId(playerRows[0]?.character_id));
+  const houses = evolution ? await loadHouses(histories.titles, toId(playerRows[0]?.character_id)) : noHouses();
   const currentYear = Math.floor(Number(metaRows[0]?.current_year));
   return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear };
 }
@@ -682,14 +701,16 @@ function tablesNotice(detail) {
   );
 }
 
-function buildMap(data) {
+function buildMap(data, page) {
   const { W, H, ids, provinces, land, county, titles, modes } = data;
   const base = import.meta.env.BASE_URL;
   const view = { x: 0, y: 0, k: 1 };
   const tl = data.timeline;
+  const evolution = page === EVOLUTION_PAGE;
   const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
   const minYear = Number.isFinite(tl.minYear) ? Math.min(Math.floor(tl.minYear), maxYear) : maxYear;
-  const state = { mode: MODES[0].key, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES };
+  // state.mode stays null until setMode() runs at the end, so setSub() does not repaint twice.
+  const state = { mode: null, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES };
   const overlays = new Map();
   let overlayEl = null;
   let kmin = 0;
@@ -713,11 +734,12 @@ function buildMap(data) {
   const figure = h('figure', { class: 'map-thumb' }, viewport, caption);
   const legend = h('ul', { class: 'map-legend' });
 
+  // End-of-game page: one button per colouring mode (no Évolution). Évolution page: no mode buttons.
   const buttons = new Map();
   const bar = h(
     'div',
     { class: 'map-modes', role: 'group', 'aria-label': 'Mode de coloration' },
-    MODES.map((mode) => {
+    MODES.filter((mode) => mode.key !== EVOLUTION).map((mode) => {
       const button = h(
         'button',
         { type: 'button', class: 'map-mode', 'aria-pressed': 'false', onclick: () => setMode(mode.key) },
@@ -765,7 +787,8 @@ function buildMap(data) {
     playBtn,
     subBar,
   );
-  timelineBar.hidden = true;
+  // Always visible on the Évolution page; on the end page it is shown only by the Évolution mode.
+  timelineBar.hidden = !evolution;
 
   // Évolution overlay: one reusable canvas and buffer, repainted for the current year only.
   const timelineCanvas = createOverlayCanvas(data);
@@ -777,7 +800,7 @@ function buildMap(data) {
   // Per county at state.year: { holder, group, ruler } (group = house, or realm title in realm mode); playerRealm.
   let frame = null;
 
-  const wrapper = h('div', { class: 'map-wrap' }, bar, timelineBar, figure, legend);
+  const wrapper = h('div', { class: 'map-wrap' }, ...(evolution ? [] : [bar]), timelineBar, figure, legend);
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -1224,33 +1247,48 @@ function buildMap(data) {
   ro.observe(viewport);
 
   setSub(state.sub);
-  setMode(state.mode);
+  setMode(evolution ? EVOLUTION : MODES[0].key);
   return wrapper;
 }
 
 const LEAD =
   'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque province est coloriée selon le titre, la culture ou la foi qui la gouverne.';
+const EVOLUTION_LEAD =
+  'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.';
 
-export async function render(root) {
-  document.title = `${TITLE} — Chronique`;
+const OTHER_PAGE = {
+  [END_PAGE]: { href: '#/map/evolution', label: 'Voir l’évolution de la carte' },
+  [EVOLUTION_PAGE]: { href: '#/map', label: 'Voir la carte de fin de partie' },
+};
+
+export async function render(root, params = {}) {
+  const page = params.page === EVOLUTION_PAGE ? EVOLUTION_PAGE : END_PAGE;
+  const title = PAGE_TITLE[page];
+  document.title = `${title} — Chronique`;
   const assetsPromise = loadAssets().then(
     (value) => ({ value }),
     (error) => ({ error }),
   );
-  const tables = await loadTables();
+  const tables = await loadTables(page);
   const assets = await assetsPromise;
-  const lead = h('p', null, LEAD);
+  const other = OTHER_PAGE[page];
+  const lead = h(
+    'div',
+    null,
+    h('p', null, page === EVOLUTION_PAGE ? EVOLUTION_LEAD : LEAD),
+    h('p', null, h('a', { href: other.href }, other.label)),
+  );
 
   if (assets.error) {
     console.error(assets.error);
-    root.append(article(TITLE, { lead }, section('Carte', assetsNotice(assets.error))));
+    root.append(article(title, { lead }, section('Carte', assetsNotice(assets.error))));
     return;
   }
   if (tables.missing) {
-    root.append(article(TITLE, { lead }, section('Carte', tablesNotice(tables.detail))));
+    root.append(article(title, { lead }, section('Carte', tablesNotice(tables.detail))));
     return;
   }
 
   const data = buildModel(assets.value, tables);
-  root.append(article(TITLE, { lead }, section('Carte', buildMap(data))));
+  root.append(article(title, { lead }, section('Carte', buildMap(data, page))));
 }

@@ -35,7 +35,10 @@ function resolveRoute(hash) {
     return { load: () => import('./views/house.js'), params: { id } };
   }
   if (kind === 'map' && segs.length === 1) {
-    return { load: () => import('./views/map.js'), params: {} };
+    return { load: () => import('./views/map.js'), params: { page: 'end' } };
+  }
+  if (kind === 'map' && segs.length === 2 && id === 'evolution') {
+    return { load: () => import('./views/map.js'), params: { page: 'evolution' } };
   }
   if (kind === 'chronicle' && segs.length === 1) {
     return { load: () => import('./views/chronicle.js'), params: {} };
@@ -140,6 +143,7 @@ function buildSidebar() {
       { class: 'sidebar-links' },
       h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
       h('li', null, h('a', { href: '#/map' }, 'Carte du monde')),
+      h('li', null, h('a', { href: '#/map/evolution' }, 'Évolution de la carte')),
       h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
       h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
     ),
