@@ -481,13 +481,33 @@ impl Character {
         self.vassals.push(Vassal::Character(vassal));
     }
 
-    /* TODO implement this.
-    The problem is that we cannot do this in the init, because the vassals aren't loaded, and within cull we don't have a shared reference
-
-    pub fn set_liege(&mut self, liege:Shared<Character>){
+    /// Sets the liege of the character.
+    /// Cannot be done during init since the lieges aren't loaded yet, see [GameState::link_vassals_to_lieges](crate::parser::GameState::link_vassals_to_lieges).
+    pub fn set_liege(&mut self, liege: Shared<Character>) {
         self.liege = Some(DerivedRef::from_derived(liege));
     }
-    */
+
+    /// Whether the character has a liege set
+    pub fn has_liege(&self) -> bool {
+        self.liege.is_some()
+    }
+
+    /// Gets the vassals of the character as shared characters, skipping any vassal contract that cannot be borrowed
+    pub fn get_vassal_refs(&self) -> Vec<Shared<Character>> {
+        let mut refs = Vec::new();
+        for vassal in self.vassals.iter() {
+            match vassal {
+                Vassal::Character(c) => refs.push(c.clone()),
+                Vassal::Reference(r) => {
+                    // a contract that never got resolved stays a dummy reference: skip it
+                    if let Some(c) = r.try_borrow().ok().and_then(|d| d.try_get_ref()) {
+                        refs.push(c);
+                    }
+                }
+            }
+        }
+        refs
+    }
 
     /// Gets all of the held de jure barony keys of the character and their vassals
     pub fn get_barony_keys(&self, de_jure: bool) -> Vec<GameString> {

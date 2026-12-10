@@ -47,6 +47,11 @@ where
         self.obj = Some(obj);
     }
 
+    /// Returns the referenced object, or None if this reference was never initialised
+    pub fn try_get_ref(&self) -> Option<Shared<T>> {
+        self.obj.clone()
+    }
+
     pub fn get_ref(&self) -> Shared<T> {
         self.obj.as_ref().unwrap().clone()
     }

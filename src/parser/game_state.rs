@@ -2,7 +2,8 @@ use super::{
     super::{
         display::{Localizable, Localizer},
         structures::{
-            Artifact, Character, Culture, DerivedRef, DummyInit, Dynasty, Faith, Memory, Title,
+            Artifact, Character, Culture, DerivedRef, DummyInit, Dynasty, Faith, GameObjectDerived,
+            Memory, Title,
         },
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
@@ -134,6 +135,26 @@ impl GameState {
             }
         }
         self.barony_provinces = barony_provinces;
+    }
+
+    /// Sets the liege of every vassal that has none yet, using the vassal contracts of each liege.
+    /// Must be called after the save sections are processed, so that the vassal contracts are resolved.
+    pub fn link_vassals_to_lieges(&mut self) {
+        for (_, liege) in self.characters.iter() {
+            let liege_id = liege.get_internal().get_id();
+            // collected first so the borrow of the liege is released before the vassals are mutated
+            let vassals = liege.get_internal().get_vassal_refs();
+            for vassal in vassals {
+                let mut v = match vassal.try_get_internal_mut() {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+                if v.get_id() == liege_id || v.has_liege() {
+                    continue;
+                }
+                v.set_liege(liege.clone());
+            }
+        }
     }
 
     /// Gets the game file definition (prefix loc key, name loc key) of a house by its key

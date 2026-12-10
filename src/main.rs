@@ -153,6 +153,8 @@ fn main() {
     progress_bar.finish_with_message("Save parsing complete");
     // needs the titles of the save, so it runs after the save sections are processed
     game_state.add_landed_title_data(barony_provinces, title_colors);
+    // living characters only know their liege from the liege side of the vassal contracts, which are resolved by now
+    game_state.link_vassals_to_lieges();
     //prepare things for rendering
     game_state.localize(&mut localizer);
     if args.json_only || args.parquet.is_some() {
