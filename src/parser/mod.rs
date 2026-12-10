@@ -211,6 +211,27 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             let p = Player::from_game_object(r.as_map(), game_state);
             players.push(p);
         }
+        "coat_of_arms" => {
+            // the section content holds the database directly, like county_manager holds counties
+            let r = i.parse().unwrap();
+            let database = r
+                .as_map()
+                .get_object_ref("coat_of_arms_manager_database")
+                .as_map();
+            for (key, coa) in database.into_iter() {
+                match coa {
+                    SaveFileValue::Object(_) => {
+                        game_state.add_coat_of_arms(
+                            key.parse::<GameId>().unwrap(),
+                            game_object::save_value_to_json(coa),
+                        );
+                    }
+                    _ => {
+                        continue;
+                    }
+                }
+            }
+        }
         "artifacts" => {
             let artifacts = i.parse().unwrap();
             let arr = artifacts.as_map().get_object_ref("artifacts").as_map();

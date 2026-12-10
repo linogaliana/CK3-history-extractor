@@ -189,6 +189,17 @@ fn main() {
             }
             write_table(&dir.join("players.parquet"), player_rows).unwrap();
             write_table(&dir.join("lineage.parquet"), lineage_rows).unwrap();
+            // the named colors of the game files, later include paths override earlier ones
+            let mut named_colors: types::HashMap<String, String> = types::HashMap::default();
+            for path in include_paths.iter().rev() {
+                named_colors.extend(game_files::read_named_colors(path));
+            }
+            let color_rows: Vec<Value> = named_colors
+                .iter()
+                .map(|(name, hex)| serde_json::json!({"name": name, "hex": hex}))
+                .collect();
+            // an empty table writes no file, so nothing is written when no game path is known
+            write_table(&dir.join("colors.parquet"), color_rows).unwrap();
         }
         return;
     }

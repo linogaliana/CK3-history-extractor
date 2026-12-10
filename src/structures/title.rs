@@ -34,6 +34,8 @@ pub struct Title {
     /// Only used for counties
     faith: Option<Shared<Faith>>,
     color: [u8; 3],
+    /// The coat of arms of the title, if it has one
+    coat_of_arms_id: Option<GameId>,
 }
 
 /// Compares two date strings in the format "YYYY.MM.DD" and returns the ordering
@@ -248,6 +250,7 @@ impl DummyInit for Title {
             capital: None,
             culture: None,
             faith: None,
+            coat_of_arms_id: None,
         }
     }
 
@@ -292,6 +295,9 @@ impl DummyInit for Title {
         }
         if let Some(capital) = base.get("capital") {
             self.capital = Some(game_state.get_title(&capital.as_id()).clone());
+        }
+        if let Some(coat_of_arms_id) = base.get("coat_of_arms_id") {
+            self.coat_of_arms_id = Some(coat_of_arms_id.as_id());
         }
         self.name = Some(base.get("name").unwrap().as_string().clone());
         let history = get_history(base, game_state);
@@ -361,7 +367,7 @@ impl Serialize for Title {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Title", 12)?;
+        let mut state = serializer.serialize_struct("Title", 13)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("name", &self.name)?;
         if let Some(tier) = self.get_class() {
@@ -401,6 +407,7 @@ impl Serialize for Title {
         if let Some(capital) = &self.capital {
             state.serialize_field("capital", &DerivedRef::from_derived(capital.clone()))?;
         }
+        state.serialize_field("coat_of_arms_id", &self.coat_of_arms_id)?;
         state.end()
     }
 }

@@ -71,6 +71,9 @@ pub struct GameState {
     current_year: Option<u32>,
     /// The date from which data should be considered
     offset_date: Option<u32>,
+    /// A coat of arms id->coat of arms JSON document, exported as its own table and not part of the JSON extract
+    #[serde(skip)]
+    coats_of_arms: HashMap<GameId, Value>,
     /// House key->(prefix loc key, name loc key) read from the game files, not part of the extract
     #[serde(skip)]
     house_names: HashMap<String, (Option<String>, String)>,
@@ -93,6 +96,7 @@ impl GameState {
             current_date: None,
             current_year: None,
             offset_date: None,
+            coats_of_arms: HashMap::default(),
             house_names: HashMap::default(),
         }
     }
@@ -253,6 +257,11 @@ impl GameState {
             .init(value, self);
     }
 
+    /// Add a coat of arms (as its JSON document) to the game state
+    pub fn add_coat_of_arms(&mut self, id: GameId, coa: Value) {
+        self.coats_of_arms.insert(id, coa);
+    }
+
     /// Add a memory to the game state
     pub fn add_memory(&mut self, value: &GameObjectMap) {
         get_or_insert_dummy_from_value(&mut self.memories, value)
@@ -370,6 +379,12 @@ impl GameState {
             &dir.join("artifacts.parquet"),
             rows_from_map(self.artifacts.iter()),
         )?;
+        let coats_of_arms: Vec<Value> = self
+            .coats_of_arms
+            .iter()
+            .map(|(id, coa)| json!({"id": id, "coa": coa.to_string()}))
+            .collect();
+        write_table(&dir.join("coats_of_arms.parquet"), coats_of_arms)?;
         let traits: Vec<Value> = self
             .traits_lookup
             .iter()

@@ -27,6 +27,8 @@ pub struct Dynasty {
     depth: usize,
     /// Localization key of the name prefix (e.g. "de" in "de Briain"), combined with the name on localize
     prefix: Option<GameString>,
+    /// The coat of arms of the dynasty or house, if it has one
+    coat_of_arms_id: Option<GameId>,
 }
 
 impl Dynasty {
@@ -272,6 +274,7 @@ impl DummyInit for Dynasty {
             motto: None,
             member_list: Vec::new(),
             prefix: None,
+            coat_of_arms_id: None,
         }
     }
 
@@ -291,6 +294,9 @@ impl DummyInit for Dynasty {
             self.prefix = prefix;
         }
         self.found_date = get_date(&base);
+        if let Some(coat_of_arms_id) = base.get("coat_of_arms_id") {
+            self.coat_of_arms_id = Some(coat_of_arms_id.as_id());
+        }
         if let Some(motto_node) = base.get("motto") {
             match motto_node {
                 SaveFileValue::String(ref s) => {
@@ -333,7 +339,7 @@ impl Serialize for Dynasty {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Dynasty", 11)?;
+        let mut state = serializer.serialize_struct("Dynasty", 12)?;
         state.serialize_field("id", &self.id)?;
         if let Some(parent) = &self.parent {
             let parent = DerivedRef::<Dynasty>::from_derived(parent.clone());
@@ -371,6 +377,7 @@ impl Serialize for Dynasty {
             };
             state.serialize_field("motto", &rebuilt)?;
         }
+        state.serialize_field("coat_of_arms_id", &self.coat_of_arms_id)?;
         state.end()
     }
 }
