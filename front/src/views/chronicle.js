@@ -13,6 +13,14 @@ const ACQUISITION = {
   abdication: 'abdication',
   election: 'élection',
   destroyed: 'destruction',
+  revoked: 'révocation',
+  granted: 'concession',
+  faction_demand: 'exigence d’une faction',
+  independency: 'indépendance',
+  leased_out: 'mise en bail',
+  lease_revoked: 'fin de bail',
+  appointment_succession: 'nomination',
+  returned: 'restitution',
 };
 const BAND_COLORS = ['#c8d8ea', '#d6e8c4', '#f0dfb6'];
 
@@ -308,10 +316,10 @@ function acquiredBlock(acquired) {
 
 function lostBlock(lost) {
   if (lost.length === 0) {
-    return labelled('Titres perdus', h('p', { class: 'muted' }, 'Aucun titre perdu pendant ce règne.'));
+    return labelled('Titres cédés ou perdus', h('p', { class: 'muted' }, 'Aucun titre cédé ou perdu pendant ce règne.'));
   }
   return labelled(
-    'Titres perdus',
+    'Titres cédés ou perdus',
     h(
       'ul',
       null,
@@ -468,7 +476,7 @@ export async function render(root) {
   const lead = h(
     'p',
     null,
-    `${player.name} a régné sur ${count} ${count > 1 ? 'règnes' : 'règne'} successifs, de ${firstYear} à ${currentYear ?? '?'}. ` +
+    `La dynastie jouée par ${player.name} compte ${count} ${count > 1 ? 'règnes successifs' : 'règne'}, de ${firstYear} à ${currentYear ?? '?'}. ` +
       'Cette chronique retrace les guerres menées et les titres gagnés ou perdus par chaque souverain de la dynastie.',
   );
 
