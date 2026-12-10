@@ -100,7 +100,8 @@ function buildData({ json, W, H, ids }, { provinceRows, titleRows }) {
     const c = titles.get(b)?.deJure ?? INVISIBLE;
     if (c >= 0 && titles.has(c)) county[id] = c;
   }
-  return { W, H, ids, cls, county, barony, provIds, titles };
+  // Province centroids, computed on first use by realmMap().
+  return { W, H, ids, cls, county, barony, provIds, titles, centroids: null };
 }
 
 async function load() {
@@ -171,11 +172,11 @@ function highlight(data, titleId) {
   return null;
 }
 
-// 0: no border; 1: border between two counties; 2: border with a highlighted county on one side only.
-function edgeKind(county, hl, a, b) {
+// 0: no border; 1: border between two counties; 2: border between two colour groups (a highlighted county on one side only).
+function edgeKind(county, grp, a, b) {
   const cb = county[b];
   if (cb < 0 || cb === county[a]) return 0;
-  return hl[a] !== hl[b] ? 2 : 1;
+  return grp[a] !== grp[b] ? 2 : 1;
 }
 
 // Source rectangle in raster pixels: the box padded on each side, at least MIN_W x MIN_H, 4:3, inside the raster.
@@ -196,13 +197,13 @@ function cropRect(x0, y0, x1, y1, W, H) {
   return { x, y, w, h };
 }
 
-// Returns { image, controlled } with the pixels of the locator, or null when nothing is highlighted.
-function draw(data, titleId, width) {
-  const sel = highlight(data, titleId);
-  if (!sel) return null;
-  const { hl, controlled } = sel;
-  const { W, H, ids, cls, county } = data;
+// Palette of the locator: group 0 is not coloured, group 1 is the highlight.
+const LOCATOR_PALETTE = [null, COL_HIGHLIGHT];
 
+// Bounding box of the provinces whose group is set in `grp`, extended by the raster `points` ({ x, y }, 1 px each).
+// Returns { x0, y0, x1, y1 } with x1 and y1 exclusive, or null when nothing is set.
+function regionBounds(data, grp, points) {
+  const { W, H, ids } = data;
   let x0 = W;
   let y0 = H;
   let x1 = -1;
@@ -210,18 +211,29 @@ function draw(data, titleId, width) {
   for (let y = 0; y < H; y++) {
     const row = y * W;
     for (let x = 0; x < W; x++) {
-      if (!hl[ids[row + x]]) continue;
+      if (!grp[ids[row + x]]) continue;
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
   }
+  for (const p of points) {
+    const px = Math.floor(p.x);
+    const py = Math.floor(p.y);
+    if (px < x0) x0 = px;
+    if (px > x1) x1 = px;
+    if (py < y0) y0 = py;
+    if (py > y1) y1 = py;
+  }
   if (x1 < 0) return null;
+  return { x0, y0, x1: x1 + 1, y1: y1 + 1 };
+}
 
-  const rect = cropRect(x0, y0, x1 + 1, y1 + 1, W, H);
-  const outW = Math.max(1, Math.round(width));
-  const outH = Math.round((outW * 3) / 4);
+// Samples the raster inside `rect` into an outW x outH image. A province with a group takes palette[group];
+// the others get the land, impassable or water colour. Borders as in edgeKind().
+function renderCrop(data, grp, palette, rect, outW, outH) {
+  const { W, H, ids, cls, county } = data;
   const scaleX = rect.w / outW;
   const scaleY = rect.h / outH;
 
@@ -244,15 +256,16 @@ function draw(data, titleId, width) {
       const id = sid[i];
       const k = i * 4;
       let rgb;
-      if (hl[id]) rgb = COL_HIGHLIGHT;
+      const fill = palette[grp[id]];
+      if (fill) rgb = fill;
       else if (cls[id] === LAND) rgb = COL_LAND;
       else if (cls[id] === IMPASSABLE) rgb = COL_IMPASSABLE;
       else rgb = COL_WATER;
 
       let edge = 0;
       if (cls[id] !== WATER && county[id] >= 0) {
-        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, hl, id, sid[i + 1]));
-        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, hl, id, sid[i + outW]));
+        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + 1]));
+        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + outW]));
       }
       // County outlines only when zoomed in enough; otherwise they turn the map into noise.
       if (edge === 1 && countyEdges) rgb = COL_EDGE;
@@ -264,7 +277,21 @@ function draw(data, titleId, width) {
       out[k + 3] = 255;
     }
   }
-  return { image, controlled };
+  return image;
+}
+
+// Returns { image, controlled } with the pixels of the locator, or null when nothing is highlighted.
+function draw(data, titleId, width) {
+  const sel = highlight(data, titleId);
+  if (!sel) return null;
+  const { hl, controlled } = sel;
+  const box = regionBounds(data, hl, []);
+  if (!box) return null;
+
+  const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
+  const outW = Math.max(1, Math.round(width));
+  const outH = Math.round((outW * 3) / 4);
+  return { image: renderCrop(data, hl, LOCATOR_PALETTE, rect, outW, outH), controlled };
 }
 
 // The figure is returned at once and filled when the data is ready.
@@ -300,4 +327,119 @@ export function locatorMap(titleId, opts) {
     .catch((err) => dropFigure(figure, err?.message ?? err));
 
   return figure;
+}
+
+// '#rrggbb' to [r, g, b], null when malformed.
+function parseHex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Palette index per province for realmMap: `counties` in the highlight colour, `extra` (county id to '#rrggbb')
+// in their own colour. A county listed in both keeps the highlight.
+function countyGroups(data, counties, extra) {
+  const palette = [null, COL_HIGHLIGHT];
+  const index = new Map(); // county id to palette index
+  const paletteOf = new Map(); // hex to palette index
+  for (const c of counties ?? []) index.set(Number(c), 1);
+  for (const [c, hex] of extra ?? []) {
+    const county = Number(c);
+    if (index.has(county)) continue;
+    const rgb = parseHex(hex);
+    if (!rgb) continue;
+    if (!paletteOf.has(hex)) {
+      palette.push(rgb);
+      paletteOf.set(hex, palette.length - 1);
+    }
+    index.set(county, paletteOf.get(hex));
+  }
+  const grp = new Uint16Array(N);
+  for (const id of data.provIds) {
+    if (data.cls[id] === WATER) continue;
+    const k = index.get(data.county[id]);
+    if (k) grp[id] = k;
+  }
+  return { grp, palette };
+}
+
+// Mean pixel position of a province, from the raster. All centroids are computed in one pass, on first use.
+function provinceCentroid(data, province) {
+  if (!data.centroids) {
+    const { W, H, ids } = data;
+    const sx = new Float64Array(N);
+    const sy = new Float64Array(N);
+    const n = new Uint32Array(N);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const id = ids[y * W + x];
+        sx[id] += x;
+        sy[id] += y;
+        n[id]++;
+      }
+    }
+    data.centroids = { sx, sy, n };
+  }
+  const { sx, sy, n } = data.centroids;
+  const id = Number(province);
+  if (!(id > 0 && id < N) || n[id] === 0) return null;
+  return { x: sx[id] / n[id] + 0.5, y: sy[id] / n[id] + 0.5 };
+}
+
+const POINT_RADIUS = 3.5;
+
+// Locator map of several counties (`counties`, highlighted in red) and of other counties (`extra`, county id to
+// '#rrggbb'), with optional points ({ province, color, title }) drawn at the centroid of a province, each with a
+// hover tooltip. Resolves to a <figure class="locator">, or to null when the assets or tables are missing or
+// nothing is to be drawn (the caller skips the map).
+export async function realmMap({ counties, extra, points, width, caption } = {}) {
+  const data = await loadData();
+  if (!data) return null;
+  const { grp, palette } = countyGroups(data, counties, extra);
+  const placed = [];
+  for (const p of points ?? []) {
+    const c = provinceCentroid(data, p.province);
+    if (c) placed.push({ x: c.x, y: c.y, color: p.color, title: p.title ?? '' });
+  }
+  const box = regionBounds(data, grp, placed);
+  if (!box) return null;
+
+  const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
+  const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
+  const outH = Math.round((outW * 3) / 4);
+  const image = renderCrop(data, grp, palette, rect, outW, outH);
+
+  const canvas = h('canvas', { style: 'display:block;max-width:100%;height:auto' });
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  ctx.putImageData(image, 0, 0);
+
+  const scaleX = rect.w / outW;
+  const scaleY = rect.h / outH;
+  const marks = [];
+  for (const p of placed) {
+    const ox = (p.x - rect.x) / scaleX;
+    const oy = (p.y - rect.y) / scaleY;
+    if (ox < 0 || oy < 0 || ox >= outW || oy >= outH) continue;
+    ctx.beginPath();
+    ctx.arc(ox, oy, POINT_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    // Invisible hit area over the point: the native title attribute gives the tooltip.
+    marks.push(
+      h('span', {
+        class: 'locator-point',
+        title: p.title,
+        style: `position:absolute;left:${(ox / outW) * 100}%;top:${(oy / outH) * 100}%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;`,
+      }),
+    );
+  }
+
+  const wrap = h('div', { class: 'locator-map', style: 'position:relative;display:inline-block;max-width:100%;' }, canvas, marks);
+  return h('figure', { class: 'locator' }, wrap, caption ? h('figcaption', null, caption) : null);
 }
