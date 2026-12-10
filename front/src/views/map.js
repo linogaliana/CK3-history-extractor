@@ -78,7 +78,7 @@ const MODES = [
     hash: '#/map/cultures',
     title: 'Carte culturelle',
     lead: 'Carte culturelle de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa culture.',
-    caption: 'Cultures : chaque comté est coloré selon sa culture.',
+    caption: 'Carte culturelle : chaque comté est coloré selon sa culture.',
   },
   {
     key: 'fois',
@@ -87,7 +87,7 @@ const MODES = [
     hash: '#/map/religions',
     title: 'Carte religieuse',
     lead: 'Carte religieuse de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa foi.',
-    caption: 'Fois : chaque comté est coloré selon sa foi.',
+    caption: 'Carte religieuse : chaque comté est coloré selon sa foi.',
   },
   {
     key: EVOLUTION,
