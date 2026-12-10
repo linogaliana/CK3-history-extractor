@@ -389,6 +389,27 @@ em {
   padding: 0.4em;
 }
 
+.infobox td.infobox-map {
+  text-align: center;
+  padding: 0.4em;
+}
+
+.locator {
+  margin: 0;
+  display: inline-block;
+}
+
+.locator canvas {
+  display: block;
+  border: 1px solid #a2a9b1;
+}
+
+.locator figcaption {
+  font-size: 0.85em;
+  color: #54595d;
+  padding-top: 0.2em;
+}
+
 .coa-wrap {
   display: inline-block;
   line-height: 0;

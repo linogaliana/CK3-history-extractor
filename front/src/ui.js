@@ -175,6 +175,9 @@ export function infobox(title, rows, opts) {
     }
     trs.push(...group.rows);
   }
+  if (o.map) {
+    trs.push(h('tr', null, h('td', { colspan: 2, class: 'infobox-map' }, o.map)));
+  }
 
   return h(
     'table',

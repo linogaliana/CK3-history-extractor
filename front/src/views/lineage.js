@@ -2,6 +2,24 @@ import './lineage.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, infobox } from '../ui.js';
 import { coatOfArms } from '../coa.js';
+import { locatorMap } from '../locator.js';
+
+const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
+
+// Highest title held by a character (by tier), as a title id, or null.
+async function topTitleOf(characterId) {
+  const rows = await query(`SELECT titles FROM characters WHERE id = ${sqlId(characterId)}`);
+  const refs = (Array.isArray(rows[0]?.titles) ? rows[0].titles : []).filter((r) => r && r.id != null);
+  if (refs.length === 0) return null;
+  const ids = [...new Set(refs.map((r) => Number(r.id)))];
+  const tiers = await query(`SELECT id, tier FROM titles WHERE id IN (${ids.map(sqlId).join(', ')})`);
+  const rank = (tier) => (Object.prototype.hasOwnProperty.call(TIER_RANK, tier) ? TIER_RANK[tier] : 5);
+  let best = null;
+  for (const row of tiers) {
+    if (best === null || rank(row.tier) < rank(best.tier)) best = row;
+  }
+  return best === null ? null : Number(best.id);
+}
 
 const MAX_GENERATIONS = 8;
 const BATCH_SIZE = 500;
@@ -324,7 +342,7 @@ function familyTree(nodes, cache, reign) {
   );
 }
 
-function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache) {
+function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, topTitleId) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
   const dynastyName = last.house?.name || player.name;
@@ -351,6 +369,7 @@ function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache) {
       infobox: infobox(dynastyName, rows, {
         subtitle: 'Lignée des souverains',
         image: coatOfArms(houseCoaId, { size: 160 }),
+        map: locatorMap(topTitleId),
       }),
       lead: h(
         'p',
@@ -418,7 +437,8 @@ export async function render(root) {
     const dynasty = parentRows[0]?.parent ?? null;
     const houseCoaId = parentRows[0]?.coat_of_arms_id ?? null;
 
-    sections.push(lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache));
+    const topTitleId = await topTitleOf(last.id);
+    sections.push(lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, topTitleId));
   }
 
   const body = sections.length > 0 ? sections : emptyArticle();
