@@ -99,3 +99,9 @@
   color: #72777d;
   font-style: italic;
 }
+
+/* Reign portrait, floated beside the reign facts. */
+.chronicle-view .avatar {
+  float: right;
+  margin: 0 0 0.5em 1em;
+}
