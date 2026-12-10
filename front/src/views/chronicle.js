@@ -201,12 +201,15 @@ function battlesOfReigns(reigns, rows) {
     if (index < 0) continue;
 
     const location = row.location === null || row.location === undefined ? null : Number(row.location);
-    const opp = parts.find(([role, who]) => role !== 'Ruler' && holderId(who) !== null && holderId(who) !== rid);
+    // "Ruler" is the ruler of the side the memory owner fought against: these memories belong to enemy
+    // commanders. The other participant is the commander on our side (often the ruler himself), and the
+    // outcome is read from the enemy's point of view: a "Loser" means the enemy won.
+    const opp = parts.find(([role, who]) => role !== 'Ruler' && holderId(who) !== null);
     const opponent = opp ? opp[1] : null;
     const outcome = parts.some(([role]) => role === 'Loser')
-      ? 'Victoire'
+      ? 'Défaite'
       : parts.some(([role]) => role === 'Winner')
-        ? 'Défaite'
+        ? 'Victoire'
         : null;
     const key = `${row.date}|${location ?? holderId(opponent)}`;
     if (!perReign[index].has(key)) {
@@ -257,7 +260,20 @@ function placeName(battle, names) {
 function battleLabel(battle, names) {
   const place = placeName(battle, names);
   if (place) return `Bataille de ${place}`;
-  return `Bataille (opposant : ${battle.opponent?.name ?? 'inconnu'})`;
+  return `Bataille (commandant : ${battle.opponent?.name ?? 'inconnu'})`;
+}
+
+// Realm at the end of a reign. Titles often pass to the heir (or are handed out) shortly before the recorded
+// end, so step back by quarters of a year, up to two years, until the ruler still holds a realm.
+function lastRealm(realm, rid, reign) {
+  if (reign.isLast) return realm.realmAt(rid, reign.endYear);
+  for (let back = 0.25; back <= 2; back += 0.25) {
+    const year = reign.endYear - back;
+    if (year < reign.startYear) break;
+    const set = realm.realmAt(rid, year);
+    if (set.size > 0) return set;
+  }
+  return new Set();
 }
 
 // Realm maps of one reign: the realm at its start, and at its end with the changes and battles of the reign.
@@ -266,7 +282,7 @@ async function reignMaps(reign, realm, battles, names) {
   if (realm === null || reign.startYear === null || reign.endYear === null) return null;
   const rid = reign.ruler.id;
   const start = realm.realmAt(rid, reign.startYear);
-  const end = realm.realmAt(rid, reign.endYear);
+  const end = lastRealm(realm, rid, reign);
 
   const kept = new Set([...start].filter((c) => end.has(c)));
   const extra = new Map();
@@ -376,7 +392,7 @@ function battlesBlock(battles, names) {
   ]);
   return labelled(
     `Batailles (${battles.length})`,
-    h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Lieu', 'Adversaire', 'Issue'], rows)),
+    h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Lieu', 'Commandant', 'Issue'], rows)),
   );
 }
 
@@ -511,13 +527,19 @@ export async function render(root) {
 
   const titleEvents = [];
   const wars = [];
+  // A major title is shown when the dynasty first gains it (or regains it after losing it): titles passed on
+  // from one ruler to the next are not new events.
+  const held = new Set();
   analyses.forEach((analysis) => {
     for (const item of analysis.acquired) {
       if (!FRISE_TIERS.includes(item.title.tier)) continue;
+      if (held.has(item.title.id)) continue;
+      held.add(item.title.id);
       titleEvents.push({ year: yearPosition(item.date), name: item.title.name, tier: item.title.tier, kind: 'gain', href: `#/title/${item.title.id}` });
     }
     for (const item of analysis.lost) {
       if (!FRISE_TIERS.includes(item.title.tier)) continue;
+      held.delete(item.title.id);
       titleEvents.push({ year: yearPosition(item.date), name: item.title.name, tier: item.title.tier, kind: 'loss', href: `#/title/${item.title.id}` });
     }
     for (const war of analysis.wars) {

@@ -49,7 +49,7 @@ function svgEl(tag, attrs, ...children) {
     if (value === null || value === undefined || value === false) continue;
     el.setAttribute(key, String(value));
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
   }
@@ -63,7 +63,7 @@ function htmlEl(tag, attrs, ...children) {
     if (value === null || value === undefined || value === false) continue;
     el.setAttribute(key, String(value));
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
   }
@@ -233,17 +233,13 @@ function titlesTrack(titles, ctx) {
     const left = toLeft ? x - 6 - width : x + 6;
     const right = toLeft ? x - 6 : x + 6 + width;
 
-    let row = rowEnd.findIndex((end) => left >= end + 3);
-    if (row === -1) {
-      row = rowEnd.indexOf(Math.min(...rowEnd));
-      rowEnd[row] = Math.max(rowEnd[row], right);
-    } else {
-      rowEnd[row] = right;
-    }
+    // No free row: the marker is drawn without a label (its tooltip still names the title).
+    const row = rowEnd.findIndex((end) => left >= end + 3);
+    if (row !== -1) rowEnd[row] = right;
     return { item, x, row, toLeft };
   });
 
-  const rows = Math.max(...placed.map((p) => p.row)) + 1;
+  const rows = Math.max(1, ...placed.map((p) => p.row + 1));
   const height = 16 + rows * TITLE_ROW_H;
 
   const render = (y) =>
@@ -262,7 +258,9 @@ function titlesTrack(titles, ctx) {
         { href: item.href, class: 'cf-title' },
         svgEl('title', null, tooltip),
         svgEl('polygon', { points, fill: color }),
-        svgEl(
+        row === -1
+          ? null
+          : svgEl(
           'text',
           {
             x: toLeft ? x - 6 : x + 6,
@@ -300,7 +298,7 @@ function warsTrack(wars, ctx) {
     return { war, x, row };
   });
 
-  const rows = Math.max(...placed.map((p) => p.row)) + 1;
+  const rows = Math.max(1, ...placed.map((p) => p.row + 1));
   const height = 10 + rows * WAR_ROW_H;
 
   const render = (y) =>
