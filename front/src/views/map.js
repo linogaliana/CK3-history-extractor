@@ -17,6 +17,16 @@ const DRAG_THRESHOLD = 4;
 // Delay before a single click navigates, so that a double-click can cancel it.
 const CLICK_DELAY = 250;
 const LEGEND_SIZE = 12;
+// Évolution mode: houses of the holders at the chosen year.
+const EVOLUTION = 'evolution';
+const HOUSE_LEGEND_SIZE = 11;
+const PLAYER_RGB = [0xc1, 0x28, 0x38];
+const NO_HOUSE = -2;
+const NO_HOUSE_RGB = [0xcf, 0xca, 0xc0];
+const NO_HOUSE_ALPHA = 110;
+const YEAR_STEP = 2;
+const PLAY_DELAY = 120;
+const HOUSE_CHUNK = 5000;
 const HINT =
   'Molette : zoom. Glisser : déplacement. Double-clic : zoom avant. Clic sur une province : ouvre son comté.';
 
@@ -62,6 +72,14 @@ const MODES = [
     unit: 'Foi',
     link: 'faith',
     caption: 'Fois : chaque comté est coloré selon sa foi.',
+  },
+  {
+    key: EVOLUTION,
+    label: 'Évolution',
+    unit: 'Maison',
+    link: 'house',
+    caption:
+      'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge. La sauvegarde ne conserve pas les liens de vassalité passés : les royaumes d’autrefois ne peuvent donc pas être reconstitués.',
   },
 ];
 const MODE_BY_KEY = Object.fromEntries(MODES.map((m) => [m.key, m]));
@@ -113,6 +131,85 @@ async function loadAssets() {
   return { json, W, H, ids };
 }
 
+// Positive integer id from DuckDB or JSON, 0 when unusable (ids are interpolated in SQL).
+const toId = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : 0;
+};
+
+// "Y.M.D" to a float year (Y + (M-1)/12 + (D-1)/365), NaN when malformed.
+function parseDate(s) {
+  const parts = String(s ?? '').split('.').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return NaN;
+  const [y, m, d] = parts;
+  return y + (m - 1) / 12 + (d - 1) / 365;
+}
+
+// Per county: holder history as sorted typed arrays (years, holder ids, 0 = none).
+function parseHistories(rows) {
+  const counties = new Map();
+  const holderNames = new Map();
+  let minYear = Infinity;
+  for (const r of rows) {
+    let entries;
+    try {
+      entries = JSON.parse(r.history ?? '[]');
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(entries)) continue;
+    const items = [];
+    for (const e of entries) {
+      const year = parseDate(e?.[0]);
+      if (!Number.isFinite(year)) continue;
+      const holder = e[1];
+      const hid = toId(holder?.id);
+      if (hid && holder.name) holderNames.set(hid, String(holder.name));
+      items.push([year, hid]);
+    }
+    if (items.length === 0) continue;
+    items.sort((a, b) => a[0] - b[0]);
+    counties.set(Number(r.id), {
+      years: Float64Array.from(items, (it) => it[0]),
+      holders: Int32Array.from(items, (it) => it[1]),
+    });
+    minYear = Math.min(minYear, items[0][0]);
+  }
+  return { counties, holderNames, minYear };
+}
+
+// House of each holder (character id to house id) and house names, plus the player's house.
+async function loadHouses(counties, playerCharId) {
+  const holderSet = new Set();
+  for (const hist of counties.values()) {
+    for (const hid of hist.holders) if (hid) holderSet.add(hid);
+  }
+  const holderIds = [...holderSet];
+  const houseOf = new Map();
+  const houseNames = new Map();
+  const addRows = (rows) => {
+    for (const r of rows) {
+      const house = Number(r.house); // null or missing gives 0 or NaN: no house
+      if (!(house > 0)) continue;
+      houseOf.set(Number(r.id), house);
+      houseNames.set(house, r.house_name ?? '');
+    }
+  };
+  for (let i = 0; i < holderIds.length; i += HOUSE_CHUNK) {
+    const list = holderIds.slice(i, i + HOUSE_CHUNK).join(',');
+    addRows(await query(`SELECT id, house.id AS house, house.name AS house_name FROM characters WHERE id IN (${list})`));
+  }
+  let playerHouse = NO_HOUSE;
+  if (playerCharId) {
+    const rows = await query(
+      `SELECT id, house.id AS house, house.name AS house_name FROM characters WHERE id = ${playerCharId}`,
+    );
+    addRows(rows);
+    playerHouse = houseOf.get(playerCharId) ?? NO_HOUSE;
+  }
+  return { houseOf, houseNames, playerHouse };
+}
+
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
 async function loadTables() {
   let provinceRows;
@@ -121,15 +218,21 @@ async function loadTables() {
   } catch (err) {
     return { missing: true, detail: err?.message ?? String(err) };
   }
-  const [titleRows, cultureRows, faithRows, playerRows] = await Promise.all([
+  const [titleRows, cultureRows, faithRows, playerRows, historyRows, metaRows] = await Promise.all([
     query(
       'SELECT id, key, name, tier, color, de_jure.id AS de_jure, de_facto.id AS de_facto, holder.id AS holder_id, holder.name AS holder_name, culture.id AS culture, faith.id AS faith FROM titles',
     ),
     query('SELECT id, name, color FROM cultures'),
     query('SELECT id, name, color FROM faiths'),
     query('SELECT character_id FROM players').catch(() => []),
+    // Holder history is only kept for counties; absent in older saves, so failures are tolerated.
+    query("SELECT id, history FROM titles WHERE tier = 'County'").catch(() => []),
+    query('SELECT current_year FROM meta').catch(() => []),
   ]);
-  return { provinceRows, titleRows, cultureRows, faithRows, playerRows };
+  const histories = parseHistories(historyRows);
+  const houses = await loadHouses(histories.counties, toId(playerRows[0]?.character_id));
+  const currentYear = Math.floor(Number(metaRows[0]?.current_year));
+  return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear };
 }
 
 // Everything derived from the rows, as typed arrays indexed by province id.
@@ -297,29 +400,36 @@ function buildModel({ json, W, H, ids }, tables) {
     modes,
     focus,
     groupName,
+    timeline: { ...tables.histories, ...tables.houses, currentYear: tables.currentYear },
   };
 }
 
-// Colours every pixel of the raster for one mode; borders are drawn where the group or the county changes.
-function buildOverlay(data, key) {
-  const { W, H, ids, county } = data;
-  const { grp, colors } = data.modes[key];
+// Full-size overlay canvas for the raster.
+function createOverlayCanvas(data) {
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = data.W;
+  canvas.height = data.H;
   canvas.className = 'map-overlay';
-  canvas.style.width = `${W}px`;
-  canvas.style.height = `${H}px`;
-  const ctx = canvas.getContext('2d');
-  const image = ctx.createImageData(W, H);
-  const out = image.data;
+  canvas.style.width = `${data.W}px`;
+  canvas.style.height = `${data.H}px`;
+  return canvas;
+}
+
+// Writes the RGBA pixels of one overlay into `out` from a per-province group and colour table.
+// Borders are drawn where the group or the county changes. Hidden pixels get alpha 0, so `out` may be reused.
+function paintOverlay(out, data, grp, colors) {
+  const { W, H, ids, county } = data;
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
       const id = ids[i];
       const g = grp[id];
-      if (g === INVISIBLE) continue; // alpha stays 0
+      const k = i * 4;
+      if (g === INVISIBLE) {
+        out[k + 3] = 0;
+        continue;
+      }
 
       // 2 = group border, 1 = county border, 0 = none (right and bottom neighbours only).
       let level = 0;
@@ -340,7 +450,6 @@ function buildOverlay(data, key) {
         }
       }
 
-      const k = i * 4;
       if (level === 2) {
         out[k] = 30;
         out[k + 1] = 30;
@@ -362,8 +471,70 @@ function buildOverlay(data, key) {
       }
     }
   }
+}
+
+// Colours every pixel of the raster for one mode.
+function buildOverlay(data, key) {
+  const { W, H } = data;
+  const canvas = createOverlayCanvas(data);
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(W, H);
+  const { grp, colors } = data.modes[key];
+  paintOverlay(image.data, data, grp, colors);
   ctx.putImageData(image, 0, 0);
   return canvas;
+}
+
+// Hash of a house id to a stable colour: hue from the hash, saturation 45-60%, lightness 55-70%.
+function houseRgb(id) {
+  let x = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b);
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35);
+  x = (x ^ (x >>> 16)) >>> 0;
+  const hue = x % 360;
+  const sat = 45 + ((x >>> 9) % 16);
+  const light = 55 + ((x >>> 18) % 16);
+  return hslToRgb(hue, sat / 100, light / 100);
+}
+
+function hslToRgb(hue, s, l) {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const hp = hue / 60;
+  const x = c * (1 - Math.abs((hp % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][Math.floor(hp) % 6];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+// Colour of a house for Évolution mode: the player's house in red.
+const houseColors = new Map();
+function groupRgb(house, playerHouse) {
+  if (house === NO_HOUSE) return NO_HOUSE_RGB;
+  if (house === playerHouse) return PLAYER_RGB;
+  let rgb = houseColors.get(house);
+  if (!rgb) {
+    rgb = houseRgb(house);
+    houseColors.set(house, rgb);
+  }
+  return rgb;
+}
+
+// Holder of a county at a year: the last history entry dated on or before the end of that year, 0 when none.
+function holderAt(hist, year) {
+  const limit = year + 0.999;
+  let lo = 0;
+  let hi = hist.years.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (hist.years[mid] <= limit) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found < 0 ? 0 : hist.holders[found];
 }
 
 function notice(...children) {
@@ -390,7 +561,10 @@ function buildMap(data) {
   const { W, H, ids, provinces, land, county, titles, modes } = data;
   const base = import.meta.env.BASE_URL;
   const view = { x: 0, y: 0, k: 1 };
-  const state = { mode: MODES[0].key };
+  const tl = data.timeline;
+  const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
+  const minYear = Number.isFinite(tl.minYear) ? Math.min(Math.floor(tl.minYear), maxYear) : maxYear;
+  const state = { mode: MODES[0].key, year: maxYear };
   const overlays = new Map();
   let overlayEl = null;
   let kmin = 0;
@@ -428,7 +602,35 @@ function buildMap(data) {
       return button;
     }),
   );
-  const wrapper = h('div', { class: 'map-wrap' }, bar, figure, legend);
+  // Évolution control row: year slider, year, play/pause. Hidden in the other modes.
+  const yearLabel = h('span', { class: 'map-year' }, String(maxYear));
+  const playBtn = h('button', { type: 'button', class: 'map-play', onclick: () => togglePlay() }, '▶ Lecture');
+  const yearInput = h('input', {
+    type: 'range',
+    class: 'map-year-range',
+    min: String(minYear),
+    max: String(maxYear),
+    step: '1',
+    value: String(maxYear),
+    'aria-label': 'Année',
+    oninput: () => {
+      stopPlay();
+      setYear(Number(yearInput.value));
+    },
+  });
+  const timelineBar = h('div', { class: 'map-timeline', role: 'group', 'aria-label': 'Année' }, yearInput, yearLabel, playBtn);
+  timelineBar.hidden = true;
+
+  // Évolution overlay: one reusable canvas and buffer, repainted for the current year only.
+  const timelineCanvas = createOverlayCanvas(data);
+  const timelineCtx = timelineCanvas.getContext('2d');
+  const timelineImage = timelineCtx.createImageData(W, H);
+  const frameGrp = new Int32Array(N).fill(INVISIBLE);
+  const frameColors = new Uint8ClampedArray(N * 4);
+  // Per county at state.year: { holder, house }; per house: pixel count.
+  let frame = null;
+
+  const wrapper = h('div', { class: 'map-wrap' }, bar, timelineBar, figure, legend);
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -484,6 +686,18 @@ function buildMap(data) {
       return lines;
     }
     const c = titles.get(county[id]);
+    if (state.mode === EVOLUTION) {
+      if (c) lines.push(h('div', null, 'Comté : ', c.name));
+      const info = frame?.info.get(county[id]);
+      const holder = info?.holder ?? 0;
+      lines.push(
+        h('div', null, `Titulaire en ${state.year} : `, holder ? (tl.holderNames.get(holder) || `#${holder}`) : 'aucun'),
+      );
+      if (info && info.house > 0) {
+        lines.push(h('div', null, 'Maison : ', tl.houseNames.get(info.house) || String(info.house)));
+      }
+      return lines;
+    }
     if (c) {
       lines.push(h('div', null, 'Comté : ', c.name));
       if (c.holderName) lines.push(h('div', null, 'Titulaire : ', c.holderName));
@@ -547,21 +761,130 @@ function buildMap(data) {
     return el;
   }
 
+  function showOverlay(el) {
+    if (overlayEl !== el) {
+      if (overlayEl) stage.replaceChild(el, overlayEl);
+      else stage.append(el);
+      overlayEl = el;
+    }
+    apply();
+  }
+
+  // Évolution: colours each county by the house of its holder at state.year.
+  function computeFrame() {
+    const year = state.year;
+    const info = new Map();
+    for (const [county, hist] of tl.counties) {
+      const holder = holderAt(hist, year);
+      info.set(county, { holder, house: tl.houseOf.get(holder) ?? NO_HOUSE });
+    }
+    const sums = new Map();
+    for (const id of data.provIds) {
+      if (!land[id] || county[id] < 0) continue;
+      const house = info.get(county[id])?.house ?? NO_HOUSE;
+      frameGrp[id] = house;
+      const [r, g, b] = groupRgb(house, tl.playerHouse);
+      const o = id * 4;
+      frameColors[o] = r;
+      frameColors[o + 1] = g;
+      frameColors[o + 2] = b;
+      frameColors[o + 3] = house === NO_HOUSE ? NO_HOUSE_ALPHA : OVERLAY_ALPHA;
+      sums.set(house, (sums.get(house) ?? 0) + data.pixelCount[id]);
+    }
+    frame = { info, sums };
+    paintOverlay(timelineImage.data, data, frameGrp, frameColors);
+    timelineCtx.putImageData(timelineImage, 0, 0);
+  }
+
+  // Player's house first (when present at the year), then the largest other houses by pixel count.
+  function timelineLegendItems() {
+    const { sums } = frame;
+    const ph = tl.playerHouse;
+    const others = [...sums.entries()]
+      .filter(([house]) => house > 0 && house !== ph)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, HOUSE_LEGEND_SIZE)
+      .map(([house]) => house);
+    const houses = ph > 0 && sums.has(ph) ? [ph, ...others] : others;
+    return houses.map((house) => {
+      const [r, g, b] = groupRgb(house, ph);
+      const name = tl.houseNames.get(house) || String(house);
+      return h(
+        'li',
+        null,
+        h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
+        link('house', { id: house, name }),
+      );
+    });
+  }
+
+  // Slider and playback repaints are coalesced: one per animation frame, always for the latest year.
+  let frameQueued = 0;
+  function requestPaint() {
+    if (frameQueued) return;
+    frameQueued = requestAnimationFrame(() => {
+      frameQueued = 0;
+      if (state.mode !== EVOLUTION) return;
+      computeFrame();
+      legend.replaceChildren(...timelineLegendItems());
+    });
+  }
+
+  function setYear(year) {
+    state.year = year;
+    yearInput.value = String(year);
+    yearLabel.textContent = String(year);
+    hideTip();
+    requestPaint();
+  }
+
+  let playTimer = 0;
+  function stopPlay() {
+    if (playTimer) clearInterval(playTimer);
+    playTimer = 0;
+    playBtn.textContent = '▶ Lecture';
+  }
+
+  function togglePlay() {
+    if (playTimer) {
+      stopPlay();
+      return;
+    }
+    if (state.year >= maxYear) setYear(minYear);
+    playBtn.textContent = '❚❚ Pause';
+    playTimer = setInterval(() => {
+      if (!wrapper.isConnected) {
+        stopPlay();
+        return;
+      }
+      if (state.year + YEAR_STEP >= maxYear) {
+        setYear(maxYear);
+        stopPlay();
+      } else {
+        setYear(state.year + YEAR_STEP);
+      }
+    }, PLAY_DELAY);
+  }
+
   function setMode(key) {
     state.mode = key;
     hideTip();
-    const el = getOverlay(key);
-    if (overlayEl) stage.replaceChild(el, overlayEl);
-    else stage.append(el);
-    overlayEl = el;
-    apply();
+    stopPlay();
+    timelineBar.hidden = key !== EVOLUTION;
+    if (key === EVOLUTION) {
+      computeFrame();
+      showOverlay(timelineCanvas);
+      legend.replaceChildren(...timelineLegendItems());
+    } else {
+      showOverlay(getOverlay(key));
+      legend.replaceChildren(...legendItems(key));
+    }
     for (const [k, b] of buttons) {
       const on = k === key;
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     caption.textContent = `${MODE_BY_KEY[key].caption} ${HINT}`;
-    legend.replaceChildren(...legendItems(key));
   }
 
   // Pointer handling: drag to pan, wheel to zoom, double-click to zoom in, click to open a county.

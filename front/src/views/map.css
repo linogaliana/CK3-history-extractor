@@ -132,6 +132,55 @@
   border: 1px solid #a2a9b1;
 }
 
+/* Évolution control row: year slider, year and play/pause, shown under the tabs. */
+.map-timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0 0 0.5em;
+  padding: 0.4em 0.6em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  font-size: 0.85rem;
+}
+
+.map-timeline[hidden] {
+  display: none;
+}
+
+.map-year-range {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-year {
+  min-width: 3.5em;
+  text-align: right;
+  font-weight: bold;
+  font-size: 1.3em;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.map-play {
+  font: inherit;
+  padding: 0.2em 0.7em;
+  white-space: nowrap;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  color: #0645ad;
+  cursor: pointer;
+}
+
+.map-play:hover {
+  background: #eaecf0;
+}
+
+.map-play:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
+
 /* Notice box shown when the map cannot be loaded. */
 .map-notice {
   padding: 0.6em 0.9em;
