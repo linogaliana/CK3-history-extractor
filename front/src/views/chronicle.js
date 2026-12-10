@@ -1,9 +1,13 @@
 import './chronicle.css';
 import { query, sqlId, sqlString } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../ui.js';
+import { loadRealmData } from '../realm.js';
+import { realmMap } from '../locator.js';
+import { frise } from './chronicleFrise.js';
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const BIG_TIERS = ['Empire', 'Kingdom', 'Duchy'];
+const FRISE_TIERS = ['Empire', 'Kingdom'];
 const RESULT_TYPES = { 'guerre remportée': 'Victoire', 'guerre perdue': 'Défaite' };
 const START_TYPES = ['guerre offensive', 'guerre défensive'];
 const ACQUISITION = {
@@ -22,7 +26,15 @@ const ACQUISITION = {
   appointment_succession: 'nomination',
   returned: 'restitution',
 };
-const BAND_COLORS = ['#c8d8ea', '#d6e8c4', '#f0dfb6'];
+// Years between two samples of the realm size on the timeline.
+const REALM_SAMPLE_STEP = 5;
+const MAP_WIDTH = 300;
+// Realm map colours: counties kept during the reign (the locator's highlight red), gained, lost, battles.
+const COL_KEPT = '#c12838';
+const COL_GAINED = '#e8a33d';
+const COL_LOST = '#c9a3a8';
+const COL_WON = '#14866d';
+const COL_BATTLE_LOST = '#d33';
 
 // Sortable integer key for a "Y.M.D" date (null when unparseable).
 function dateKey(s) {
@@ -71,7 +83,6 @@ function outcomeNode(outcome) {
 function memoryKind(type) {
   if (Object.prototype.hasOwnProperty.call(RESULT_TYPES, type)) return 'result';
   if (START_TYPES.includes(type)) return 'start';
-  if (typeof type === 'string' && type.startsWith('Bataille de')) return 'battle';
   return null;
 }
 
@@ -132,7 +143,6 @@ function analyseReign(reign, titles, memories) {
   // Wars: result memories (won/lost) and war starts; a start without a later result is ongoing.
   const results = new Map();
   const starts = new Map();
-  const battles = new Map();
   for (const mem of memories) {
     const kind = memoryKind(mem.type);
     if (kind === null || !inReign(reign, dateKey(mem.date))) continue;
@@ -156,17 +166,13 @@ function analyseReign(reign, titles, memories) {
           outcome: RESULT_TYPES[mem.type],
         });
       }
-    } else if (kind === 'start') {
+    } else {
       const other = parts.find(([r, who]) => r === 'Other party' && holderId(who) !== rid);
       const enemy = other ? other[1] : null;
       const key = `${mem.date}|${holderId(enemy)}`;
       if (!starts.has(key)) {
         starts.set(key, { key: dateKey(mem.date), date: mem.date, enemy, outcome: null });
       }
-    } else {
-      const outcome = role === 'Winner' ? 'gagnée' : role === 'Loser' ? 'perdue' : null;
-      const key = `${mem.date}|${mem.type}`;
-      if (!battles.has(key)) battles.set(key, { date: mem.date, type: mem.type, outcome });
     }
   }
 
@@ -178,118 +184,154 @@ function analyseReign(reign, titles, memories) {
   }
   wars.sort((a, b) => a.key - b.key);
 
-  return {
-    acquired,
-    lost,
-    wars,
-    battles: [...battles.values()].sort((a, b) => dateKey(a.date) - dateKey(b.date)),
-  };
+  return { acquired, lost, wars };
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+// Battles of every reign. A battle belongs to the reign whose ruler is its "Ruler" participant and whose date is
+// in the reign. Several commanders remember the same battle: one entry per (date, location or opponent).
+// Outcome as recorded: a "Loser" participant means our side won, a "Winner" participant means it lost.
+function battlesOfReigns(reigns, rows) {
+  const perReign = reigns.map(() => new Map());
+  for (const row of rows) {
+    const parts = (parseJson(row.participants) ?? []).filter(Array.isArray);
+    const mine = parts.find(([role]) => role === 'Ruler');
+    const rid = mine ? holderId(mine[1]) : null;
+    if (rid === null) continue;
+    const index = reigns.findIndex((reign) => reign.ruler.id === rid && inReign(reign, dateKey(row.date)));
+    if (index < 0) continue;
 
-function svgEl(tag, attrs, ...children) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [key, value] of Object.entries(attrs ?? {})) {
-    if (value === null || value === undefined || value === false) continue;
-    el.setAttribute(key, String(value));
+    const location = row.location === null || row.location === undefined ? null : Number(row.location);
+    // "Ruler" is the ruler of the side the memory owner fought against: these memories belong to enemy
+    // commanders. The other participant is the commander on our side (often the ruler himself), and the
+    // outcome is read from the enemy's point of view: a "Loser" means the enemy won.
+    const opp = parts.find(([role, who]) => role !== 'Ruler' && holderId(who) !== null);
+    const opponent = opp ? opp[1] : null;
+    const outcome = parts.some(([role]) => role === 'Loser')
+      ? 'Défaite'
+      : parts.some(([role]) => role === 'Winner')
+        ? 'Victoire'
+        : null;
+    const key = `${row.date}|${location ?? holderId(opponent)}`;
+    if (!perReign[index].has(key)) {
+      perReign[index].set(key, { date: row.date, location, opponent, outcome });
+    }
   }
-  for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue;
-    el.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
-  }
-  return el;
+  return perReign.map((m) => [...m.values()].sort((a, b) => dateKey(a.date) - dateKey(b.date)));
 }
 
-// Horizontal timeline: one band per reign, tick marks for wars won (green) and lost (red).
-function frise(reigns, minYear, maxYear, marks) {
-  const X0 = 10;
-  const X1 = 990;
-  const BAND_Y = 8;
-  const BAND_H = 56;
-  const MARK_Y = 80;
-  const AXIS_Y = 92;
-  const span = Math.max(maxYear - minYear, 1);
-  const xOf = (year) => X0 + ((year - minYear) / span) * (X1 - X0);
+// Battle memories of the lineage (Ruler side), one query: the location column is recent, so without it the query
+// is repeated with NULL in its place.
+async function queryBattles(ids) {
+  const rulerClause = ids.map((id) => `participants LIKE '%"Ruler",{"id":${id},%'`).join(' OR ');
+  const run = (location) =>
+    query(`
+      SELECT date, type, participants, ${location} AS location
+      FROM memories
+      WHERE type LIKE 'Bataille%' AND (${rulerClause})
+    `);
+  try {
+    return await run('location');
+  } catch {
+    return await run('NULL');
+  }
+}
 
-  const bands = reigns.map((reign) => {
-    const x1 = xOf(reign.startYear ?? minYear);
-    const x2 = xOf(reign.endYear ?? maxYear);
-    const width = Math.max(x2 - x1, 2);
-    const name = reign.ruler.name ?? String(reign.ruler.id);
-    const range = reign.isLast ? `depuis ${reign.startYear ?? '?'}` : `${reign.startYear ?? '?'} – ${reign.endYear ?? '?'}`;
-    const fits = name.length * 7 + 6 < width;
-    return svgEl(
-      'a',
-      { href: `#/character/${reign.ruler.id}`, class: 'chronicle-band' },
-      svgEl('title', null, `${name} (${range})`),
-      svgEl('rect', {
-        x: x1,
-        y: BAND_Y,
-        width,
-        height: BAND_H,
-        fill: BAND_COLORS[reign.index % BAND_COLORS.length],
-        stroke: '#ffffff',
-        'stroke-width': 1,
-      }),
-      fits
-        ? svgEl(
-            'text',
-            { x: x1 + width / 2, y: BAND_Y + BAND_H / 2 + 5, 'text-anchor': 'middle', 'font-size': 15 },
-            name,
-          )
-        : null,
-    );
+// Barony name of each battle province (provinces.barony_id, then titles.name). Empty when the tables are missing.
+async function queryLocations(provinceIds) {
+  if (provinceIds.length === 0) return new Map();
+  try {
+    const rows = await query(`
+      SELECT p.id AS province, t.name AS name
+      FROM provinces p
+      JOIN titles t ON t.id = p.barony_id
+      WHERE p.id IN (${provinceIds.map(sqlId).join(', ')})
+    `);
+    return new Map(rows.map((r) => [Number(r.province), r.name ?? '']));
+  } catch {
+    return new Map();
+  }
+}
+
+// Name of the battle place, or null when unknown.
+function placeName(battle, names) {
+  return battle.location === null ? null : names.get(battle.location) || null;
+}
+
+function battleLabel(battle, names) {
+  const place = placeName(battle, names);
+  if (place) return /^[aeiouyàâéèêîôûœAEIOUYÀÂÉÈÊÎÔÛŒ]/.test(place) ? `Bataille d’${place}` : `Bataille de ${place}`;
+  return `Bataille (commandant : ${battle.opponent?.name ?? 'inconnu'})`;
+}
+
+// Realm at the end of a reign. Titles often pass to the heir (or are handed out) shortly before the recorded
+// end, so step back by quarters of a year, up to two years, until the ruler still holds a realm.
+function lastRealm(realm, rid, reign) {
+  if (reign.isLast) return realm.realmAt(rid, reign.endYear);
+  for (let back = 0.25; back <= 2; back += 0.25) {
+    const year = reign.endYear - back;
+    if (year < reign.startYear) break;
+    const set = realm.realmAt(rid, year);
+    if (set.size > 0) return set;
+  }
+  return new Set();
+}
+
+// Realm maps of one reign: the realm at its start, and at its end with the changes and battles of the reign.
+// Null when the realm data is unavailable.
+async function reignMaps(reign, realm, battles, names) {
+  if (realm === null || reign.startYear === null || reign.endYear === null) return null;
+  const rid = reign.ruler.id;
+  const start = realm.realmAt(rid, reign.startYear);
+  const end = lastRealm(realm, rid, reign);
+
+  const kept = new Set([...start].filter((c) => end.has(c)));
+  const extra = new Map();
+  for (const c of end) if (!start.has(c)) extra.set(c, COL_GAINED);
+  for (const c of start) if (!end.has(c)) extra.set(c, COL_LOST);
+
+  const points = battles
+    .filter((b) => b.location !== null)
+    .map((b) => ({
+      province: b.location,
+      color: b.outcome === 'Victoire' ? COL_WON : COL_BATTLE_LOST,
+      title: `${battleLabel(b, names)} (${ckDate(b.date)}) — ${b.outcome ?? 'issue inconnue'}`,
+    }));
+
+  const startMap = await realmMap({
+    counties: start,
+    width: MAP_WIDTH,
+    caption: `Au début du règne (${reign.startYear})`,
   });
-
-  const axis = svgEl('line', { x1: X0, x2: X1, y1: AXIS_Y, y2: AXIS_Y, class: 'axis' });
-
-  const step = span > 200 ? 50 : 25;
-  const ticks = [];
-  for (let year = Math.ceil(minYear / step) * step; year <= maxYear; year += step) {
-    ticks.push(svgEl('line', { x1: xOf(year), x2: xOf(year), y1: AXIS_Y, y2: AXIS_Y + 4, class: 'axis' }));
-    ticks.push(
-      svgEl('text', { x: xOf(year), y: AXIS_Y + 18, 'text-anchor': 'middle', 'font-size': 13, class: 'tick-label' }, year),
-    );
-  }
-
-  const markers = marks
-    .filter((m) => m.year !== null)
-    .map((m) =>
-      svgEl(
-        'circle',
-        { cx: xOf(m.year), cy: MARK_Y, r: 4.5, class: m.won ? 'mark-won' : 'mark-lost' },
-        svgEl('title', null, m.label),
-      ),
-    );
-
-  const svg = svgEl(
-    'svg',
-    {
-      viewBox: '0 0 1000 116',
-      class: 'chronicle-frise',
-      role: 'img',
-      'aria-label': `Frise chronologique de ${minYear} à ${maxYear}`,
-      preserveAspectRatio: 'xMidYMid meet',
-    },
-    bands,
-    axis,
-    ticks,
-    markers,
-  );
+  const endMap = await realmMap({
+    counties: kept,
+    extra,
+    points,
+    width: MAP_WIDTH,
+    caption: reign.isLast ? `En ${reign.endYear}` : `À la fin du règne (${reign.endYear})`,
+  });
+  if (!startMap && !endMap) return null;
 
   return h(
     'div',
-    { class: 'chronicle-frise-wrap' },
-    svg,
-    h(
-      'p',
-      { class: 'chronicle-legend' },
-      h('span', { class: 'legend-won' }, 'Guerre remportée'),
-      ' ',
-      h('span', { class: 'legend-lost' }, 'Guerre perdue'),
-      ' — les bandes représentent les règnes ; cliquez sur une bande pour ouvrir le souverain.',
-    ),
+    { class: 'chronicle-maps' },
+    startMap ? h('div', { class: 'chronicle-map' }, startMap) : null,
+    endMap ? h('div', { class: 'chronicle-map' }, endMap, mapLegend()) : null,
+  );
+}
+
+function legendItem(color, text) {
+  return h('li', null, h('span', { class: 'chronicle-swatch', style: `background:${color}` }), text);
+}
+
+function mapLegend() {
+  return h(
+    'ul',
+    { class: 'chronicle-map-legend' },
+    legendItem(COL_KEPT, 'possessions conservées'),
+    legendItem(COL_GAINED, 'acquises pendant le règne'),
+    legendItem(COL_LOST, 'perdues pendant le règne'),
+    legendItem(COL_WON, 'bataille gagnée'),
+    legendItem(COL_BATTLE_LOST, 'bataille perdue'),
   );
 }
 
@@ -338,21 +380,23 @@ function warsBlock(wars) {
   return labelled('Guerres', h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Adversaire', 'Issue'], rows)));
 }
 
-function battlesBlock(battles) {
+function battlesBlock(battles, names) {
   if (battles.length === 0) {
     return labelled('Batailles', h('p', { class: 'muted' }, 'Aucune bataille recensée pendant ce règne.'));
   }
+  const rows = battles.map((b) => [
+    ckDate(b.date),
+    placeName(b, names) ?? '—',
+    link('character', b.opponent),
+    outcomeNode(b.outcome),
+  ]);
   return labelled(
     `Batailles (${battles.length})`,
-    h(
-      'ul',
-      null,
-      battles.map((b) => h('li', null, `${ckDate(b.date)} — ${b.type}${b.outcome ? ` (${b.outcome})` : ''}`)),
-    ),
+    h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Lieu', 'Commandant', 'Issue'], rows)),
   );
 }
 
-function reignSubsection(reign, analysis) {
+function reignSubsection(reign, analysis, battles, names, maps) {
   const { ruler } = reign;
   const title = reign.isLast
     ? `${ruler.name} (depuis ${reign.startYear ?? '?'})`
@@ -376,10 +420,11 @@ function reignSubsection(reign, analysis) {
       'Maison ',
       link('house', ruler.house),
     ),
+    maps,
     acquiredBlock(analysis.acquired),
     lostBlock(analysis.lost),
     warsBlock(analysis.wars),
-    battlesBlock(analysis.battles),
+    battlesBlock(battles, names),
   );
 }
 
@@ -387,6 +432,18 @@ function emptyArticle() {
   return article('Chronique de la dynastie', {
     lead: h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'),
   });
+}
+
+// Realm size every REALM_SAMPLE_STEP years, from the ruler reigning that year. Empty without realm data.
+function realmSizeSeries(reigns, realm, firstYear, lastYear) {
+  if (realm === null) return [];
+  const series = [];
+  for (let year = firstYear; year <= lastYear; year += REALM_SAMPLE_STEP) {
+    const reign = reigns.find((r) => r.startYear !== null && year >= r.startYear && (r.isLast || year < r.endYear));
+    if (!reign) continue;
+    series.push({ year, counties: realm.realmAt(reign.ruler.id, year).size });
+  }
+  return series;
 }
 
 export async function render(root) {
@@ -446,31 +503,62 @@ export async function render(root) {
   const memories = await query(`
     SELECT id, date, type, participants
     FROM memories
-    WHERE (type IN (${typeList}) OR type LIKE 'Bataille de%')
+    WHERE type IN (${typeList})
       AND (${idClause('participants')})
   `);
+  const battleRows = await queryBattles(ids);
 
   const lastStartYear = ckYear(rulers[rulers.length - 1].reign_start);
   const currentYear = metaYear ?? lastStartYear;
   const reigns = buildReigns(rulers, currentYear);
   const analyses = reigns.map((reign) => analyseReign(reign, titles, memories));
+  const battlesPerReign = battlesOfReigns(reigns, battleRows);
+  const placeIds = [...new Set(battlesPerReign.flat().map((b) => b.location).filter((l) => l !== null))];
+  const names = await queryLocations(placeIds);
+
+  // Realm data is loaded once for the page; without it the maps and the realm sizes are skipped.
+  const realm = await loadRealmData().catch(() => null);
+  const maps = await Promise.all(
+    reigns.map((reign, i) => reignMaps(reign, realm, battlesPerReign[i], names)),
+  );
 
   const firstYear = reigns[0].startYear ?? currentYear ?? 0;
   const maxYear = Math.max(currentYear ?? firstYear, firstYear + 1);
 
-  const marks = [];
+  const titleEvents = [];
+  const wars = [];
+  // A major title is shown when the dynasty first gains it (or regains it after losing it): titles passed on
+  // from one ruler to the next are not new events.
+  const held = new Set();
   analyses.forEach((analysis) => {
+    for (const item of analysis.acquired) {
+      if (!FRISE_TIERS.includes(item.title.tier)) continue;
+      if (held.has(item.title.id)) continue;
+      held.add(item.title.id);
+      titleEvents.push({ year: yearPosition(item.date), name: item.title.name, tier: item.title.tier, kind: 'gain', href: `#/title/${item.title.id}` });
+    }
+    for (const item of analysis.lost) {
+      if (!FRISE_TIERS.includes(item.title.tier)) continue;
+      held.delete(item.title.id);
+      titleEvents.push({ year: yearPosition(item.date), name: item.title.name, tier: item.title.tier, kind: 'loss', href: `#/title/${item.title.id}` });
+    }
     for (const war of analysis.wars) {
-      if (war.outcome === null) continue;
-      const won = war.outcome === 'Victoire';
-      const enemy = war.enemy?.name ?? 'adversaire inconnu';
-      marks.push({
+      wars.push({
         year: yearPosition(war.date),
-        won,
-        label: `${ckDate(war.date)} : guerre ${won ? 'remportée' : 'perdue'} contre ${enemy}`,
+        outcome: war.outcome === 'Victoire' ? 'win' : war.outcome === 'Défaite' ? 'loss' : null,
+        label: `${ckDate(war.date)} : guerre contre ${war.enemy?.name ?? 'adversaire inconnu'}`,
+        href: holderId(war.enemy) !== null ? `#/character/${holderId(war.enemy)}` : null,
       });
     }
   });
+  const battles = battlesPerReign
+    .flat()
+    .filter((b) => b.outcome !== null)
+    .map((b) => ({
+      year: yearPosition(b.date),
+      won: b.outcome === 'Victoire',
+      label: `${battleLabel(b, names)} (${ckDate(b.date)}) — ${b.outcome}`,
+    }));
 
   const count = reigns.length;
   const lead = h(
@@ -483,10 +571,27 @@ export async function render(root) {
   const body = article(
     'Chronique de la dynastie',
     { lead },
-    section('Frise', frise(reigns, firstYear, maxYear, marks)),
+    section(
+      'Frise',
+      frise({
+        firstYear,
+        lastYear: maxYear,
+        reigns: reigns.map((reign, i) => ({
+          ordinal: i + 1,
+          name: reign.ruler.name ?? String(reign.ruler.id),
+          startYear: reign.startYear,
+          endYear: reign.endYear,
+          href: `#/character/${reign.ruler.id}`,
+        })),
+        realmSize: realmSizeSeries(reigns, realm, firstYear, maxYear),
+        titles: titleEvents.filter((e) => e.year !== null),
+        wars: wars.filter((w) => w.year !== null),
+        battles: battles.filter((b) => b.year !== null),
+      }),
+    ),
     section(
       'Règnes',
-      reigns.map((reign, i) => reignSubsection(reign, analyses[i])),
+      reigns.map((reign, i) => reignSubsection(reign, analyses[i], battlesPerReign[i], names, maps[i])),
     ),
   );
 

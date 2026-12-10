@@ -1,0 +1,119 @@
+/* Multi-track chronicle timeline (see chronicleFrise.js).
+   Every selector is scoped under .cf-frise so nothing leaks into the page. */
+
+.cf-frise {
+  margin: 1.5em 0;
+  padding: 0;
+  font-family: inherit;
+}
+
+/* The SVG scales with the column width. On narrow screens it keeps a minimum
+   width and the figure scrolls horizontally, so the small labels stay readable. */
+.cf-frise {
+  overflow-x: auto;
+}
+
+.cf-frise .cf-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 640px;
+  overflow: visible;
+}
+
+.cf-frise .cf-svg text {
+  font-family: inherit;
+  fill: #333;
+}
+
+/* Year axis and gridlines */
+.cf-frise .cf-axis {
+  stroke: #888;
+  stroke-width: 1;
+}
+
+.cf-frise .cf-axis-label {
+  fill: #555;
+}
+
+.cf-frise .cf-grid {
+  stroke: #445;
+  stroke-opacity: 0.1;
+  stroke-width: 0.6;
+}
+
+/* Track separators and labels */
+.cf-frise .cf-separator {
+  stroke: #d9dee5;
+  stroke-width: 0.8;
+}
+
+.cf-frise .cf-track-label {
+  fill: #777;
+}
+
+/* Clickable elements */
+.cf-frise a {
+  cursor: pointer;
+}
+
+.cf-frise .cf-band:hover rect {
+  opacity: 0.85;
+}
+
+.cf-frise .cf-band-label {
+  fill: #1a1a1a;
+  pointer-events: none;
+}
+
+.cf-frise .cf-realm-max {
+  fill: #36c;
+  font-weight: 600;
+}
+
+.cf-frise .cf-boundary {
+  stroke: #999;
+  stroke-width: 0.8;
+}
+
+.cf-frise .cf-title:hover .cf-title-label {
+  text-decoration: underline;
+}
+
+.cf-frise .cf-war:hover circle {
+  stroke: #333;
+}
+
+.cf-frise .cf-battle line {
+  pointer-events: stroke;
+}
+
+/* Legend below the chart */
+.cf-frise .cf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 1.1em;
+  margin: 0.5em 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: #666;
+}
+
+.cf-frise .cf-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.cf-frise .cf-legend-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+@media (max-width: 600px) {
+  .cf-frise .cf-legend {
+    font-size: 0.75rem;
+  }
+}
