@@ -259,7 +259,7 @@ function placeName(battle, names) {
 
 function battleLabel(battle, names) {
   const place = placeName(battle, names);
-  if (place) return `Bataille de ${place}`;
+  if (place) return /^[aeiouyàâéèêîôûœAEIOUYÀÂÉÈÊÎÔÛŒ]/.test(place) ? `Bataille d’${place}` : `Bataille de ${place}`;
   return `Bataille (commandant : ${battle.opponent?.name ?? 'inconnu'})`;
 }
 
