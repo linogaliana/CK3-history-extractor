@@ -614,10 +614,11 @@ function openModal(opts, view) {
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
   const availW = window.innerWidth * MODAL_WIDTH - 2 * MODAL_PAD;
   const availH = window.innerHeight * MODAL_HEIGHT - 2 * MODAL_PAD - MODAL_HEAD;
-  const cssW = Math.max(1, Math.floor(Math.min(availW, (availH * 4) / 3)));
-  const cssH = Math.round((cssW * 3) / 4);
+  // The enlarged map fills the whole panel, whatever its aspect.
+  const cssW = Math.max(1, Math.floor(availW));
+  const cssH = Math.max(1, Math.floor(availH));
   const outW = Math.max(1, Math.round(cssW * dpr));
-  const outH = Math.round((outW * 3) / 4);
+  const outH = Math.max(1, Math.round(cssH * dpr));
 
   // Same centre as the small map, at least the same extent, at the modal's aspect.
   const aspect = outW / outH;
