@@ -142,68 +142,82 @@ function buildForest(members, rulerOrder) {
   return { nodes, roots, maxDepth, defaultOpen };
 }
 
-function personCard(node, mainHouseId) {
+// parentHouseId is undefined for a root, so a root always shows its house.
+function personCard(node, parentHouseId) {
   const isRuler = node.ruler !== null;
+  const showHouse = Boolean(node.houseName) && (parentHouseId === undefined || node.houseId !== parentHouseId);
   return h(
-    'div',
+    'span',
     {
       class: isRuler ? 'dt-card dt-ruler' : 'dt-card',
       title: isRuler ? `Souverain n° ${node.ruler}` : null,
     },
     isRuler ? h('span', { class: 'dt-crown', 'aria-hidden': 'true' }, '♛ ') : null,
+    isRuler ? h('span', { class: 'dt-order' }, `${roman(node.ruler)} `) : null,
     link('character', { id: node.id, name: node.name }),
     node.nick ? h('span', null, ' ', h('em', { class: 'dt-nick' }, node.nick)) : null,
     ' ',
     h('span', { class: 'dt-life' }, lifeText(node)),
-    isRuler ? h('span', { class: 'dt-order' }, ` ${roman(node.ruler)}`) : null,
-    node.houseName && node.houseId !== mainHouseId ? h('div', { class: 'dt-house' }, node.houseName) : null,
+    showHouse ? h('span', { class: 'dt-house' }, ` maison ${node.houseName}`) : null,
   );
 }
 
-// Renders one node. Children are built now only if the node is open; otherwise on first opening.
-function renderNode(node, ctx) {
-  const li = h('li', { class: 'dt-node' }, personCard(node, ctx.mainHouseId));
-  if (node.children.length === 0) return li;
+// Renders one person: a row (caret, card, descendant count while collapsed) and, when open, the children.
+// One child continues as a chain in a ul.dt-chain at the same indentation; two or more branch in a ul.dt-children.
+// Children are built on first opening.
+function renderNode(node, ctx, parentHouseId) {
+  const li = h('li', { class: 'dt-node' });
+  const row = h('div', { class: 'dt-row' });
 
-  const details = h('details', { class: 'dt-branch' });
-  details.append(
-    h(
-      'summary',
-      null,
-      h('span', { class: 'dt-when-closed' }, descendantsLabel(node.descendants)),
-      h('span', { class: 'dt-when-open' }, 'Replier'),
-    ),
-  );
+  if (node.children.length === 0) {
+    row.append(h('span', { class: 'dt-toggle-spacer', 'aria-hidden': 'true' }), personCard(node, parentHouseId));
+    li.append(row);
+    return li;
+  }
 
+  const toggle = h('button', { type: 'button', class: 'dt-toggle' }, '▸');
+  const count = h('span', { class: 'dt-count' }, `· ${descendantsLabel(node.descendants)}`);
+  row.append(toggle, personCard(node, parentHouseId), count);
+  li.append(row);
+
+  let body = null;
+  let open = false;
   let loaded = false;
   const fill = () => {
     if (loaded) return;
     loaded = true;
-    details.append(h('ul', { class: 'dt-children' }, node.children.map((child) => renderNode(child, ctx))));
+    body =
+      node.children.length === 1
+        ? h('ul', { class: 'dt-chain' }, renderNode(node.children[0], ctx, node.houseId))
+        : h('ul', { class: 'dt-children' }, node.children.map((child) => renderNode(child, ctx, node.houseId)));
+    li.append(body);
   };
-  details.addEventListener('toggle', () => {
-    if (details.open) fill();
-  });
-
-  if (ctx.isOpen(node.id)) {
-    details.open = true;
-    fill();
-  }
-  li.append(details);
+  const setOpen = (value) => {
+    open = value;
+    if (open) fill();
+    if (body) body.hidden = !open;
+    li.classList.toggle('dt-open', open);
+    toggle.textContent = open ? '▾' : '▸';
+    toggle.title = open ? 'Replier' : 'Déplier';
+    toggle.setAttribute('aria-expanded', String(open));
+    count.hidden = open;
+  };
+  toggle.addEventListener('click', () => setOpen(!open));
+  setOpen(ctx.isOpen(node.id));
   return li;
 }
 
-function buildTree(forest, mainHouseId, mode) {
+function buildTree(forest, mode) {
   let isOpen;
   if (mode === 'all') isOpen = () => true;
   else if (mode === 'none') isOpen = () => false;
   else isOpen = (id) => forest.defaultOpen.has(id);
 
-  const ctx = { isOpen, mainHouseId };
+  const ctx = { isOpen };
   return h(
     'div',
     { class: 'dt-tree' },
-    h('ul', { class: 'dt-children dt-roots' }, forest.roots.map((root) => renderNode(root, ctx))),
+    h('ul', { class: 'dt-roots' }, forest.roots.map((root) => renderNode(root, ctx, undefined))),
   );
 }
 
@@ -240,23 +254,11 @@ export async function render(root, params) {
     });
   }
 
-  // Main house: the house with the most members in this dynasty; other houses are shown as cadet branches.
-  const houseCount = new Map();
-  for (const m of members) {
-    const hid = m.house?.id;
-    if (hid == null) continue;
-    houseCount.set(Number(hid), (houseCount.get(Number(hid)) ?? 0) + 1);
-  }
-  let mainHouseId = null;
-  for (const [hid, count] of houseCount) {
-    if (mainHouseId === null || count > houseCount.get(mainHouseId)) mainHouseId = hid;
-  }
-
   const forest = buildForest(memberMap, rulerOrder);
   const memberCount = forest.nodes.size;
 
   const treeBox = h('div', { class: 'dt-tree-box' });
-  const paint = (mode) => treeBox.replaceChildren(buildTree(forest, mainHouseId, mode));
+  const paint = (mode) => treeBox.replaceChildren(buildTree(forest, mode));
 
   const button = (label, mode) =>
     h('button', { type: 'button', class: 'dt-btn', onclick: () => paint(mode) }, label);

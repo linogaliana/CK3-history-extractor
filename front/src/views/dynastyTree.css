@@ -1,4 +1,6 @@
-/* Dynasty family tree page: indented, collapsible tree with connector lines. Scoped to .dt-tree. */
+/* Dynasty family tree page. Scoped to .dt-tree.
+ * Geometry: each row is a flex line with an 18px caret column (its centre, 9px, carries the connector lines).
+ * Chains (one child) stay at the same indentation; only branch points (2+ children) indent by 18px. */
 
 .dt-toolbar {
   display: flex;
@@ -22,6 +24,7 @@
   background: #eaf3ff;
 }
 
+/* Horizontal scrolling instead of clipping when the tree is still too wide. */
 .dt-tree-box {
   overflow-x: auto;
 }
@@ -37,44 +40,62 @@
   padding: 0;
 }
 
-/* Children are indented; a vertical line runs down the left, with a tick to each child. */
-.dt-tree .dt-children {
-  margin-left: 0.6em;
-  padding-left: 1.4em;
-  border-left: 1px solid #a2a9b1;
-}
-
-.dt-tree .dt-roots {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: 0 none;
-}
-
 .dt-tree .dt-node {
   position: relative;
-  padding: 0.2em 0 0.2em 0;
 }
 
-.dt-tree .dt-children > .dt-node::before {
-  content: '';
-  position: absolute;
-  left: -1.4em;
-  top: 1.1em;
-  width: 1.2em;
-  border-top: 1px solid #a2a9b1;
+/* Branch point: its children are indented 18px. */
+.dt-tree .dt-children {
+  margin-left: 18px;
 }
 
-/* Last child: the vertical line stops at its tick. */
-.dt-tree .dt-children > .dt-node:last-child {
-  padding-bottom: 0.2em;
+/* One row: caret, card, optional descendant count. */
+.dt-tree .dt-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1.8em;
+  white-space: nowrap;
+}
+
+.dt-tree .dt-toggle,
+.dt-tree .dt-toggle-spacer {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+/* White background masks the connector line behind the caret. */
+.dt-tree .dt-toggle {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: #fff;
+  color: #36c;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dt-tree .dt-toggle:hover {
+  color: #002bb8;
 }
 
 .dt-card {
   display: inline-block;
+  flex: 0 0 auto;
   padding: 0.15em 0.5em;
   border: 1px solid #c8ccd1;
   border-radius: 2px;
   background: #fff;
+  white-space: nowrap;
 }
 
 .dt-card .dt-nick {
@@ -84,12 +105,20 @@
 .dt-card .dt-life {
   color: #54595d;
   font-size: 0.9em;
-  white-space: nowrap;
 }
 
-.dt-house {
+/* House name, only on a cadet branch founder or on a root. */
+.dt-card .dt-house {
   font-size: 0.8em;
   color: #72777d;
+}
+
+.dt-count {
+  flex: 0 0 auto;
+  margin-left: 0.4em;
+  font-size: 0.85em;
+  color: #72777d;
+  white-space: nowrap;
 }
 
 /* Played rulers: left accent border, crown and reign order. */
@@ -111,37 +140,39 @@
   font-weight: bold;
 }
 
-/* Collapsible branch: "▸ N descendants" when closed, "▾ Replier" when open. */
-.dt-branch > summary {
-  cursor: pointer;
-  list-style: none;
-  display: inline-block;
-  margin: 0.2em 0 0 0.2em;
-  font-size: 0.85em;
-  color: #36c;
-  user-select: none;
+/* Connectors, classic file-tree style.
+ * An open node draws a vertical line from its caret down to the next row (its chain child, or its first branch child).
+ */
+.dt-tree .dt-node.dt-open > .dt-row::after {
+  content: '';
+  position: absolute;
+  left: 9px;
+  top: calc(50% + 9px);
+  bottom: -0.35em;
+  border-left: 1px solid #a2a9b1;
 }
 
-.dt-branch > summary::-webkit-details-marker {
-  display: none;
+/* Each branch child draws its own vertical segment at its parent's caret column, and an elbow into its row. */
+.dt-tree .dt-children > .dt-node::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid #a2a9b1;
 }
 
-.dt-branch > summary::before {
-  content: '▸ ';
+.dt-tree .dt-children > .dt-node::after {
+  content: '';
+  position: absolute;
+  left: -9px;
+  top: 0.9em;
+  width: 9px;
+  border-top: 1px solid #a2a9b1;
 }
 
-.dt-branch[open] > summary::before {
-  content: '▾ ';
-}
-
-.dt-branch[open] > summary .dt-when-closed {
-  display: none;
-}
-
-.dt-branch > summary .dt-when-open {
-  display: none;
-}
-
-.dt-branch[open] > summary .dt-when-open {
-  display: inline;
+/* Last child: its vertical segment stops at its elbow, so no line runs past the last child. */
+.dt-tree .dt-children > .dt-node:last-child::before {
+  bottom: auto;
+  height: 0.9em;
 }
