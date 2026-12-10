@@ -17,9 +17,14 @@ const DRAG_THRESHOLD = 4;
 // Delay before a single click navigates, so that a double-click can cancel it.
 const CLICK_DELAY = 250;
 const LEGEND_SIZE = 12;
-// Évolution mode: houses of the holders at the chosen year.
+// Évolution mode: houses of the holders at the chosen year, or realms reconstructed from liege titles.
 const EVOLUTION = 'evolution';
+const SUB_REALMS = 'realms';
+const SUB_HOUSES = 'houses';
 const HOUSE_LEGEND_SIZE = 11;
+const REALM_LEGEND_SIZE = 12;
+const REALM_DEPTH = 8;
+const TIER_RANK = { Empire: 4, Kingdom: 3, Duchy: 2, County: 1 };
 const PLAYER_RGB = [0xc1, 0x28, 0x38];
 const NO_HOUSE = -2;
 const NO_HOUSE_RGB = [0xcf, 0xca, 0xc0];
@@ -79,9 +84,11 @@ const MODES = [
     unit: 'Maison',
     link: 'house',
     caption:
-      'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge. La sauvegarde ne conserve pas les liens de vassalité passés : les royaumes d’autrefois ne peuvent donc pas être reconstitués.',
+      'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge.',
   },
 ];
+const REALMS_CAPTION =
+  'Évolution, royaumes reconstitués : chaque comté est coloré selon le titre de son souverain à l’année choisie. On part du titulaire du comté, on remonte à chaque titre de suzerain (le titre de son suzerain à l’année choisie) et à son titulaire, jusqu’au souverain indépendant ; la couleur est celle de son plus haut titre. Limite : la sauvegarde ne garde que le suzerain qu’un vassal avait à sa mort ; un vassal qui a changé de suzerain au cours de sa vie est donc rattaché à ce dernier.';
 const MODE_BY_KEY = Object.fromEntries(MODES.map((m) => [m.key, m]));
 
 const KIND_LABEL = { land: 'Terre', sea: 'Mer', lake: 'Lac', river: 'Rivière', impassable: 'Infranchissable' };
@@ -145,9 +152,9 @@ function parseDate(s) {
   return y + (m - 1) / 12 + (d - 1) / 365;
 }
 
-// Per county: holder history as sorted typed arrays (years, holder ids, 0 = none).
+// Per title: holder history as sorted typed arrays (years, holder ids, 0 = none), with its tier.
 function parseHistories(rows) {
-  const counties = new Map();
+  const titles = new Map();
   const holderNames = new Map();
   let minYear = Infinity;
   for (const r of rows) {
@@ -169,24 +176,47 @@ function parseHistories(rows) {
     }
     if (items.length === 0) continue;
     items.sort((a, b) => a[0] - b[0]);
-    counties.set(Number(r.id), {
+    titles.set(Number(r.id), {
+      tier: r.tier ?? '',
       years: Float64Array.from(items, (it) => it[0]),
       holders: Int32Array.from(items, (it) => it[1]),
     });
-    minYear = Math.min(minYear, items[0][0]);
+    // The slider starts at the first county entry (higher titles may begin earlier).
+    if (r.tier === 'County') minYear = Math.min(minYear, items[0][0]);
   }
-  return { counties, holderNames, minYear };
+  return { titles, holderNames, minYear };
 }
 
 // House of each holder (character id to house id) and house names, plus the player's house.
-async function loadHouses(counties, playerCharId) {
+// Liege title (for dead holders) and living flags feed the realm reconstruction; without the
+// liege_title / dead columns (older extractor output) realms are unavailable.
+async function loadHouses(titleHists, playerCharId) {
   const holderSet = new Set();
-  for (const hist of counties.values()) {
+  for (const hist of titleHists.values()) {
     for (const hid of hist.holders) if (hid) holderSet.add(hid);
   }
   const holderIds = [...holderSet];
   const houseOf = new Map();
   const houseNames = new Map();
+  const liegeOf = new Map();
+  const aliveSet = new Set();
+  const fetchChars = async (ids, extra) => {
+    const cols = `id, house.id AS house, house.name AS house_name${extra ? ', liege_title, dead' : ''}`;
+    const rows = [];
+    for (let i = 0; i < ids.length; i += HOUSE_CHUNK) {
+      const list = ids.slice(i, i + HOUSE_CHUNK).join(',');
+      rows.push(...(await query(`SELECT ${cols} FROM characters WHERE id IN (${list})`)));
+    }
+    return rows;
+  };
+  let holderRows;
+  let realmsAvailable = true;
+  try {
+    holderRows = await fetchChars(holderIds, true);
+  } catch {
+    realmsAvailable = false;
+    holderRows = await fetchChars(holderIds, false);
+  }
   const addRows = (rows) => {
     for (const r of rows) {
       const house = Number(r.house); // null or missing gives 0 or NaN: no house
@@ -195,9 +225,14 @@ async function loadHouses(counties, playerCharId) {
       houseNames.set(house, r.house_name ?? '');
     }
   };
-  for (let i = 0; i < holderIds.length; i += HOUSE_CHUNK) {
-    const list = holderIds.slice(i, i + HOUSE_CHUNK).join(',');
-    addRows(await query(`SELECT id, house.id AS house, house.name AS house_name FROM characters WHERE id IN (${list})`));
+  addRows(holderRows);
+  if (realmsAvailable) {
+    for (const r of holderRows) {
+      const id = Number(r.id);
+      const liege = toId(r.liege_title);
+      if (liege) liegeOf.set(id, liege);
+      if (!r.dead) aliveSet.add(id);
+    }
   }
   let playerHouse = NO_HOUSE;
   if (playerCharId) {
@@ -207,7 +242,7 @@ async function loadHouses(counties, playerCharId) {
     addRows(rows);
     playerHouse = houseOf.get(playerCharId) ?? NO_HOUSE;
   }
-  return { houseOf, houseNames, playerHouse };
+  return { houseOf, houseNames, playerHouse, liegeOf, aliveSet, realmsAvailable };
 }
 
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
@@ -225,14 +260,77 @@ async function loadTables() {
     query('SELECT id, name, color FROM cultures'),
     query('SELECT id, name, color FROM faiths'),
     query('SELECT character_id FROM players').catch(() => []),
-    // Holder history is only kept for counties; absent in older saves, so failures are tolerated.
-    query("SELECT id, history FROM titles WHERE tier = 'County'").catch(() => []),
+    // Holder history is kept for counties and the titles above them; absent in older saves, so failures are tolerated.
+    query("SELECT id, tier, history FROM titles WHERE tier IN ('County', 'Duchy', 'Kingdom', 'Empire')").catch(() => []),
     query('SELECT current_year FROM meta').catch(() => []),
   ]);
   const histories = parseHistories(historyRows);
-  const houses = await loadHouses(histories.counties, toId(playerRows[0]?.character_id));
+  const houses = await loadHouses(histories.titles, toId(playerRows[0]?.character_id));
   const currentYear = Math.floor(Number(metaRows[0]?.current_year));
   return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear };
+}
+
+// Holder index over the titles above barony, and the realm reconstruction. The liege of a holder is the
+// holder of its liege title: liege_title for dead holders; for living ones, the de facto liege of their
+// primary title (their highest-tier title at the current year), or none when independent.
+function buildRealmIndex(titles, titleHists, liegeOf, aliveSet, currentYear) {
+  const holderTitles = new Map();
+  for (const [tid, hist] of titleHists) {
+    for (const hid of hist.holders) {
+      if (!hid) continue;
+      let set = holderTitles.get(hid);
+      if (!set) holderTitles.set(hid, (set = new Set()));
+      set.add(tid);
+    }
+  }
+  const holderOfTitle = (tid, year) => {
+    const hist = titleHists.get(tid);
+    return hist ? holderAt(hist, year) : 0;
+  };
+  // Highest-tier title the ruler holds at the year (lowest id on ties), 0 when none.
+  const topTitleOf = (ruler, year) => {
+    let best = 0;
+    let bestRank = 0;
+    for (const tid of holderTitles.get(ruler) ?? []) {
+      const hist = titleHists.get(tid);
+      const rank = TIER_RANK[hist.tier] ?? 0;
+      if (rank === 0) continue;
+      if (!(rank > bestRank || (rank === bestRank && tid < best))) continue;
+      if (holderAt(hist, year) !== ruler) continue;
+      best = tid;
+      bestRank = rank;
+    }
+    return best;
+  };
+  // Liege title of a holder, 0 when independent. Living holders: de facto liege of their primary title.
+  const liegeCache = new Map();
+  const liegeTitleOf = (holder) => {
+    let liege = liegeCache.get(holder);
+    if (liege !== undefined) return liege;
+    liege = liegeOf.get(holder) ?? 0;
+    if (!liege && aliveSet.has(holder)) {
+      const primary = topTitleOf(holder, currentYear);
+      const de = primary ? titles.get(primary)?.deFacto : 0;
+      liege = de > 0 ? de : 0;
+    }
+    liegeCache.set(holder, liege);
+    return liege;
+  };
+  // Independent ruler above a holder: follow liege titles up, depth-limited and cycle-safe.
+  const topRuler = (holder, year) => {
+    let cur = holder;
+    const seen = new Set([cur]);
+    for (let depth = 0; depth < REALM_DEPTH; depth++) {
+      const liege = liegeTitleOf(cur);
+      if (!liege) break;
+      const next = holderOfTitle(liege, year);
+      if (!next || next === cur || seen.has(next)) break;
+      seen.add(next);
+      cur = next;
+    }
+    return cur;
+  };
+  return { topRuler, topTitleOf };
 }
 
 // Everything derived from the rows, as typed arrays indexed by province id.
@@ -400,7 +498,24 @@ function buildModel({ json, W, H, ids }, tables) {
     modes,
     focus,
     groupName,
-    timeline: { ...tables.histories, ...tables.houses, currentYear: tables.currentYear },
+    timeline: {
+      counties: new Map([...tables.histories.titles].filter(([, hist]) => hist.tier === 'County')),
+      holderNames: tables.histories.holderNames,
+      minYear: tables.histories.minYear,
+      houseOf: tables.houses.houseOf,
+      houseNames: tables.houses.houseNames,
+      playerHouse: tables.houses.playerHouse,
+      playerChar: toId(tables.playerRows[0]?.character_id),
+      realmsAvailable: tables.houses.realmsAvailable,
+      realms: buildRealmIndex(
+        titles,
+        tables.histories.titles,
+        tables.houses.liegeOf,
+        tables.houses.aliveSet,
+        tables.currentYear,
+      ),
+      currentYear: tables.currentYear,
+    },
   };
 }
 
@@ -565,7 +680,7 @@ function buildMap(data) {
   const tl = data.timeline;
   const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
   const minYear = Number.isFinite(tl.minYear) ? Math.min(Math.floor(tl.minYear), maxYear) : maxYear;
-  const state = { mode: MODES[0].key, year: maxYear };
+  const state = { mode: MODES[0].key, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES };
   const overlays = new Map();
   let overlayEl = null;
   let kmin = 0;
@@ -619,7 +734,28 @@ function buildMap(data) {
       setYear(Number(yearInput.value));
     },
   });
-  const timelineBar = h('div', { class: 'map-timeline', role: 'group', 'aria-label': 'Année' }, yearInput, yearLabel, playBtn);
+  // Realms (reconstructed) or houses: the grouping of the Évolution overlay.
+  const subButtons = new Map();
+  const subButton = (key, label) => {
+    const button = h('button', { type: 'button', class: 'map-sub-btn', 'aria-pressed': 'false', onclick: () => setSub(key) }, label);
+    subButtons.set(key, button);
+    return button;
+  };
+  const subBar = h(
+    'div',
+    { class: 'map-sub', role: 'group', 'aria-label': 'Regroupement' },
+    subButton(SUB_REALMS, 'Royaumes (reconstitués)'),
+    subButton(SUB_HOUSES, 'Maisons'),
+  );
+  subBar.hidden = !tl.realmsAvailable;
+  const timelineBar = h(
+    'div',
+    { class: 'map-timeline', role: 'group', 'aria-label': 'Année' },
+    yearInput,
+    yearLabel,
+    playBtn,
+    subBar,
+  );
   timelineBar.hidden = true;
 
   // Évolution overlay: one reusable canvas and buffer, repainted for the current year only.
@@ -628,7 +764,8 @@ function buildMap(data) {
   const timelineImage = timelineCtx.createImageData(W, H);
   const frameGrp = new Int32Array(N).fill(INVISIBLE);
   const frameColors = new Uint8ClampedArray(N * 4);
-  // Per county at state.year: { holder, house }; per house: pixel count.
+  const realmColors = new Map();
+  // Per county at state.year: { holder, group, ruler } (group = house, or realm title in realm mode); playerRealm.
   let frame = null;
 
   const wrapper = h('div', { class: 'map-wrap' }, bar, timelineBar, figure, legend);
@@ -694,8 +831,14 @@ function buildMap(data) {
       lines.push(
         h('div', null, `Titulaire en ${state.year} : `, holder ? (tl.holderNames.get(holder) || `#${holder}`) : 'aucun'),
       );
-      if (info && info.house > 0) {
-        lines.push(h('div', null, 'Maison : ', tl.houseNames.get(info.house) || String(info.house)));
+      if (state.sub === SUB_REALMS) {
+        if (info && info.ruler) {
+          const ruler = tl.holderNames.get(info.ruler) || `#${info.ruler}`;
+          const realm = titles.get(info.group)?.name || String(info.group);
+          lines.push(h('div', null, 'Souverain : ', `${ruler} (${realm})`));
+        }
+      } else if (info && info.group > 0) {
+        lines.push(h('div', null, 'Maison : ', tl.houseNames.get(info.group) || String(info.group)));
       }
       return lines;
     }
@@ -771,34 +914,90 @@ function buildMap(data) {
     apply();
   }
 
-  // Évolution: colours each county by the house of its holder at state.year.
+  // Colour of a group in the Évolution overlay: a realm's title colour (hash when missing), or a house colour.
+  function frameRgb(group, realmMode) {
+    if (group === NO_HOUSE) return NO_HOUSE_RGB;
+    if (!realmMode) return groupRgb(group, tl.playerHouse);
+    let rgb = realmColors.get(group);
+    if (!rgb) {
+      rgb = titles.get(group)?.color ?? houseRgb(group);
+      realmColors.set(group, rgb);
+    }
+    return rgb;
+  }
+
+  // Évolution: colours each county by the house of its holder, or in realm mode by the realm of its
+  // holder (reconstructed through liege titles), at state.year.
   function computeFrame() {
     const year = state.year;
+    const realmMode = state.sub === SUB_REALMS;
+    const index = tl.realms;
+    // Realm title per top ruler, memoized for this frame.
+    const realmOfRuler = new Map();
+    const realmOf = (ruler) => {
+      let t = realmOfRuler.get(ruler);
+      if (t === undefined) {
+        t = index.topTitleOf(ruler, year);
+        realmOfRuler.set(ruler, t);
+      }
+      return t;
+    };
     const info = new Map();
     for (const [county, hist] of tl.counties) {
       const holder = holderAt(hist, year);
-      info.set(county, { holder, house: tl.houseOf.get(holder) ?? NO_HOUSE });
+      if (!realmMode) {
+        info.set(county, { holder, group: tl.houseOf.get(holder) ?? NO_HOUSE, ruler: 0 });
+      } else if (!holder) {
+        info.set(county, { holder, group: NO_HOUSE, ruler: 0 });
+      } else {
+        const ruler = index.topRuler(holder, year);
+        info.set(county, { holder, group: realmOf(ruler) || county, ruler });
+      }
     }
+    const playerRealm = realmMode && tl.playerChar ? realmOf(index.topRuler(tl.playerChar, year)) : 0;
     const sums = new Map();
     for (const id of data.provIds) {
       if (!land[id] || county[id] < 0) continue;
-      const house = info.get(county[id])?.house ?? NO_HOUSE;
-      frameGrp[id] = house;
-      const [r, g, b] = groupRgb(house, tl.playerHouse);
+      const group = info.get(county[id])?.group ?? NO_HOUSE;
+      frameGrp[id] = group;
+      const [r, g, b] = frameRgb(group, realmMode);
       const o = id * 4;
       frameColors[o] = r;
       frameColors[o + 1] = g;
       frameColors[o + 2] = b;
-      frameColors[o + 3] = house === NO_HOUSE ? NO_HOUSE_ALPHA : OVERLAY_ALPHA;
-      sums.set(house, (sums.get(house) ?? 0) + data.pixelCount[id]);
+      frameColors[o + 3] = group === NO_HOUSE ? NO_HOUSE_ALPHA : OVERLAY_ALPHA;
+      sums.set(group, (sums.get(group) ?? 0) + data.pixelCount[id]);
     }
-    frame = { info, sums };
+    frame = { info, sums, playerRealm };
     paintOverlay(timelineImage.data, data, frameGrp, frameColors);
     timelineCtx.putImageData(timelineImage, 0, 0);
   }
 
-  // Player's house first (when present at the year), then the largest other houses by pixel count.
-  function timelineLegendItems() {
+  // Realm legend: the 12 largest realms by pixel count; the player's realm first when present.
+  function realmLegendItems() {
+    const { sums, playerRealm } = frame;
+    let top = [...sums.entries()]
+      .filter(([group]) => group > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, REALM_LEGEND_SIZE)
+      .map(([group]) => group);
+    if (playerRealm > 0 && sums.has(playerRealm)) {
+      top = [playerRealm, ...top.filter((g) => g !== playerRealm)].slice(0, REALM_LEGEND_SIZE);
+    }
+    return top.map((realm) => {
+      const [r, g, b] = frameRgb(realm, true);
+      const name = titles.get(realm)?.name || String(realm);
+      return h(
+        'li',
+        null,
+        h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
+        link('title', { id: realm, name }),
+      );
+    });
+  }
+
+  // House legend: player's house first (when present at the year), then the largest other houses by pixel count.
+  function houseLegendItems() {
     const { sums } = frame;
     const ph = tl.playerHouse;
     const others = [...sums.entries()]
@@ -817,6 +1016,15 @@ function buildMap(data) {
         link('house', { id: house, name }),
       );
     });
+  }
+
+  function timelineLegendItems() {
+    return state.sub === SUB_REALMS ? realmLegendItems() : houseLegendItems();
+  }
+
+  function captionOf(key) {
+    if (key === EVOLUTION && state.sub === SUB_REALMS) return REALMS_CAPTION;
+    return MODE_BY_KEY[key].caption;
   }
 
   // Slider and playback repaints are coalesced: one per animation frame, always for the latest year.
@@ -885,7 +1093,23 @@ function buildMap(data) {
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    caption.textContent = `${MODE_BY_KEY[key].caption} ${HINT}`;
+    caption.textContent = `${captionOf(key)} ${HINT}`;
+  }
+
+  // Évolution grouping: realms (reconstructed) or houses. Repaints at once when Évolution is shown.
+  function setSub(key) {
+    state.sub = key;
+    hideTip();
+    for (const [k, b] of subButtons) {
+      const on = k === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (state.mode === EVOLUTION) {
+      computeFrame();
+      legend.replaceChildren(...timelineLegendItems());
+      caption.textContent = `${captionOf(state.mode)} ${HINT}`;
+    }
   }
 
   // Pointer handling: drag to pan, wheel to zoom, double-click to zoom in, click to open a county.
@@ -990,6 +1214,7 @@ function buildMap(data) {
   });
   ro.observe(viewport);
 
+  setSub(state.sub);
   setMode(state.mode);
   return wrapper;
 }

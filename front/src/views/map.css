@@ -181,6 +181,51 @@
   outline-offset: 1px;
 }
 
+/* Évolution grouping toggle (realms / houses): two small buttons, the active one bold. */
+.map-sub {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.map-sub[hidden] {
+  display: none;
+}
+
+.map-sub-btn {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.2em 0.7em;
+  white-space: nowrap;
+  background: #f8f9fa;
+  border: none;
+  border-left: 1px solid #a2a9b1;
+  color: #0645ad;
+  cursor: pointer;
+}
+
+.map-sub-btn:first-child {
+  border-left: none;
+}
+
+.map-sub-btn:hover {
+  background: #eaecf0;
+}
+
+.map-sub-btn.is-active,
+.map-sub-btn[aria-pressed='true'] {
+  background: #fff;
+  color: #202122;
+  font-weight: bold;
+}
+
+.map-sub-btn:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: -2px;
+}
+
 /* Notice box shown when the map cannot be loaded. */
 .map-notice {
   padding: 0.6em 0.9em;
