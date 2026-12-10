@@ -485,15 +485,16 @@ function buildOverlay(data, key) {
   return canvas;
 }
 
-// Hash of a house id to a stable colour: hue from the hash, saturation 45-60%, lightness 55-70%.
+// Hash of a house id to a stable colour: hue from the hash, hue 40-320, saturation 25-40%, lightness 62-73%.
 function houseRgb(id) {
   let x = Math.imul(id ^ 0x9e3779b9, 0x85ebca6b);
   x ^= x >>> 13;
   x = Math.imul(x, 0xc2b2ae35);
   x = (x ^ (x >>> 16)) >>> 0;
-  const hue = x % 360;
-  const sat = 45 + ((x >>> 9) % 16);
-  const light = 55 + ((x >>> 18) % 16);
+  // Hues avoid reds (kept for the player's house), muted so the player's house stands out.
+  const hue = 40 + (x % 280);
+  const sat = 25 + ((x >>> 9) % 16);
+  const light = 62 + ((x >>> 18) % 12);
   return hslToRgb(hue, sat / 100, light / 100);
 }
 

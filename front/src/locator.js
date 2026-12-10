@@ -235,6 +235,7 @@ function draw(data, titleId, width) {
     }
   }
 
+  const countyEdges = scaleX < 3;
   const image = new ImageData(outW, outH);
   const out = image.data;
   for (let y = 0; y < outH; y++) {
@@ -253,7 +254,8 @@ function draw(data, titleId, width) {
         if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, hl, id, sid[i + 1]));
         if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, hl, id, sid[i + outW]));
       }
-      if (edge === 1) rgb = COL_EDGE;
+      // County outlines only when zoomed in enough; otherwise they turn the map into noise.
+      if (edge === 1 && countyEdges) rgb = COL_EDGE;
       else if (edge === 2) rgb = COL_EDGE_HIGHLIGHT;
 
       out[k] = rgb[0];
