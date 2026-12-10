@@ -1,0 +1,101 @@
+/* Chronicle page: reign timeline (SVG) and per-reign details. Every selector is scoped to .chronicle-view. */
+
+.chronicle-view .chronicle-frise-wrap {
+  margin: 0.5rem 0 1rem;
+}
+
+.chronicle-view .chronicle-frise {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.chronicle-view .chronicle-band rect {
+  cursor: pointer;
+}
+
+.chronicle-view .chronicle-band:hover rect {
+  opacity: 0.8;
+}
+
+.chronicle-view .chronicle-band text {
+  fill: #202122;
+  pointer-events: none;
+}
+
+.chronicle-view .axis {
+  stroke: #72777d;
+  stroke-width: 1;
+}
+
+.chronicle-view .tick-label {
+  fill: #54595d;
+}
+
+.chronicle-view .mark-won {
+  fill: #14866d;
+  stroke: #ffffff;
+  stroke-width: 1;
+}
+
+.chronicle-view .mark-lost {
+  fill: #d33;
+  stroke: #ffffff;
+  stroke-width: 1;
+}
+
+.chronicle-view .chronicle-legend {
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+.chronicle-view .legend-won::before,
+.chronicle-view .legend-lost::before {
+  content: '● ';
+}
+
+.chronicle-view .legend-won::before {
+  color: #14866d;
+}
+
+.chronicle-view .legend-lost::before {
+  color: #d33;
+}
+
+.chronicle-view .chronicle-block {
+  margin: 0.4em 0 0.6em;
+}
+
+.chronicle-view .chronicle-label {
+  font-weight: 600;
+}
+
+.chronicle-view .chronicle-block ul {
+  margin: 0.2em 0 0;
+  padding-left: 1.4em;
+}
+
+.chronicle-view .chronicle-table {
+  overflow-x: auto;
+}
+
+.chronicle-view .chronicle-table table.wikitable {
+  width: 100%;
+  min-width: 420px;
+}
+
+.chronicle-view .outcome-won {
+  color: #14866d;
+  font-weight: 600;
+}
+
+.chronicle-view .outcome-lost {
+  color: #d33;
+  font-weight: 600;
+}
+
+.chronicle-view .outcome-ongoing {
+  color: #72777d;
+  font-style: italic;
+}
