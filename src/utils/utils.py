@@ -103,9 +103,3 @@ def get_title_from_prefix(findKey: str, baseName: str) -> str:
     return baseName
 
 
-def inject_title(rawData: str, findKey: str, baseName: str) -> str:
-    if 'article' in rawData:
-        findArt = re.findall(r'article="(.*?)"', rawData, re.S)
-        return findArt[0] + baseName
-    
-    return get_title_from_prefix(findKey, baseName)
