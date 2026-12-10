@@ -77,6 +77,12 @@ pub struct GameState {
     /// House key->(prefix loc key, name loc key) read from the game files, not part of the extract
     #[serde(skip)]
     house_names: HashMap<String, (Option<String>, String)>,
+    /// Province id->holding type (e.g. `city_holding`) from the save's provinces section, exported as provinces.parquet
+    #[serde(skip)]
+    province_holdings: HashMap<GameId, GameString>,
+    /// Barony key->province id read from the game files, exported as provinces.parquet
+    #[serde(skip)]
+    barony_provinces: HashMap<String, GameId>,
 }
 
 impl GameState {
@@ -98,12 +104,36 @@ impl GameState {
             offset_date: None,
             coats_of_arms: HashMap::default(),
             house_names: HashMap::default(),
+            province_holdings: HashMap::default(),
+            barony_provinces: HashMap::default(),
         }
     }
 
     /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
     pub fn add_house_definitions(&mut self, defs: HashMap<String, (Option<String>, String)>) {
         self.house_names.extend(defs);
+    }
+
+    /// Adds the holding type of a province from the save's provinces section
+    pub fn add_province_holding(&mut self, id: GameId, holding: GameString) {
+        self.province_holdings.insert(id, holding);
+    }
+
+    /// Adds the landed titles read from the game files: barony key -> province id is stored, and every
+    /// title whose key has a default colour in `title_colors` gets it (the colour from the save still wins when serialized).
+    /// Must be called after the save sections are processed, so that the titles exist.
+    pub fn add_landed_title_data(
+        &mut self,
+        barony_provinces: HashMap<String, GameId>,
+        title_colors: HashMap<String, String>,
+    ) {
+        for (_, title) in self.titles.iter() {
+            let key = title.get_internal().get_key();
+            if let Some(hex) = key.and_then(|k| title_colors.get(k.as_str())) {
+                title.get_internal_mut().set_default_color(hex.clone());
+            }
+        }
+        self.barony_provinces = barony_provinces;
     }
 
     /// Gets the game file definition (prefix loc key, name loc key) of a house by its key
@@ -379,6 +409,42 @@ impl GameState {
             &dir.join("artifacts.parquet"),
             rows_from_map(self.artifacts.iter()),
         )?;
+        // one row per province known from the save or from the game files, barony_id is the title whose key is the barony key
+        let title_ids: HashMap<String, GameId> = self
+            .titles
+            .iter()
+            .filter_map(|(id, title)| {
+                title
+                    .get_internal()
+                    .get_key()
+                    .map(|key| (key.as_str().to_owned(), *id))
+            })
+            .collect();
+        let mut barony_of: HashMap<GameId, GameId> = HashMap::default();
+        for (barony_key, province) in self.barony_provinces.iter() {
+            if let Some(id) = title_ids.get(barony_key) {
+                barony_of.insert(*province, *id);
+            }
+        }
+        let mut province_ids: Vec<GameId> = self
+            .province_holdings
+            .keys()
+            .copied()
+            .chain(self.barony_provinces.values().copied())
+            .collect();
+        province_ids.sort_unstable();
+        province_ids.dedup();
+        let provinces: Vec<Value> = province_ids
+            .iter()
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "barony_id": barony_of.get(id),
+                    "holding": self.province_holdings.get(id).map(|h| h.as_str()),
+                })
+            })
+            .collect();
+        write_table(&dir.join("provinces.parquet"), provinces)?;
         let coats_of_arms: Vec<Value> = self
             .coats_of_arms
             .iter()

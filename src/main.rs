@@ -135,6 +135,14 @@ fn main() {
     for path in include_paths.iter().rev() {
         game_state.add_house_definitions(game_files::read_house_definitions(path));
     }
+    // the landed titles give barony -> province and default title colours, same override order
+    let mut barony_provinces: types::HashMap<String, parser::GameId> = types::HashMap::default();
+    let mut title_colors: types::HashMap<String, String> = types::HashMap::default();
+    for path in include_paths.iter().rev() {
+        let (provinces, colors) = game_files::read_landed_titles(path);
+        barony_provinces.extend(provinces);
+        title_colors.extend(colors);
+    }
     let mut players: Vec<Player> = Vec::new();
     let progress_bar = ProgressBar::new(save.len() as u64);
     progress_bar.set_style(bar_style.clone());
@@ -143,6 +151,8 @@ fn main() {
         process_section(&mut i, &mut game_state, &mut players);
     }
     progress_bar.finish_with_message("Save parsing complete");
+    // needs the titles of the save, so it runs after the save sections are processed
+    game_state.add_landed_title_data(barony_provinces, title_colors);
     //prepare things for rendering
     game_state.localize(&mut localizer);
     if args.json_only || args.parquet.is_some() {
