@@ -56,7 +56,7 @@ FEATURE_TOOLS = {
 }
 
 # Already-compressed formats: storing them in the zip saves CPU without growing the file.
-STORED_SUFFIXES = {".parquet", ".png", ".jpg", ".jpeg", ".wasm"}
+STORED_SUFFIXES = {".parquet", ".png", ".jpg", ".jpeg"}
 
 CHUNK_SIZE = 1024 * 1024
 MB = 1024 * 1024
