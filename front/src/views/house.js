@@ -1,6 +1,7 @@
 import './titles.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../ui.js';
+import { coatOfArms } from '../coa.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
 function num(v) {
@@ -94,7 +95,13 @@ export async function render(root, params) {
   root.append(
     article(
       d.name,
-      { infobox: infobox(d.name, infoRows, { subtitle: 'Maison' }), lead: hatnote ? [hatnote, leadNode] : leadNode },
+      {
+        infobox: infobox(d.name, infoRows, {
+          subtitle: 'Maison',
+          image: coatOfArms(d.coat_of_arms_id, { size: 160 }),
+        }),
+        lead: hatnote ? [hatnote, leadNode] : leadNode,
+      },
       section(
         'Chefs de la maison',
         leaders.length

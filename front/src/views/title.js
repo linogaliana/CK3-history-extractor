@@ -1,6 +1,7 @@
 import './titles.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, parseJson, article, section, subsection, infobox, wikitable } from '../ui.js';
+import { coatOfArms } from '../coa.js';
 
 const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
@@ -198,7 +199,10 @@ export async function render(root, params) {
     article(
       t.name,
       {
-        infobox: infobox(t.name, infoRows, { subtitle: tierLabel(t.tier) }),
+        infobox: infobox(t.name, infoRows, {
+          subtitle: tierLabel(t.tier),
+          image: coatOfArms(t.coat_of_arms_id, { size: 160 }),
+        }),
         lead: hierarchy ? [hierarchy, leadNode] : leadNode,
       },
       holdersSection(entries),

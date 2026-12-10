@@ -1,6 +1,7 @@
 import './lineage.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, infobox } from '../ui.js';
+import { coatOfArms } from '../coa.js';
 
 const MAX_GENERATIONS = 8;
 const BATCH_SIZE = 500;
@@ -323,7 +324,7 @@ function familyTree(nodes, cache, reign) {
   );
 }
 
-function lineageSection(player, rulers, metaYear, dynasty, cache) {
+function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
   const dynastyName = last.house?.name || player.name;
@@ -347,7 +348,10 @@ function lineageSection(player, rulers, metaYear, dynasty, cache) {
   return article(
     title,
     {
-      infobox: infobox(dynastyName, rows, { subtitle: 'Lignée des souverains' }),
+      infobox: infobox(dynastyName, rows, {
+        subtitle: 'Lignée des souverains',
+        image: coatOfArms(houseCoaId, { size: 160 }),
+      }),
       lead: h(
         'p',
         null,
@@ -409,11 +413,12 @@ export async function render(root) {
     const houseId = last.house?.id;
     const parentRows =
       houseId != null
-        ? await query(`SELECT parent FROM houses WHERE id = ${sqlId(houseId)}`)
+        ? await query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${sqlId(houseId)}`)
         : [];
     const dynasty = parentRows[0]?.parent ?? null;
+    const houseCoaId = parentRows[0]?.coat_of_arms_id ?? null;
 
-    sections.push(lineageSection(player, rulers, metaYear, dynasty, cache));
+    sections.push(lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache));
   }
 
   const body = sections.length > 0 ? sections : emptyArticle();

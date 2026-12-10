@@ -13,6 +13,7 @@ import {
   infobox,
   wikitable,
 } from '../ui.js';
+import { coatOfArms } from '../coa.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
@@ -148,9 +149,11 @@ export async function render(root, params) {
     ),
     c.dead ? Promise.resolve([]) : query('SELECT current_year FROM meta'),
     titleIds.length
-      ? query(`SELECT id, tier FROM titles WHERE id IN (${titleIds.join(', ')})`)
+      ? query(`SELECT id, tier, coat_of_arms_id FROM titles WHERE id IN (${titleIds.join(', ')})`)
       : Promise.resolve([]),
-    houseId ? query(`SELECT parent FROM houses WHERE id = ${houseId}`) : Promise.resolve([]),
+    houseId
+      ? query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${houseId}`)
+      : Promise.resolve([]),
   ]);
 
   const lineage = lineageRows[0] || null;
@@ -166,11 +169,17 @@ export async function render(root, params) {
   const dynastyRef = houseRows[0]?.parent && houseRows[0].parent.id != null ? houseRows[0].parent : null;
 
   const tierById = new Map(tierRows.map((t) => [Number(t.id), t.tier || '']));
+  const coaByTitle = new Map(tierRows.map((t) => [Number(t.id), t.coat_of_arms_id ?? null]));
   const sortedTitles = titleRefs
     .map((r) => ({ ref: r, tier: tierById.get(Number(r.id)) || '' }))
     .sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
   const topTitle = sortedTitles.length ? sortedTitles[0].ref : null;
   const topTitleName = topTitle ? topTitle.name || String(topTitle.id) : null;
+
+  // Arms: the highest-tier title's, otherwise the house's.
+  const houseCoaId = houseRows[0]?.coat_of_arms_id ?? null;
+  const topTitleCoaId = topTitle ? coaByTitle.get(Number(topTitle.id)) ?? null : null;
+  const coaId = topTitleCoaId ?? houseCoaId;
 
   const name = c.name || '—';
   const nick = c.nick ? ` « ${c.nick} »` : '';
@@ -311,7 +320,10 @@ export async function render(root, params) {
     article(
       heading,
       {
-        infobox: infobox(name, infoRows, { subtitle: topTitleName }),
+        infobox: infobox(name, infoRows, {
+          subtitle: topTitleName,
+          image: coatOfArms(coaId, { size: 160 }),
+        }),
         lead: leadPara,
       },
       bioSec,

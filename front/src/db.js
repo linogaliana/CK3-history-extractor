@@ -22,7 +22,12 @@ const TABLES = [
   'meta',
   'players',
   'lineage',
+  'coats_of_arms',
+  'colors',
 ];
+
+// Tables that may be missing (extractor run without coats of arms): only their features are lost.
+const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors']);
 
 const DATA_HINT =
   "Données introuvables. Lancez l'extracteur avec --parquet front/public/data " +
@@ -42,11 +47,21 @@ async function setup() {
   const db = await openDatabase();
   for (const name of TABLES) {
     const url = new URL(`data/${name}.parquet`, window.location.href).href;
-    await db.registerFileURL(`${name}.parquet`, url, duckdb.DuckDBDataProtocol.HTTP, false);
+    try {
+      await db.registerFileURL(`${name}.parquet`, url, duckdb.DuckDBDataProtocol.HTTP, false);
+    } catch (err) {
+      if (!OPTIONAL_TABLES.has(name)) throw err;
+      console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
+    }
   }
   const conn = await db.connect();
   for (const name of TABLES) {
-    await conn.query(`CREATE VIEW ${name} AS SELECT * FROM read_parquet('${name}.parquet')`);
+    try {
+      await conn.query(`CREATE VIEW ${name} AS SELECT * FROM read_parquet('${name}.parquet')`);
+    } catch (err) {
+      if (!OPTIONAL_TABLES.has(name)) throw err;
+      console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
+    }
   }
   return conn;
 }

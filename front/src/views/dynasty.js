@@ -1,6 +1,7 @@
 import './titles.css';
 import { query, sqlId } from '../db.js';
 import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../ui.js';
+import { coatOfArms } from '../coa.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
 function num(v) {
@@ -30,7 +31,7 @@ export async function render(root, params) {
 
   const [houses, leaderRows, members] = await Promise.all([
     query(
-      `SELECT id, name, members, found_date FROM houses WHERE parent.id = ${sid} ORDER BY members DESC`,
+      `SELECT id, name, members, found_date, coat_of_arms_id FROM houses WHERE parent.id = ${sid} ORDER BY members DESC`,
     ),
     leaderIds.length
       ? query(`SELECT id, birth, date, nick FROM characters WHERE id IN (${leaderIds.map((x) => sqlId(x)).join(', ')})`)
@@ -106,7 +107,13 @@ export async function render(root, params) {
   root.append(
     article(
       d.name,
-      { infobox: infobox(d.name, infoRows, { subtitle: 'Dynastie' }), lead: leadNode },
+      {
+        infobox: infobox(d.name, infoRows, {
+          subtitle: 'Dynastie',
+          image: coatOfArms(d.coat_of_arms_id, { size: 160 }),
+        }),
+        lead: leadNode,
+      },
       section(
         'Chefs de la dynastie',
         leaders.length
@@ -119,14 +126,17 @@ export async function render(root, params) {
           ? h(
               'ul',
               { class: 'columns' },
-              houses.map((m) =>
-                h(
+              houses.map((m) => {
+                const small = coatOfArms(m.coat_of_arms_id, { size: 20 });
+                if (small) small.classList.add('coa-small');
+                return h(
                   'li',
                   null,
+                  small,
                   link('house', m),
                   m.members != null ? h('span', { class: 'muted' }, ` — ${countText(m.members, 'membre', 'membres')}`) : null,
-                ),
-              ),
+                );
+              }),
             )
           : h('p', { class: 'muted' }, 'Aucune.'),
       ),

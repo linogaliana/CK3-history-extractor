@@ -384,6 +384,21 @@ em {
   background: #eaecf0;
 }
 
+.infobox-image {
+  text-align: center;
+  padding: 0.4em;
+}
+
+.coa-wrap {
+  display: inline-block;
+  line-height: 0;
+}
+
+.coa-small {
+  vertical-align: middle;
+  margin-right: 0.3em;
+}
+
 /* Wikitable */
 
 .wikitable,
