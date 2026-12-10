@@ -34,6 +34,9 @@ function resolveRoute(hash) {
   if (kind === 'house' && segs.length === 2) {
     return { load: () => import('./views/house.js'), params: { id } };
   }
+  if (kind === 'map' && segs.length === 1) {
+    return { load: () => import('./views/map.js'), params: {} };
+  }
   if (kind === 'search' && segs.length === 1) {
     const q = new URLSearchParams(search).get('q') ?? '';
     return { load: () => import('./views/search.js'), params: { q } };
@@ -133,6 +136,7 @@ function buildSidebar() {
       'ul',
       { class: 'sidebar-links' },
       h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
+      h('li', null, h('a', { href: '#/map' }, 'Carte du monde')),
       h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
     ),
     h('h2', { class: 'sidebar-heading' }, 'Partie'),

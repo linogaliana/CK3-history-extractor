@@ -1,0 +1,155 @@
+/* ---------- Carte du monde ---------- */
+
+.map-wrap {
+  margin: 0.5em 0 1em;
+}
+
+/* Mode tabs, Wikipedia-style: the active tab joins the content below. */
+.map-modes {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #a2a9b1;
+  margin-bottom: 0.5em;
+}
+
+.map-mode {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.3em 0.8em;
+  margin-bottom: -1px;
+  margin-right: 2px;
+  border: 1px solid #a2a9b1;
+  border-bottom: none;
+  border-radius: 2px 2px 0 0;
+  background: #f8f9fa;
+  color: #0645ad;
+  cursor: pointer;
+}
+
+.map-mode:hover {
+  background: #eaecf0;
+}
+
+.map-mode.is-active {
+  background: #fff;
+  color: #202122;
+  font-weight: bold;
+  border-bottom: 1px solid #fff;
+}
+
+.map-mode:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
+
+/* Thumb box: the map sits in a bordered frame spanning the article width. */
+.map-thumb {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 0.5em;
+  padding: 3px;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+}
+
+.map-viewport {
+  position: relative;
+  height: 70vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: #2b4a5e;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.map-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.map-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.map-stage > img,
+.map-stage > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.map-tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: 16rem;
+  padding: 0.3em 0.5em;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.map-tooltip.is-hidden {
+  display: none;
+}
+
+.map-tooltip strong {
+  font-weight: bold;
+}
+
+.map-thumb .thumbcaption {
+  margin: 0.4em 0.2em 0;
+  font-size: 0.85rem;
+  color: #54595d;
+}
+
+/* Legend: the largest groups by pixel count. */
+.map-legend {
+  list-style: none;
+  margin: 0.6em 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.25em 1rem;
+  font-size: 0.9rem;
+}
+
+.map-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 1px solid #a2a9b1;
+}
+
+/* Notice box shown when the map cannot be loaded. */
+.map-notice {
+  padding: 0.6em 0.9em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-left: 5px solid #36c;
+  font-size: 0.9rem;
+}
+
+.map-notice p {
+  margin: 0.3em 0;
+}
+
+.map-command {
+  margin: 0.4em 0;
+  padding: 0.4em 0.6em;
+  background: #fff;
+  border: 1px solid #c8ccd1;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.85rem;
+}
