@@ -81,11 +81,11 @@ function renderResults(q, chars, titles, dyns, houses) {
   );
 
   const dynList = resultList(dyns, (d) =>
-    resultItem(anchor('dynasty', d.id, d.name, q), `${Number(d.members || 0).toLocaleString('fr-FR')} membres`),
+    resultItem(anchor('dynasty', d.id, d.name, q), `${Number(d.members || 0).toLocaleString('fr-FR')} membre${Number(d.members || 0) > 1 ? "s" : ""}`),
   );
 
   const houseList = resultList(houses, (m) =>
-    resultItem(anchor('house', m.id, m.name, q), `${Number(m.members || 0).toLocaleString('fr-FR')} membres`),
+    resultItem(anchor('house', m.id, m.name, q), `${Number(m.members || 0).toLocaleString('fr-FR')} membre${Number(m.members || 0) > 1 ? "s" : ""}`),
   );
 
   return article(
