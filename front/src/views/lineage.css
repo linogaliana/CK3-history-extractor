@@ -227,8 +227,3 @@
   border-color: #3366cc;
   box-shadow: inset 0 0 0 1px #3366cc;
 }
-
-/* Small portrait before each ruler name in the rulers table. */
-.lineage-view td > .avatar {
-  margin-right: 0.4em;
-}
