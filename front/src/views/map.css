@@ -54,7 +54,8 @@
 
 .map-viewport {
   position: relative;
-  height: 70vh;
+  aspect-ratio: 2 / 1;
+  max-height: 75vh;
   min-height: 320px;
   overflow: hidden;
   background: #2b4a5e;

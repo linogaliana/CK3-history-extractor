@@ -347,7 +347,12 @@ function buildOverlay(data, key) {
         out[k + 2] = 30;
         out[k + 3] = 217; // rgba(30,30,30,0.85)
       } else if (level === 1) {
-        out[k + 3] = 64; // rgba(0,0,0,0.25)
+        // County border: the fill colour, slightly darker, so it stays discreet when zoomed out.
+        const o = id * 4;
+        out[k] = colors[o] * 0.8;
+        out[k + 1] = colors[o + 1] * 0.8;
+        out[k + 2] = colors[o + 2] * 0.8;
+        out[k + 3] = colors[o + 3];
       } else {
         const o = id * 4;
         out[k] = colors[o];
@@ -535,6 +540,8 @@ function buildMap(data) {
     let el = overlays.get(key);
     if (!el) {
       el = buildOverlay(data, key);
+      // Each overlay is a full-size canvas (~42 MB): keep only the two most recent ones.
+      if (overlays.size >= 2) overlays.delete(overlays.keys().next().value);
       overlays.set(key, el);
     }
     return el;
