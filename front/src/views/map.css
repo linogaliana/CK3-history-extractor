@@ -4,44 +4,6 @@
   margin: 0.5em 0 1em;
 }
 
-/* Mode tabs, Wikipedia-style: the active tab joins the content below. */
-.map-modes {
-  display: flex;
-  flex-wrap: wrap;
-  border-bottom: 1px solid #a2a9b1;
-  margin-bottom: 0.5em;
-}
-
-.map-mode {
-  font: inherit;
-  font-size: 0.9rem;
-  padding: 0.3em 0.8em;
-  margin-bottom: -1px;
-  margin-right: 2px;
-  border: 1px solid #a2a9b1;
-  border-bottom: none;
-  border-radius: 2px 2px 0 0;
-  background: #f8f9fa;
-  color: #0645ad;
-  cursor: pointer;
-}
-
-.map-mode:hover {
-  background: #eaecf0;
-}
-
-.map-mode.is-active {
-  background: #fff;
-  color: #202122;
-  font-weight: bold;
-  border-bottom: 1px solid #fff;
-}
-
-.map-mode:focus-visible {
-  outline: 2px solid #36c;
-  outline-offset: 1px;
-}
-
 /* Thumb box: the map sits in a bordered frame spanning the article width. */
 .map-thumb {
   box-sizing: border-box;
@@ -132,7 +94,17 @@
   border: 1px solid #a2a9b1;
 }
 
-/* Évolution control row: year slider, year and play/pause, shown under the tabs. */
+/* Légende section of the non-Évolution pages: the swatch column is only as wide as the swatch. */
+.map-legend-table td:first-child {
+  width: 1.2em;
+  padding-right: 0;
+}
+
+.map-legend-table .map-swatch {
+  margin-right: 0;
+}
+
+/* Évolution control row: year slider, year and play/pause, shown above the map. */
 .map-timeline {
   display: flex;
   align-items: center;

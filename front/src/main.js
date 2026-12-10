@@ -10,6 +10,16 @@ function safeDecode(s) {
   }
 }
 
+// Map route keys (#/map/<key>) and the map mode each one shows.
+const MAP_PAGES = {
+  duches: 'duches',
+  royaumes: 'royaumes',
+  empires: 'empires',
+  cultures: 'cultures',
+  religions: 'fois',
+  evolution: 'evolution',
+};
+
 // Maps the current hash to a view module and its params, or null for unknown routes.
 function resolveRoute(hash) {
   const raw = hash.replace(/^#/, '');
@@ -38,10 +48,11 @@ function resolveRoute(hash) {
     return { load: () => import('./views/house.js'), params: { id } };
   }
   if (kind === 'map' && segs.length === 1) {
-    return { load: () => import('./views/map.js'), params: { page: 'end' } };
+    return { load: () => import('./views/map.js'), params: { mode: 'politique' } };
   }
-  if (kind === 'map' && segs.length === 2 && id === 'evolution') {
-    return { load: () => import('./views/map.js'), params: { page: 'evolution' } };
+  // Map pages: route key to map mode (religions is the 'fois' mode).
+  if (kind === 'map' && segs.length === 2 && Object.prototype.hasOwnProperty.call(MAP_PAGES, id)) {
+    return { load: () => import('./views/map.js'), params: { mode: MAP_PAGES[id] } };
   }
   if (kind === 'chronicle' && segs.length === 1) {
     return { load: () => import('./views/chronicle.js'), params: {} };
@@ -167,10 +178,17 @@ function buildSidebar() {
       { class: 'sidebar-links' },
       h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
       treeItem,
-      h('li', null, h('a', { href: '#/map' }, 'Carte du monde')),
-      h('li', null, h('a', { href: '#/map/evolution' }, 'Évolution de la carte')),
       h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
       h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
+    ),
+    h('h2', { class: 'sidebar-heading' }, 'Cartes'),
+    h(
+      'ul',
+      { class: 'sidebar-links' },
+      h('li', null, h('a', { href: '#/map' }, 'Carte politique')),
+      h('li', null, h('a', { href: '#/map/cultures' }, 'Carte culturelle')),
+      h('li', null, h('a', { href: '#/map/religions' }, 'Carte religieuse')),
+      h('li', null, h('a', { href: '#/map/evolution' }, 'Évolution de la carte')),
     ),
     h('h2', { class: 'sidebar-heading' }, 'Partie'),
     date,

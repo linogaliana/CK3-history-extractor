@@ -1,11 +1,7 @@
 import './map.css';
 import { query } from '../db.js';
-import { h, link, article, section } from '../ui.js';
+import { h, link, article, section, wikitable } from '../ui.js';
 
-// Two pages share this module: the end-of-game map and the Évolution map (timeline).
-const END_PAGE = 'end';
-const EVOLUTION_PAGE = 'evolution';
-const PAGE_TITLE = { [END_PAGE]: 'Carte du monde', [EVOLUTION_PAGE]: 'Évolution de la carte' };
 // Province ids fit in 16 bits.
 const N = 65536;
 const INVISIBLE = -1;
@@ -19,7 +15,6 @@ const ZOOM_STEP = 1.25;
 const DRAG_THRESHOLD = 4;
 // Delay before a single click navigates, so that a double-click can cancel it.
 const CLICK_DELAY = 250;
-const LEGEND_SIZE = 12;
 // Évolution mode: houses of the holders at the chosen year, or realms reconstructed from liege titles.
 const EVOLUTION = 'evolution';
 const SUB_REALMS = 'realms';
@@ -38,58 +33,75 @@ const HOUSE_CHUNK = 5000;
 const HINT =
   'Molette : zoom. Glisser : déplacement. Double-clic : zoom avant. Clic sur une province : ouvre son comté.';
 
+// One page per mode. `hash` is the page route, `title` and `lead` head the page, `caption` sits under the map.
 const MODES = [
   {
     key: 'politique',
-    label: 'Politique',
     unit: 'Royaume',
     link: 'title',
+    hash: '#/map',
+    title: 'Carte politique',
+    lead: 'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon le royaume qui le contrôle ; les comtés sans souverain sont gris.',
     caption: 'Carte politique : chaque comté est coloré selon le royaume qui le contrôle. Les comtés sans souverain sont gris.',
   },
   {
     key: 'duches',
-    label: 'Duchés',
     unit: 'Duché',
     link: 'title',
+    hash: '#/map/duches',
+    title: 'Carte des duchés de droit',
+    lead: 'Carte des duchés de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son duché de droit.',
     caption: 'Duchés de droit : chaque comté est coloré selon son duché de droit.',
   },
   {
     key: 'royaumes',
-    label: 'Royaumes',
     unit: 'Royaume',
     link: 'title',
+    hash: '#/map/royaumes',
+    title: 'Carte des royaumes de droit',
+    lead: 'Carte des royaumes de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son royaume de droit.',
     caption: 'Royaumes de droit : chaque comté est coloré selon son royaume de droit.',
   },
   {
     key: 'empires',
-    label: 'Empires',
     unit: 'Empire',
     link: 'title',
+    hash: '#/map/empires',
+    title: 'Carte des empires de droit',
+    lead: 'Carte des empires de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son empire de droit.',
     caption: 'Empires de droit : chaque comté est coloré selon son empire de droit.',
   },
   {
     key: 'cultures',
-    label: 'Cultures',
     unit: 'Culture',
     link: 'culture',
+    hash: '#/map/cultures',
+    title: 'Carte culturelle',
+    lead: 'Carte culturelle de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa culture.',
     caption: 'Cultures : chaque comté est coloré selon sa culture.',
   },
   {
     key: 'fois',
-    label: 'Fois',
     unit: 'Foi',
     link: 'faith',
+    hash: '#/map/religions',
+    title: 'Carte religieuse',
+    lead: 'Carte religieuse de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa foi.',
     caption: 'Fois : chaque comté est coloré selon sa foi.',
   },
   {
     key: EVOLUTION,
-    label: 'Évolution',
     unit: 'Maison',
     link: 'house',
+    hash: '#/map/evolution',
+    title: 'Évolution de la carte',
+    lead: 'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.',
     caption:
       'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge.',
   },
 ];
+// Number of groups listed in the Légende section of the non-Évolution pages.
+const LEGEND_GROUPS = 20;
 const REALMS_CAPTION =
   'Évolution, royaumes reconstitués : chaque comté est coloré selon le titre de son souverain à l’année choisie. On part du titulaire du comté, on remonte à chaque titre de suzerain (le titre de son suzerain à l’année choisie) et à son titulaire, jusqu’au souverain indépendant ; la couleur est celle de son plus haut titre. Limite : la sauvegarde ne garde que le suzerain qu’un vassal avait à sa mort ; un vassal qui a changé de suzerain au cours de sa vie est donc rattaché à ce dernier.';
 const MODE_BY_KEY = Object.fromEntries(MODES.map((m) => [m.key, m]));
@@ -251,7 +263,7 @@ async function loadHouses(titleHists, playerCharId) {
   return { houseOf, houseNames, playerHouse, liegeOf, aliveSet, primaryOf, realmsAvailable };
 }
 
-// Houses and realms are only used by the Évolution page: the end-of-game page skips those queries.
+// Houses and realms are only used by the Évolution page: the other map pages skip those queries.
 function noHouses() {
   return {
     houseOf: new Map(),
@@ -265,8 +277,8 @@ function noHouses() {
 }
 
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
-async function loadTables(page) {
-  const evolution = page === EVOLUTION_PAGE;
+async function loadTables(modeKey) {
+  const evolution = modeKey === EVOLUTION;
   let provinceRows;
   try {
     provinceRows = await query('SELECT id, barony_id FROM provinces');
@@ -464,11 +476,13 @@ function buildModel({ json, W, H, ids }, tables) {
   }
 
   // Per mode: group per province, RGB per group, and the RGBA colour table (alpha 0 when hidden).
+  // counties: per group, the number of distinct counties it covers (Légende section).
   const modes = {};
   for (const mode of MODES) {
     const grp = new Int32Array(N).fill(INVISIBLE);
     const rgb = new Map();
     const colors = new Uint8ClampedArray(N * 4);
+    const countySets = new Map();
     for (const id of provIds) {
       if (!land[id] || county[id] < 0) continue;
       const g = groupOf(mode.key, id);
@@ -479,13 +493,20 @@ function buildModel({ json, W, H, ids }, tables) {
         color = groupColor(mode, g);
         rgb.set(g, color);
       }
+      let set = countySets.get(g);
+      if (!set) {
+        set = new Set();
+        countySets.set(g, set);
+      }
+      set.add(county[id]);
       const o = id * 4;
       colors[o] = color[0];
       colors[o + 1] = color[1];
       colors[o + 2] = color[2];
       colors[o + 3] = OVERLAY_ALPHA;
     }
-    modes[mode.key] = { grp, rgb, colors };
+    const counties = new Map([...countySets].map(([g, set]) => [g, set.size]));
+    modes[mode.key] = { grp, rgb, colors, counties };
   }
 
   const pixelCount = new Uint32Array(N);
@@ -701,12 +722,12 @@ function tablesNotice(detail) {
   );
 }
 
-function buildMap(data, page) {
+function buildMap(data, modeKey) {
   const { W, H, ids, provinces, land, county, titles, modes } = data;
   const base = import.meta.env.BASE_URL;
   const view = { x: 0, y: 0, k: 1 };
   const tl = data.timeline;
-  const evolution = page === EVOLUTION_PAGE;
+  const evolution = modeKey === EVOLUTION;
   const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
   const minYear = Number.isFinite(tl.minYear) ? Math.min(Math.floor(tl.minYear), maxYear) : maxYear;
   // state.mode stays null until setMode() runs at the end, so setSub() does not repaint twice.
@@ -732,23 +753,9 @@ function buildMap(data, page) {
   const viewport = h('div', { class: 'map-viewport' }, stage, tooltip);
   const caption = h('p', { class: 'thumbcaption' });
   const figure = h('figure', { class: 'map-thumb' }, viewport, caption);
+  // Évolution only: the legend sits under the map. Other pages have a Légende section instead.
   const legend = h('ul', { class: 'map-legend' });
 
-  // End-of-game page: one button per colouring mode (no Évolution). Évolution page: no mode buttons.
-  const buttons = new Map();
-  const bar = h(
-    'div',
-    { class: 'map-modes', role: 'group', 'aria-label': 'Mode de coloration' },
-    MODES.filter((mode) => mode.key !== EVOLUTION).map((mode) => {
-      const button = h(
-        'button',
-        { type: 'button', class: 'map-mode', 'aria-pressed': 'false', onclick: () => setMode(mode.key) },
-        mode.label,
-      );
-      buttons.set(mode.key, button);
-      return button;
-    }),
-  );
   // Évolution control row: year slider, year, play/pause. Hidden in the other modes.
   const yearLabel = h('span', { class: 'map-year' }, String(maxYear));
   const playBtn = h('button', { type: 'button', class: 'map-play', onclick: () => togglePlay() }, '▶ Lecture');
@@ -787,7 +794,7 @@ function buildMap(data, page) {
     playBtn,
     subBar,
   );
-  // Always visible on the Évolution page; on the end page it is shown only by the Évolution mode.
+  // Always visible on the Évolution page; hidden on the other map pages.
   timelineBar.hidden = !evolution;
 
   // Évolution overlay: one reusable canvas and buffer, repainted for the current year only.
@@ -800,7 +807,7 @@ function buildMap(data, page) {
   // Per county at state.year: { holder, group, ruler } (group = house, or realm title in realm mode); playerRealm.
   let frame = null;
 
-  const wrapper = h('div', { class: 'map-wrap' }, ...(evolution ? [] : [bar]), timelineBar, figure, legend);
+  const wrapper = h('div', { class: 'map-wrap' }, timelineBar, figure, ...(evolution ? [legend] : []));
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -901,29 +908,6 @@ function buildMap(data, page) {
     }
     tooltip.style.left = `${left}px`;
     tooltip.style.top = `${hit.py + 14}px`;
-  }
-
-  function legendItems(key) {
-    const { grp, rgb } = modes[key];
-    const sums = new Map();
-    for (const id of data.provIds) {
-      const g = grp[id];
-      if (g < 0) continue;
-      sums.set(g, (sums.get(g) ?? 0) + data.pixelCount[id]);
-    }
-    const top = [...sums.entries()].sort((a, b) => b[1] - a[1]).slice(0, LEGEND_SIZE);
-    const mode = MODE_BY_KEY[key];
-    return top.map(([g]) => {
-      const [r, gg, b] = rgb.get(g) ?? GREY;
-      const name = data.groupName(key, g);
-      const label = mode.link === 'title' ? link('title', { id: g, name }) : h('span', null, name);
-      return h(
-        'li',
-        null,
-        h('span', { class: 'map-swatch', style: `background:rgb(${r},${gg},${b})` }),
-        label,
-      );
-    });
   }
 
   function getOverlay(key) {
@@ -1107,6 +1091,7 @@ function buildMap(data, page) {
     }, PLAY_DELAY);
   }
 
+  // The page shows one fixed mode: this runs once, at the end of buildMap().
   function setMode(key) {
     state.mode = key;
     hideTip();
@@ -1118,12 +1103,6 @@ function buildMap(data, page) {
       legend.replaceChildren(...timelineLegendItems());
     } else {
       showOverlay(getOverlay(key));
-      legend.replaceChildren(...legendItems(key));
-    }
-    for (const [k, b] of buttons) {
-      const on = k === key;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     caption.textContent = `${captionOf(key)} ${HINT}`;
   }
@@ -1247,48 +1226,62 @@ function buildMap(data, page) {
   ro.observe(viewport);
 
   setSub(state.sub);
-  setMode(evolution ? EVOLUTION : MODES[0].key);
+  setMode(modeKey);
   return wrapper;
 }
 
-const LEAD =
-  'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque province est coloriée selon le titre, la culture ou la foi qui la gouverne.';
-const EVOLUTION_LEAD =
-  'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.';
+// Légende of a non-Évolution page: the LEGEND_GROUPS groups covering the most counties.
+function legendSection(data, key) {
+  const mode = MODE_BY_KEY[key];
+  const { counties, rgb } = data.modes[key];
+  const ranked = [...counties.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  if (ranked.length === 0) return null;
+  const rows = ranked.slice(0, LEGEND_GROUPS).map(([g, count]) => {
+    const [r, gg, b] = rgb.get(g) ?? GREY;
+    const name = data.groupName(key, g);
+    // Only titles have a page here; cultures, faiths and the "no sovereign" group are plain text.
+    const label = mode.link === 'title' && g !== NO_SOVEREIGN ? link('title', { id: g, name }) : h('span', null, name);
+    return [h('span', { class: 'map-swatch', style: `background:rgb(${r},${gg},${b})` }), label, String(count)];
+  });
+  const rest = ranked.length - rows.length;
+  return section(
+    'Légende',
+    wikitable(['Couleur', mode.unit, 'Comtés'], rows, { className: 'map-legend-table' }),
+    rest > 0 ? h('p', { class: 'muted' }, `et ${rest} autres`) : null,
+  );
+}
 
-const OTHER_PAGE = {
-  [END_PAGE]: { href: '#/map/evolution', label: 'Voir l’évolution de la carte' },
-  [EVOLUTION_PAGE]: { href: '#/map', label: 'Voir la carte de fin de partie' },
-};
+// Links to every map page except the current one.
+function otherMapsSection(current) {
+  const items = MODES.filter((mode) => mode.key !== current.key).map((mode) =>
+    h('li', null, h('a', { href: mode.hash }, mode.title)),
+  );
+  return section('Autres cartes', h('ul', null, items));
+}
 
 export async function render(root, params = {}) {
-  const page = params.page === EVOLUTION_PAGE ? EVOLUTION_PAGE : END_PAGE;
-  const title = PAGE_TITLE[page];
-  document.title = `${title} — Chronique`;
+  const mode = MODE_BY_KEY[params.mode] ?? MODES[0];
+  document.title = `${mode.title} — Chronique`;
   const assetsPromise = loadAssets().then(
     (value) => ({ value }),
     (error) => ({ error }),
   );
-  const tables = await loadTables(page);
+  const tables = await loadTables(mode.key);
   const assets = await assetsPromise;
-  const other = OTHER_PAGE[page];
-  const lead = h(
-    'div',
-    null,
-    h('p', null, page === EVOLUTION_PAGE ? EVOLUTION_LEAD : LEAD),
-    h('p', null, h('a', { href: other.href }, other.label)),
-  );
+  const lead = h('div', null, h('p', null, mode.lead));
+  const others = otherMapsSection(mode);
 
   if (assets.error) {
     console.error(assets.error);
-    root.append(article(title, { lead }, section('Carte', assetsNotice(assets.error))));
+    root.append(article(mode.title, { lead }, section('Carte', assetsNotice(assets.error)), others));
     return;
   }
   if (tables.missing) {
-    root.append(article(title, { lead }, section('Carte', tablesNotice(tables.detail))));
+    root.append(article(mode.title, { lead }, section('Carte', tablesNotice(tables.detail)), others));
     return;
   }
 
   const data = buildModel(assets.value, tables);
-  root.append(article(title, { lead }, section('Carte', buildMap(data, page))));
+  const legend = mode.key === EVOLUTION ? null : legendSection(data, mode.key);
+  root.append(article(mode.title, { lead }, section('Carte', buildMap(data, mode.key)), legend, others));
 }
