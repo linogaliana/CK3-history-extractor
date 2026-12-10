@@ -189,6 +189,7 @@ front/node_modules/
 front/dist/
 front/public/data/
 front/public/coa/
+front/public/map/
 # agent worktrees
 .claude/worktrees/
 # front-end package manifest (the root *.json rule would ignore it)

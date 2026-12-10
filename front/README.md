@@ -38,3 +38,13 @@ python tools/export_coa_textures.py --game-path "<chemin du dossier game de CK3>
 Par exemple : `--game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"`.
 
 Les images sont extraites de votre installation du jeu et ne sont pas versionnées : elles sont écrites dans `front/public/coa/`, ignoré par Git.
+
+## 4. Carte
+
+La carte du monde est construite à partir des fichiers de cartes du jeu. Une seule fois, depuis la racine du dépôt :
+
+```sh
+python tools/export_map_assets.py --game-path "<chemin du dossier game de CK3>"
+```
+
+Les fichiers (`provinces.png`, `provinces.json`, `terrain.jpg`) sont écrits dans `front/public/map/`, ignoré par Git.

@@ -24,10 +24,11 @@ const TABLES = [
   'lineage',
   'coats_of_arms',
   'colors',
+  'provinces',
 ];
 
-// Tables that may be missing (extractor run without coats of arms): only their features are lost.
-const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors']);
+// Tables that may be missing (extractor run without coats of arms or map data): only their features are lost.
+const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors', 'provinces']);
 
 const DATA_HINT =
   "Données introuvables. Lancez l'extracteur avec --parquet front/public/data " +

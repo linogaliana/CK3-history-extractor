@@ -1,0 +1,691 @@
+import './map.css';
+import { query } from '../db.js';
+import { h, link, article, section } from '../ui.js';
+
+const TITLE = 'Carte du monde';
+// Province ids fit in 16 bits.
+const N = 65536;
+const INVISIBLE = -1;
+// Counties without a holder (politique mode): drawn grey.
+const NO_SOVEREIGN = -2;
+const GREY = [128, 128, 128];
+const MAX_DEPTH = 10;
+const OVERLAY_ALPHA = 178; // 0.7 * 255
+const KMAX = 8;
+const ZOOM_STEP = 1.25;
+const DRAG_THRESHOLD = 4;
+// Delay before a single click navigates, so that a double-click can cancel it.
+const CLICK_DELAY = 250;
+const LEGEND_SIZE = 12;
+const HINT =
+  'Molette : zoom. Glisser : déplacement. Double-clic : zoom avant. Clic sur une province : ouvre son comté.';
+
+const MODES = [
+  {
+    key: 'politique',
+    label: 'Politique',
+    unit: 'Royaume',
+    link: 'title',
+    caption: 'Carte politique : chaque comté est coloré selon le royaume qui le contrôle. Les comtés sans souverain sont gris.',
+  },
+  {
+    key: 'duches',
+    label: 'Duchés',
+    unit: 'Duché',
+    link: 'title',
+    caption: 'Duchés de droit : chaque comté est coloré selon son duché de droit.',
+  },
+  {
+    key: 'royaumes',
+    label: 'Royaumes',
+    unit: 'Royaume',
+    link: 'title',
+    caption: 'Royaumes de droit : chaque comté est coloré selon son royaume de droit.',
+  },
+  {
+    key: 'empires',
+    label: 'Empires',
+    unit: 'Empire',
+    link: 'title',
+    caption: 'Empires de droit : chaque comté est coloré selon son empire de droit.',
+  },
+  {
+    key: 'cultures',
+    label: 'Cultures',
+    unit: 'Culture',
+    link: 'culture',
+    caption: 'Cultures : chaque comté est coloré selon sa culture.',
+  },
+  {
+    key: 'fois',
+    label: 'Fois',
+    unit: 'Foi',
+    link: 'faith',
+    caption: 'Fois : chaque comté est coloré selon sa foi.',
+  },
+];
+const MODE_BY_KEY = Object.fromEntries(MODES.map((m) => [m.key, m]));
+
+const KIND_LABEL = { land: 'Terre', sea: 'Mer', lake: 'Lac', river: 'Rivière', impassable: 'Infranchissable' };
+
+function parseHex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// DuckDB id columns come back as numbers or null; -1 stands for "none".
+const idOf = (v) => (v === null || v === undefined ? INVISIBLE : Number(v));
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Image absente : ${url}`));
+    img.src = url;
+  });
+}
+
+// Province raster (ids decoded from R + 256 G) and the province metadata.
+async function loadAssets() {
+  const base = import.meta.env.BASE_URL;
+  const [json, img] = await Promise.all([
+    fetch(`${base}map/provinces.json`).then((r) => {
+      if (!r.ok) throw new Error(`provinces.json : HTTP ${r.status}`);
+      return r.json();
+    }),
+    loadImage(`${base}map/provinces.png`),
+  ]);
+  const W = Number(json.width) || img.naturalWidth;
+  const H = Number(json.height) || img.naturalHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, W, H);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  const ids = new Uint16Array(W * H);
+  for (let i = 0, k = 0; i < ids.length; i++, k += 4) {
+    ids[i] = px[k] | (px[k + 1] << 8);
+  }
+  return { json, W, H, ids };
+}
+
+// Missing provinces table is reported as `missing`; other query errors propagate to the router.
+async function loadTables() {
+  let provinceRows;
+  try {
+    provinceRows = await query('SELECT id, barony_id FROM provinces');
+  } catch (err) {
+    return { missing: true, detail: err?.message ?? String(err) };
+  }
+  const [titleRows, cultureRows, faithRows, playerRows] = await Promise.all([
+    query(
+      'SELECT id, key, name, tier, color, de_jure.id AS de_jure, de_facto.id AS de_facto, holder.id AS holder_id, holder.name AS holder_name, culture.id AS culture, faith.id AS faith FROM titles',
+    ),
+    query('SELECT id, name, color FROM cultures'),
+    query('SELECT id, name, color FROM faiths'),
+    query('SELECT character_id FROM players').catch(() => []),
+  ]);
+  return { provinceRows, titleRows, cultureRows, faithRows, playerRows };
+}
+
+// Everything derived from the rows, as typed arrays indexed by province id.
+function buildModel({ json, W, H, ids }, tables) {
+  const titles = new Map();
+  for (const r of tables.titleRows) {
+    const id = Number(r.id);
+    titles.set(id, {
+      id,
+      name: r.name ?? '',
+      tier: r.tier ?? '',
+      color: parseHex(r.color),
+      deJure: idOf(r.de_jure),
+      deFacto: idOf(r.de_facto),
+      holderId: idOf(r.holder_id),
+      holderName: r.holder_name ?? '',
+      culture: idOf(r.culture),
+      faith: idOf(r.faith),
+    });
+  }
+  const cultures = new Map(
+    tables.cultureRows.map((r) => [Number(r.id), { name: r.name ?? '', color: parseHex(r.color) }]),
+  );
+  const faiths = new Map(
+    tables.faithRows.map((r) => [Number(r.id), { name: r.name ?? '', color: parseHex(r.color) }]),
+  );
+  const sources = { title: titles, culture: cultures, faith: faiths };
+
+  // Top of the de facto chain (the realm). Depth-limited against cycles.
+  function topRealm(countyId) {
+    let cur = countyId;
+    for (let depth = 0; depth < MAX_DEPTH; depth++) {
+      const t = titles.get(cur);
+      if (!t || t.deFacto < 0 || !titles.has(t.deFacto)) break;
+      cur = t.deFacto;
+    }
+    return cur;
+  }
+
+  // First title of the given tier on the de jure chain of a county, or -1.
+  function ancestorOfTier(countyId, tier) {
+    let cur = countyId;
+    for (let depth = 0; depth < MAX_DEPTH; depth++) {
+      const t = titles.get(cur);
+      if (!t) return INVISIBLE;
+      if (t.tier === tier) return cur;
+      if (t.deJure < 0) return INVISIBLE;
+      cur = t.deJure;
+    }
+    return INVISIBLE;
+  }
+
+  const baronyOf = new Map();
+  for (const r of tables.provinceRows) baronyOf.set(Number(r.id), idOf(r.barony_id));
+
+  const county = new Int32Array(N).fill(INVISIBLE);
+  const realm = new Int32Array(N).fill(INVISIBLE);
+  const land = new Uint8Array(N);
+  const provinces = new Map();
+  const provIds = [];
+  for (const [key, p] of Object.entries(json.provinces)) {
+    const id = Number(key);
+    if (!(id > 0 && id < N)) continue;
+    provinces.set(id, p);
+    provIds.push(id);
+    if (p.kind === 'land') land[id] = 1;
+    const barony = titles.get(baronyOf.get(id) ?? INVISIBLE);
+    const c = barony ? barony.deJure : INVISIBLE;
+    if (c < 0 || !titles.has(c)) continue;
+    county[id] = c;
+    realm[id] = topRealm(c);
+  }
+
+  function groupOf(key, id) {
+    const c = county[id];
+    const ct = titles.get(c);
+    switch (key) {
+      case 'politique':
+        return ct.holderId < 0 ? NO_SOVEREIGN : realm[id];
+      case 'duches':
+        return ancestorOfTier(c, 'Duchy');
+      case 'royaumes':
+        return ancestorOfTier(c, 'Kingdom');
+      case 'empires':
+        return ancestorOfTier(c, 'Empire');
+      case 'cultures':
+        return ct.culture;
+      case 'fois':
+        return ct.faith;
+      default:
+        return INVISIBLE;
+    }
+  }
+
+  function groupName(key, g) {
+    if (g === NO_SOVEREIGN) return 'Sans souverain';
+    const mode = MODE_BY_KEY[key];
+    return sources[mode.link].get(g)?.name || String(g);
+  }
+
+  function groupColor(mode, g) {
+    if (g === NO_SOVEREIGN) return GREY;
+    return sources[mode.link].get(g)?.color ?? GREY;
+  }
+
+  // Per mode: group per province, RGB per group, and the RGBA colour table (alpha 0 when hidden).
+  const modes = {};
+  for (const mode of MODES) {
+    const grp = new Int32Array(N).fill(INVISIBLE);
+    const rgb = new Map();
+    const colors = new Uint8ClampedArray(N * 4);
+    for (const id of provIds) {
+      if (!land[id] || county[id] < 0) continue;
+      const g = groupOf(mode.key, id);
+      if (g < 0 && g !== NO_SOVEREIGN) continue;
+      grp[id] = g;
+      let color = rgb.get(g);
+      if (!color) {
+        color = groupColor(mode, g);
+        rgb.set(g, color);
+      }
+      const o = id * 4;
+      colors[o] = color[0];
+      colors[o + 1] = color[1];
+      colors[o + 2] = color[2];
+      colors[o + 3] = OVERLAY_ALPHA;
+    }
+    modes[mode.key] = { grp, rgb, colors };
+  }
+
+  const pixelCount = new Uint32Array(N);
+  for (let i = 0; i < ids.length; i++) pixelCount[ids[i]]++;
+
+  // Initial view: centroid of the player's realm, when it can be found.
+  let focus = null;
+  const charId = tables.playerRows[0]?.character_id;
+  if (charId !== null && charId !== undefined) {
+    const target = [...titles.values()].find((t) => t.tier === 'County' && t.holderId === Number(charId));
+    if (target) {
+      const r = topRealm(target.id);
+      let sx = 0;
+      let sy = 0;
+      let n = 0;
+      for (const id of provIds) {
+        if (!land[id] || realm[id] !== r) continue;
+        const p = provinces.get(id);
+        sx += p.x;
+        sy += p.y;
+        n++;
+      }
+      if (n > 0) focus = { x: sx / n, y: sy / n };
+    }
+  }
+
+  return {
+    W,
+    H,
+    ids,
+    provinces,
+    provIds,
+    land,
+    county,
+    pixelCount,
+    titles,
+    modes,
+    focus,
+    groupName,
+  };
+}
+
+// Colours every pixel of the raster for one mode; borders are drawn where the group or the county changes.
+function buildOverlay(data, key) {
+  const { W, H, ids, county } = data;
+  const { grp, colors } = data.modes[key];
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  canvas.className = 'map-overlay';
+  canvas.style.width = `${W}px`;
+  canvas.style.height = `${H}px`;
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(W, H);
+  const out = image.data;
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const id = ids[i];
+      const g = grp[id];
+      if (g === INVISIBLE) continue; // alpha stays 0
+
+      // 2 = group border, 1 = county border, 0 = none (right and bottom neighbours only).
+      let level = 0;
+      if (x + 1 < W) {
+        const j = ids[i + 1];
+        const gj = grp[j];
+        if (gj !== INVISIBLE) {
+          if (gj !== g) level = 2;
+          else if (county[j] !== county[id]) level = 1;
+        }
+      }
+      if (level < 2 && y + 1 < H) {
+        const j = ids[i + W];
+        const gj = grp[j];
+        if (gj !== INVISIBLE) {
+          if (gj !== g) level = 2;
+          else if (county[j] !== county[id] && level < 1) level = 1;
+        }
+      }
+
+      const k = i * 4;
+      if (level === 2) {
+        out[k] = 30;
+        out[k + 1] = 30;
+        out[k + 2] = 30;
+        out[k + 3] = 217; // rgba(30,30,30,0.85)
+      } else if (level === 1) {
+        out[k + 3] = 64; // rgba(0,0,0,0.25)
+      } else {
+        const o = id * 4;
+        out[k] = colors[o];
+        out[k + 1] = colors[o + 1];
+        out[k + 2] = colors[o + 2];
+        out[k + 3] = colors[o + 3];
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+function notice(...children) {
+  return h('div', { class: 'map-notice', role: 'note' }, ...children);
+}
+
+function assetsNotice(error) {
+  return notice(
+    h('p', null, 'La carte ne peut pas être affichée : les fichiers ', h('code', null, 'map/provinces.png'), ' et ', h('code', null, 'map/provinces.json'), ' sont introuvables.'),
+    h('p', null, 'Générez-les une fois par machine avec :'),
+    h('pre', { class: 'map-command' }, 'python tools/export_map_assets.py --game-path "<dossier game de CK3>"'),
+    h('p', { class: 'muted' }, `Détail : ${error?.message ?? error}`),
+  );
+}
+
+function tablesNotice(detail) {
+  return notice(
+    h('p', null, 'Les données de provinces sont absentes de la base. Relancez l’extracteur avec --parquet front/public/data pour régénérer les tables, puis rechargez la page.'),
+    h('p', { class: 'muted' }, `Détail : ${detail}`),
+  );
+}
+
+function buildMap(data) {
+  const { W, H, ids, provinces, land, county, titles, modes } = data;
+  const base = import.meta.env.BASE_URL;
+  const view = { x: 0, y: 0, k: 1 };
+  const state = { mode: MODES[0].key };
+  const overlays = new Map();
+  let overlayEl = null;
+  let kmin = 0;
+  let ready = false;
+  let drag = null;
+  let dragMoved = false;
+  let clickTimer = 0;
+  let hoverId = INVISIBLE;
+
+  const terrain = h('img', {
+    class: 'map-terrain',
+    src: `${base}map/terrain.jpg`,
+    alt: '',
+    draggable: 'false',
+    style: `width:${W}px;height:${H}px`,
+  });
+  const stage = h('div', { class: 'map-stage', style: `width:${W}px;height:${H}px` }, terrain);
+  const tooltip = h('div', { class: 'map-tooltip is-hidden', role: 'tooltip' });
+  const viewport = h('div', { class: 'map-viewport' }, stage, tooltip);
+  const caption = h('p', { class: 'thumbcaption' });
+  const figure = h('figure', { class: 'map-thumb' }, viewport, caption);
+  const legend = h('ul', { class: 'map-legend' });
+
+  const buttons = new Map();
+  const bar = h(
+    'div',
+    { class: 'map-modes', role: 'group', 'aria-label': 'Mode de coloration' },
+    MODES.map((mode) => {
+      const button = h(
+        'button',
+        { type: 'button', class: 'map-mode', 'aria-pressed': 'false', onclick: () => setMode(mode.key) },
+        mode.label,
+      );
+      buttons.set(mode.key, button);
+      return button;
+    }),
+  );
+  const wrapper = h('div', { class: 'map-wrap' }, bar, figure, legend);
+
+  function clampK(k) {
+    return Math.min(KMAX, Math.max(kmin, k));
+  }
+
+  // Keeps the map covering the viewport, or centred when it is smaller.
+  function clamp() {
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    const sw = W * view.k;
+    const sh = H * view.k;
+    view.x = sw <= vw ? (vw - sw) / 2 : Math.min(0, Math.max(vw - sw, view.x));
+    view.y = sh <= vh ? (vh - sh) / 2 : Math.min(0, Math.max(vh - sh, view.y));
+  }
+
+  function apply() {
+    stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    if (overlayEl) overlayEl.style.imageRendering = view.k > 2 ? 'pixelated' : '';
+  }
+
+  function zoomAt(px, py, factor) {
+    const k = clampK(view.k * factor);
+    const mx = (px - view.x) / view.k;
+    const my = (py - view.y) / view.k;
+    view.k = k;
+    view.x = px - mx * k;
+    view.y = py - my * k;
+    clamp();
+    apply();
+  }
+
+  // Raster pixel under the pointer, or null outside the map.
+  function pick(clientX, clientY) {
+    const rect = viewport.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const x = Math.floor((px - view.x) / view.k);
+    const y = Math.floor((py - view.y) / view.k);
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    return { id: ids[y * W + x], px, py };
+  }
+
+  function hideTip() {
+    hoverId = INVISIBLE;
+    tooltip.classList.add('is-hidden');
+  }
+
+  function tooltipLines(id) {
+    const p = provinces.get(id);
+    const lines = [h('strong', null, p.name || `Province ${id}`)];
+    if (!land[id]) {
+      lines.push(h('div', { class: 'muted' }, KIND_LABEL[p.kind] ?? p.kind));
+      return lines;
+    }
+    const c = titles.get(county[id]);
+    if (c) {
+      lines.push(h('div', null, 'Comté : ', c.name));
+      if (c.holderName) lines.push(h('div', null, 'Titulaire : ', c.holderName));
+    }
+    const g = modes[state.mode].grp[id];
+    if (g !== INVISIBLE) {
+      lines.push(h('div', null, `${MODE_BY_KEY[state.mode].unit} : `, data.groupName(state.mode, g)));
+    }
+    return lines;
+  }
+
+  function updateTip(hit) {
+    if (!hit || hit.id === 0 || !provinces.has(hit.id)) {
+      hideTip();
+      return;
+    }
+    if (hit.id !== hoverId) {
+      hoverId = hit.id;
+      tooltip.replaceChildren(...tooltipLines(hit.id));
+    }
+    tooltip.classList.remove('is-hidden');
+    let left = hit.px + 14;
+    if (left + tooltip.offsetWidth > viewport.clientWidth) {
+      left = Math.max(0, hit.px - tooltip.offsetWidth - 14);
+    }
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${hit.py + 14}px`;
+  }
+
+  function legendItems(key) {
+    const { grp, rgb } = modes[key];
+    const sums = new Map();
+    for (const id of data.provIds) {
+      const g = grp[id];
+      if (g < 0) continue;
+      sums.set(g, (sums.get(g) ?? 0) + data.pixelCount[id]);
+    }
+    const top = [...sums.entries()].sort((a, b) => b[1] - a[1]).slice(0, LEGEND_SIZE);
+    const mode = MODE_BY_KEY[key];
+    return top.map(([g]) => {
+      const [r, gg, b] = rgb.get(g) ?? GREY;
+      const name = data.groupName(key, g);
+      const label = mode.link === 'title' ? link('title', { id: g, name }) : h('span', null, name);
+      return h(
+        'li',
+        null,
+        h('span', { class: 'map-swatch', style: `background:rgb(${r},${gg},${b})` }),
+        label,
+      );
+    });
+  }
+
+  function getOverlay(key) {
+    let el = overlays.get(key);
+    if (!el) {
+      el = buildOverlay(data, key);
+      overlays.set(key, el);
+    }
+    return el;
+  }
+
+  function setMode(key) {
+    state.mode = key;
+    hideTip();
+    const el = getOverlay(key);
+    if (overlayEl) stage.replaceChild(el, overlayEl);
+    else stage.append(el);
+    overlayEl = el;
+    apply();
+    for (const [k, b] of buttons) {
+      const on = k === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    caption.textContent = `${MODE_BY_KEY[key].caption} ${HINT}`;
+    legend.replaceChildren(...legendItems(key));
+  }
+
+  // Pointer handling: drag to pan, wheel to zoom, double-click to zoom in, click to open a county.
+  viewport.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      const r = viewport.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP);
+    },
+    { passive: false },
+  );
+
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    dragMoved = false;
+    viewport.setPointerCapture(e.pointerId);
+  });
+
+  viewport.addEventListener('pointermove', (e) => {
+    if (drag) {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+        drag.moved = true;
+        viewport.classList.add('is-dragging');
+        hideTip();
+      }
+      if (drag.moved) {
+        view.x = drag.vx + dx;
+        view.y = drag.vy + dy;
+        clamp();
+        apply();
+      }
+      return;
+    }
+    updateTip(pick(e.clientX, e.clientY));
+  });
+
+  const endDrag = (e) => {
+    if (!drag) return;
+    dragMoved = drag.moved;
+    drag = null;
+    viewport.classList.remove('is-dragging');
+    if (viewport.hasPointerCapture(e.pointerId)) viewport.releasePointerCapture(e.pointerId);
+  };
+  viewport.addEventListener('pointerup', endDrag);
+  viewport.addEventListener('pointercancel', endDrag);
+  viewport.addEventListener('pointerleave', () => {
+    if (!drag) hideTip();
+  });
+
+  viewport.addEventListener('click', (e) => {
+    if (dragMoved) {
+      dragMoved = false;
+      return;
+    }
+    if (e.detail > 1) return;
+    const hit = pick(e.clientX, e.clientY);
+    if (!hit || !land[hit.id] || county[hit.id] < 0) return;
+    const target = `#/title/${county[hit.id]}`;
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => {
+      window.location.hash = target;
+    }, CLICK_DELAY);
+  });
+
+  viewport.addEventListener('dblclick', (e) => {
+    clearTimeout(clickTimer);
+    const r = viewport.getBoundingClientRect();
+    zoomAt(e.clientX - r.left, e.clientY - r.top, ZOOM_STEP * ZOOM_STEP);
+  });
+
+  // The viewport has no size until it is attached: the initial view is set on the first real size.
+  const ro = new ResizeObserver(() => {
+    if (!viewport.isConnected) {
+      ro.disconnect();
+      return;
+    }
+    const vw = viewport.clientWidth;
+    if (vw === 0) return;
+    kmin = vw / W;
+    if (!ready) {
+      ready = true;
+      const f = data.focus;
+      if (f) {
+        view.k = clampK(2);
+        view.x = vw / 2 - f.x * view.k;
+        view.y = viewport.clientHeight / 2 - f.y * view.k;
+      } else {
+        view.k = kmin;
+        view.x = 0;
+        view.y = 0;
+      }
+    } else {
+      view.k = clampK(view.k);
+    }
+    clamp();
+    apply();
+  });
+  ro.observe(viewport);
+
+  setMode(state.mode);
+  return wrapper;
+}
+
+const LEAD =
+  'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque province est coloriée selon le titre, la culture ou la foi qui la gouverne.';
+
+export async function render(root) {
+  document.title = `${TITLE} — Chronique`;
+  const assetsPromise = loadAssets().then(
+    (value) => ({ value }),
+    (error) => ({ error }),
+  );
+  const tables = await loadTables();
+  const assets = await assetsPromise;
+  const lead = h('p', null, LEAD);
+
+  if (assets.error) {
+    console.error(assets.error);
+    root.append(article(TITLE, { lead }, section('Carte', assetsNotice(assets.error))));
+    return;
+  }
+  if (tables.missing) {
+    root.append(article(TITLE, { lead }, section('Carte', tablesNotice(tables.detail))));
+    return;
+  }
+
+  const data = buildModel(assets.value, tables);
+  root.append(article(TITLE, { lead }, section('Carte', buildMap(data))));
+}
