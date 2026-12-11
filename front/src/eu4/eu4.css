@@ -1,0 +1,45 @@
+/* EU4 pages: small additions on top of the shared article styles. */
+
+.eu4-swatch {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.35em;
+  border: 1px solid #888;
+  vertical-align: -0.15em;
+}
+
+.eu4-flag {
+  display: block;
+  width: 100%;
+  height: 48px;
+  border: 1px solid #888;
+}
+
+.eu4-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em;
+  margin: 0.5em 0;
+}
+
+.eu4-filter {
+  min-width: 16rem;
+  padding: 0.3em 0.5em;
+}
+
+.eu4-search-form {
+  display: flex;
+  gap: 0.5em;
+  margin-bottom: 1em;
+}
+
+.eu4-search-form input {
+  flex: 1;
+}
+
+/* Rows hidden by the filters must stay hidden even inside wikitables. */
+.wikitable tr[hidden] {
+  display: none;
+}
