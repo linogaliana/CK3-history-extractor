@@ -17,6 +17,7 @@ Standard library only.
 import argparse
 import functools
 import http.server
+import json
 import os
 import re
 import shutil
@@ -29,7 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FRONT_DIR = REPO_ROOT / "front"
 DIST_DIR = FRONT_DIR / "dist"
 
-# Same lists as TABLES and OPTIONAL_TABLES in front/src/core/db.js: keep them in sync.
+# Same lists as TABLES and OPTIONAL_TABLES in front/src/ck3/app.js: keep them in sync.
 REQUIRED_TABLES = [
     "characters",
     "titles",
@@ -54,6 +55,20 @@ FEATURE_TOOLS = {
     "blasons": "tools/ck3/export_coa_textures.py",
     "carte": "tools/ck3/export_map_assets.py",
 }
+
+# EU4 datasets (front/dist/data/game.json says "eu4"). Same lists as front/src/eu4/app.js: keep them in sync.
+EU4_REQUIRED_TABLES = [
+    "meta",
+    "countries",
+    "rulers",
+    "provinces",
+    "province_owners",
+    "wars",
+    "war_participants",
+    "battles",
+]
+# Optional asset folder -> feature lost when it is missing.
+EU4_ASSET_DIR = "eu4map"
 
 # Already-compressed formats: storing them in the zip saves CPU without growing the file.
 STORED_SUFFIXES = {".parquet", ".png", ".jpg", ".jpeg"}
@@ -86,6 +101,15 @@ def iter_dist_files():
     return sorted(path for path in DIST_DIR.rglob("*") if path.is_file())
 
 
+def read_game():
+    """Return the game of the dataset in front/dist/data/: "eu4" or "ck3" (no game.json means CK3)."""
+    try:
+        data = json.loads((DIST_DIR / "data" / "game.json").read_text(encoding="utf-8"))
+        return data.get("game", "ck3")
+    except (OSError, ValueError, AttributeError):
+        return "ck3"
+
+
 def check_dist():
     """Check that front/dist/ holds a complete site. Return False on a blocking error."""
     if not (DIST_DIR / "index.html").is_file():
@@ -94,14 +118,25 @@ def check_dist():
         return False
 
     data_dir = DIST_DIR / "data"
-    missing = [t for t in REQUIRED_TABLES if not (data_dir / f"{t}.parquet").is_file()]
+    game = read_game()
+    required = EU4_REQUIRED_TABLES if game == "eu4" else REQUIRED_TABLES
+    missing = [t for t in required if not (data_dir / f"{t}.parquet").is_file()]
     if missing:
+        extractor = "eu4_history_extractor.exe <save.eu4>" if game == "eu4" \
+            else "ck3_history_extractor.exe <save.ck3>"
         print("erreur : tables obligatoires absentes de front/dist/data/ : " + ", ".join(missing),
               file=sys.stderr)
         print("Exportez d'abord les données vers front/public/data, par exemple : "
-              "ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction "
+              f"{extractor} --parquet front/public/data --no-interaction "
               "(puis relancez le build).", file=sys.stderr)
         return False
+
+    if game == "eu4":
+        if not (DIST_DIR / EU4_ASSET_DIR).is_dir():
+            print(f"attention : carte indisponible (dossier {EU4_ASSET_DIR}/). "
+                  'Lancez python tools/eu4/export_map_assets.py --game-path "<dossier EU4>", '
+                  "puis relancez le build.", file=sys.stderr)
+        return True
 
     # Features that will not work, grouped by feature name.
     lost = {}

@@ -9,32 +9,22 @@ const MANUAL_BUNDLES = {
   eh: { mainModule: duckdb_wasm_eh, mainWorker: eh_worker },
 };
 
-const TABLES = [
-  'characters',
-  'titles',
-  'dynasties',
-  'houses',
-  'faiths',
-  'cultures',
-  'memories',
-  'artifacts',
-  'traits',
-  'meta',
-  'players',
-  'lineage',
-  'coats_of_arms',
-  'colors',
-  'provinces',
-];
-
-// Tables that may be missing (extractor run without coats of arms or map data): only their features are lost.
-const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors', 'provinces']);
+// Set by configureTables() before the first query (the game module provides them).
+let TABLES = [];
+let OPTIONAL_TABLES = new Set();
 
 const DATA_HINT =
-  "Données introuvables. Lancez l'extracteur avec --parquet front/public/data " +
+  "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
+  'avec --parquet front/public/data ' +
   '(ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction), puis rechargez la page.';
 
 let connectionPromise = null;
+
+// Sets the tables to register. Must be called before the first query.
+export function configureTables(tables, optionalTables) {
+  TABLES = [...tables];
+  OPTIONAL_TABLES = new Set(optionalTables);
+}
 
 async function openDatabase() {
   const bundle = await duckdb.selectBundle(MANUAL_BUNDLES);
