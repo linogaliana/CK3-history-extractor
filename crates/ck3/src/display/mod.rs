@@ -1,6 +1,5 @@
-/// A submodule handling game localization.
-mod localizer;
-pub use localizer::{Localizable, Localizer};
+/// Game localization, provided by the paradox_core crate.
+pub use paradox_core::localizer::{Localizable, Localizer};
 
 /// A submodule that provides [Renderable] and [Cullable] traits for objects that can be rendered.
 mod renderer;

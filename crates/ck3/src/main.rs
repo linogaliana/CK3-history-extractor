@@ -10,8 +10,8 @@ use std::{
     time::Duration,
 };
 
-/// A submodule that provides opaque types commonly used in the project
-mod types;
+// A submodule that provides opaque types commonly used in the project (now in paradox_core)
+use paradox_core::types;
 
 /// A submodule that handles save file parsing
 mod parser;
@@ -37,8 +37,8 @@ use args::Args;
 /// A submodule for handling Steam integration
 mod steam;
 
-/// A submodule that writes the extracted entities as Parquet files for DuckDB frontends.
-mod parquet_export;
+// A submodule that writes the extracted entities as Parquet files for DuckDB frontends (now in paradox_core)
+use paradox_core::parquet_export;
 use parquet_export::write_table;
 
 /// A submodule that reads the house definitions (names and prefixes) from the game files.
