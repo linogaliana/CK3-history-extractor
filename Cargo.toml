@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/paradox_core", "crates/ck3"]
+members = ["crates/paradox_core", "crates/ck3", "crates/eu4"]
 resolver = "2"
 
 [workspace.dependencies]

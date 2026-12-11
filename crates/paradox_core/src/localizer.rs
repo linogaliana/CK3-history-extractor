@@ -168,6 +168,18 @@ impl Localizer {
     /// Adds localization data from a directory.
     /// The path may be invalid, in which case the function will simply do nothing
     pub fn add_from_path(&mut self, localization_src_path: String) {
+        self.add_matching_files(localization_src_path, "");
+    }
+
+    /// Adds localization data from a directory, only from the `.yml` files whose name ends with `suffix`.
+    /// For example EU4 keeps every language flat in one folder, so `"_l_french.yml"` loads only the French files.
+    /// The path may be invalid, in which case the function will simply do nothing
+    pub fn add_from_path_with_suffix(&mut self, localization_src_path: String, suffix: &str) {
+        self.add_matching_files(localization_src_path, suffix);
+    }
+
+    /// Adds localization data from every `.yml` file under a directory whose name ends with `suffix`.
+    fn add_matching_files(&mut self, localization_src_path: String, suffix: &str) {
         // get every file in the directory and subdirectories
         let path = Path::new(&localization_src_path);
         if path.is_dir() {
@@ -184,7 +196,9 @@ impl Localizer {
                             if let Ok(file_type) = entry.file_type() {
                                 if file_type.is_dir() {
                                     stack.push(entry.path());
-                                } else if entry.file_name().to_str().unwrap().ends_with(".yml") {
+                                } else if entry.file_name().to_str().unwrap().ends_with(".yml")
+                                    && entry.file_name().to_str().unwrap().ends_with(suffix)
+                                {
                                     all_files.push(entry.path());
                                 }
                             }
@@ -387,5 +401,26 @@ mod tests {
         localizer.data.insert("warfare_legacy_track_name".to_string(), GameString::wrap("Guerre".to_owned()));
         assert_eq!(localizer.localize_first(&["warfare_legacy_track_name", "warfare_legacy"]).as_str(), "Guerre");
         assert_eq!(localizer.localize_first(&["foo_track_name", "foo_bar"]).as_str(), "Foo bar");
+    }
+
+    #[test]
+    fn test_add_from_path_with_suffix() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("a_l_french.yml"),
+            "l_french:\n a_key:0 \"Bonjour\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("a_l_english.yml"),
+            "l_english:\n a_key:0 \"Hello\"\n",
+        )
+        .unwrap();
+        let mut localizer = Localizer::new();
+        localizer.add_from_path_with_suffix(
+            dir.path().to_str().unwrap().to_string(),
+            "_l_french.yml",
+        );
+        assert_eq!(localizer.localize("a_key").as_str(), "Bonjour");
     }
 }

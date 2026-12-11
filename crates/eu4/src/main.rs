@@ -1,0 +1,127 @@
+//! Extracts the history of a Europa Universalis IV save file into Parquet tables for a DuckDB
+//! front-end. Only the sections the tables need are parsed, every other section is skipped.
+
+use std::{error::Error, fs};
+
+use clap::Parser;
+use paradox_core::{
+    localizer::Localizer,
+    parquet_export::write_table,
+    parser::{SaveFile, SaveFileObject},
+};
+
+/// Command line arguments.
+mod args;
+use args::Args;
+
+/// The countries and rulers tables.
+mod country;
+
+/// The meta table.
+mod meta;
+
+/// The provinces and province_owners tables.
+mod province;
+
+/// The wars, war_participants and battles tables.
+mod war;
+
+/// Helpers for reading the parsed save file objects.
+mod util;
+use util::to_rows;
+
+/// The top-level sections the tables are built from.
+const WANTED_SECTIONS: [&str; 5] = [
+    "players_countries",
+    "countries",
+    "provinces",
+    "active_war",
+    "previous_war",
+];
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let args = Args::parse();
+
+    let mut localizer = Localizer::new();
+    if let Some(game_path) = &args.game_path {
+        let dir = format!("{}/localisation", game_path);
+        println!("Loading localisation from {}", dir);
+        localizer.add_from_path_with_suffix(dir, &format!("_l_{}.yml", args.language));
+    }
+    localizer.resolve();
+
+    println!("Reading {}", args.filename);
+    let save = SaveFile::open(&args.filename)
+        .map_err(|e| format!("cannot open {}: {:?}", args.filename, e))?;
+    // The start date is a top-level scalar of the gamestate, read before the sections are consumed.
+    let start_date = save
+        .top_level_scalars()
+        .into_iter()
+        .find(|(key, _)| key == "start_date")
+        .map(|(_, value)| value);
+    // The date and the displayed name are in the meta entry of a zip save. A plain-text save has
+    // the same lines at the top of the file itself.
+    let meta_scalars = match SaveFile::open_entry(&args.filename, "meta") {
+        Ok(meta_file) => meta_file.top_level_scalars(),
+        Err(_) => SaveFile::open(&args.filename)
+            .map(|file| file.top_level_scalars())
+            .unwrap_or_default(),
+    };
+
+    // Sections repeat (every war is its own section), so the wanted ones are collected in order.
+    let mut players = None;
+    let mut countries = None;
+    let mut provinces = None;
+    let mut wars: Vec<(bool, SaveFileObject)> = Vec::new();
+    for mut section in save {
+        let name = section.get_name().to_string();
+        if !WANTED_SECTIONS.contains(&name.as_str()) {
+            section.skip();
+            continue;
+        }
+        let body = match section.parse() {
+            Ok(body) => body,
+            Err(e) => {
+                eprintln!("Skipping unreadable section {}: {:?}", name, e);
+                continue;
+            }
+        };
+        match name.as_str() {
+            "players_countries" => players = Some(body),
+            "countries" => countries = Some(body),
+            "provinces" => provinces = Some(body),
+            "active_war" => wars.push((true, body)),
+            _ => wars.push((false, body)),
+        }
+    }
+
+    let out = &args.parquet;
+    fs::create_dir_all(out)?;
+
+    let meta = meta::meta_row(players.as_ref(), &meta_scalars, start_date);
+    write_table(&out.join("meta.parquet"), to_rows(std::slice::from_ref(&meta)))?;
+
+    if let Some(SaveFileObject::Map(map)) = &countries {
+        println!("Extracting countries and rulers");
+        let (country_rows, ruler_rows) =
+            country::extract(map, meta.player_tag.as_deref(), &mut localizer);
+        write_table(&out.join("countries.parquet"), to_rows(&country_rows))?;
+        write_table(&out.join("rulers.parquet"), to_rows(&ruler_rows))?;
+    }
+
+    if let Some(SaveFileObject::Map(map)) = &provinces {
+        println!("Extracting provinces");
+        let (province_rows, owner_rows) = province::extract(map);
+        write_table(&out.join("provinces.parquet"), to_rows(&province_rows))?;
+        write_table(&out.join("province_owners.parquet"), to_rows(&owner_rows))?;
+    }
+
+    println!("Extracting {} war sections", wars.len());
+    let tables = war::extract_wars(&wars);
+    write_table(&out.join("wars.parquet"), to_rows(&tables.wars))?;
+    write_table(&out.join("war_participants.parquet"), to_rows(&tables.participants))?;
+    write_table(&out.join("battles.parquet"), to_rows(&tables.battles))?;
+
+    println!("Done");
+    Ok(())
+}
