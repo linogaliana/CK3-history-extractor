@@ -4,7 +4,7 @@ use super::{
 };
 use std::{
     fmt::Debug,
-    fs::File,
+    fs,
     io::{Cursor, Read},
     rc::Rc,
 };
@@ -12,6 +12,70 @@ use zip::{read::ZipArchive, result::ZipError};
 
 /// The header of an archive within a save file.
 const ARCHIVE_HEADER: &[u8; 4] = b"PK\x03\x04";
+
+/// The zip entry of a save that holds the game state.
+const GAMESTATE_ENTRY: &str = "gamestate";
+
+/// Windows-1252 characters for the bytes 0x80..=0x9F.
+/// The undefined bytes 0x81, 0x8D, 0x8F, 0x90 and 0x9D map to the control characters of the same value.
+const WINDOWS_1252_HIGH: [char; 32] = [
+    '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{008D}', '\u{017D}', '\u{008F}',
+    '\u{0090}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{009D}', '\u{017E}', '\u{0178}',
+];
+
+/// Decodes Windows-1252 bytes. Every byte maps to a character, so this never fails.
+fn decode_windows_1252(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            0x80..=0x9F => WINDOWS_1252_HIGH[(byte - 0x80) as usize],
+            _ => byte as char,
+        })
+        .collect()
+}
+
+/// Decodes the bytes of a save as UTF-8 (CK3), falling back to Windows-1252 (EU4).
+/// Valid UTF-8 is returned unchanged.
+fn decode_save_bytes(bytes: Vec<u8>) -> String {
+    match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(err) => decode_windows_1252(err.as_bytes()),
+    }
+}
+
+/// Returns true if the zip archive header appears anywhere in the bytes.
+fn contains_archive_header(bytes: &[u8]) -> bool {
+    bytes
+        .windows(ARCHIVE_HEADER.len())
+        .any(|window| window == &ARCHIVE_HEADER[..])
+}
+
+/// Reads one entry of a zip archive and returns its raw bytes.
+/// With no entry name, the `gamestate` entry is read, or the first entry if there is none.
+fn read_zip_entry(bytes: Vec<u8>, entry: Option<&str>) -> Result<Vec<u8>, SaveFileError> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|err| match entry {
+        Some(_) => SaveFileError::ParseError("Save file is not a zip archive"),
+        None => SaveFileError::DecompressionError(err),
+    })?;
+    let index = match entry {
+        Some(name) => archive
+            .index_for_name(name)
+            .ok_or(SaveFileError::ParseError("Save file has no such entry"))?,
+        None => archive.index_for_name(GAMESTATE_ENTRY).unwrap_or(0),
+    };
+    let mut file = archive
+        .by_index(index)
+        .map_err(SaveFileError::DecompressionError)?;
+    if file.is_dir() {
+        return Err(SaveFileError::ParseError("Save file is a directory"));
+    }
+    let mut contents = Vec::new();
+    file.read_to_end(&mut contents)
+        .map_err(SaveFileError::IoError)?;
+    Ok(contents)
+}
 
 /// An error that can occur when opening a save file.
 pub enum SaveFileError {
@@ -65,66 +129,40 @@ impl SaveFile {
     ///
     /// The save file can be compressed using the zip format.
     /// Function will automatically detect if the save file is compressed and decompress it.
+    /// For zip archives the `gamestate` entry is read, or the first entry if there is none.
+    ///
+    /// # Encoding
+    ///
+    /// The contents are read as UTF-8, or as Windows-1252 if they are not valid UTF-8 (EU4).
     ///
     /// # Returns
     ///
     /// A new SaveFile instance.
     /// It is an iterator that returns sections from the save file.
     pub fn open(filename: &str) -> Result<SaveFile, SaveFileError> {
-        match File::open(filename) {
-            Ok(mut file) => {
-                let mut contents = vec![];
-                if let Err(err) = file.read_to_end(&mut contents) {
-                    return Err(SaveFileError::IoError(err));
-                }
-                let mut compressed = false;
-                // find if ARCHIVE_HEADER is in the file
-                for i in 0..contents.len() - ARCHIVE_HEADER.len() {
-                    if contents[i..i + ARCHIVE_HEADER.len()] == *ARCHIVE_HEADER {
-                        compressed = true;
-                        break;
-                    }
-                }
-                let contents = if compressed {
-                    match ZipArchive::new(Cursor::new(contents)) {
-                        Ok(mut archive) => match archive.by_index(0) {
-                            Ok(mut gamestate) => {
-                                if gamestate.is_dir() {
-                                    return Err(SaveFileError::ParseError(
-                                        "Save file is a directory",
-                                    ));
-                                }
-                                let mut contents = String::new();
-                                if let Err(err) = gamestate.read_to_string(&mut contents) {
-                                    return Err(SaveFileError::IoError(err));
-                                }
-                                contents
-                            }
-                            Err(err) => {
-                                return Err(SaveFileError::DecompressionError(err));
-                            }
-                        },
-                        Err(err) => {
-                            return Err(SaveFileError::DecompressionError(err));
-                        }
-                    }
-                } else {
-                    match String::from_utf8(contents) {
-                        Ok(contents) => contents,
-                        Err(_) => {
-                            return Err(SaveFileError::ParseError("Save file is not valid UTF-8"));
-                        }
-                    }
-                };
-                return Ok(SaveFile {
-                    contents: Rc::new(contents),
-                    offset: Shared::wrap(0),
-                });
-            }
-            Err(err) => {
-                return Err(SaveFileError::IoError(err));
-            }
-        }
+        SaveFile::load(filename, None)
+    }
+
+    /// Create a new SaveFile instance from one named entry of a zip archive,
+    /// for example the `meta` entry of an EU4 save.
+    /// The contents are decoded the same way as in [SaveFile::open].
+    pub fn open_entry(filename: &str, entry: &str) -> Result<SaveFile, SaveFileError> {
+        SaveFile::load(filename, Some(entry))
+    }
+
+    /// Reads the file and builds a SaveFile from it.
+    /// `entry` selects the zip entry to read, `None` means the default entry.
+    fn load(filename: &str, entry: Option<&str>) -> Result<SaveFile, SaveFileError> {
+        let bytes = fs::read(filename).map_err(SaveFileError::IoError)?;
+        let contents = if entry.is_some() || contains_archive_header(&bytes) {
+            decode_save_bytes(read_zip_entry(bytes, entry)?)
+        } else {
+            decode_save_bytes(bytes)
+        };
+        Ok(SaveFile {
+            contents: Rc::new(contents),
+            offset: Shared::wrap(0),
+        })
     }
 }
 
@@ -154,17 +192,29 @@ impl SaveFile {
 impl Iterator for SaveFile {
     type Item = Section;
 
-    /// Get the next object in the save file
-    /// If the file pointer has reached the end of the save file then it will return None.
+    /// Get the next section in the save file.
+    /// Top-level scalars (`key=value` lines) and header lines are skipped.
+    /// Characters inside quotes never count as `{`, `}` or line structure.
+    /// If the end of the save file is reached without a section then it will return None.
     fn next(&mut self) -> Option<Section> {
         let mut key = String::new();
+        let mut found_block = false;
+        let mut in_quotes = false;
         let off = self.offset.get_internal_mut();
         for c in self.contents[*off..].chars() {
+            if in_quotes {
+                in_quotes = c != '"';
+                continue;
+            }
             match c {
-                '}' | '"' => {
+                '"' => {
+                    in_quotes = true;
+                }
+                '}' => {
                     panic!("Unexpected character at {}", *off);
                 }
                 '{' => {
+                    found_block = true;
                     break;
                 }
                 '\n' => {
@@ -178,7 +228,7 @@ impl Iterator for SaveFile {
                 }
             }
         }
-        if key.is_empty() {
+        if !found_block || key.is_empty() {
             return None;
         }
         return Some(Section::new(
@@ -597,5 +647,92 @@ mod tests {
         );
         let object = save_file.next().unwrap().parse();
         assert!(object.is_err())
+    }
+
+    #[test]
+    fn test_decode_windows_1252() {
+        assert_eq!(decode_windows_1252(b"Br\xe9sil"), "Brésil");
+        assert_eq!(decode_windows_1252(&[0x80]), "€");
+        assert_eq!(decode_windows_1252(&[0x81]), "\u{0081}");
+    }
+
+    #[test]
+    fn test_decode_save_bytes_keeps_utf8() {
+        let text = "name=\"Brésil\"";
+        assert_eq!(decode_save_bytes(text.as_bytes().to_vec()), text);
+    }
+
+    #[test]
+    fn test_top_level_scalars_are_skipped() {
+        let save_file = get_test_obj(
+            "EU4txt
+speed=3
+current_age=\"a{b\"
+foo={
+ a=1
+}
+start_date=1508.12.10
+bar={
+ b=2
+}
+",
+        );
+        let names: Vec<String> = save_file
+            .map(|mut section| {
+                let name = section.get_name().to_string();
+                section.parse().unwrap();
+                name
+            })
+            .collect();
+        assert_eq!(names, vec!["foo".to_string(), "bar".to_string()]);
+    }
+
+    /// Writes a zip archive with the given entries, in order, to `path`.
+    fn write_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        for (name, bytes) in entries {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn test_open_entry_reads_named_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.eu4");
+        write_zip(
+            &path,
+            &[
+                ("meta", &b"EU4txt\nm={\n name=\"Br\xe9sil\"\n}\n"[..]),
+                ("gamestate", &b"EU4txt\ng={\n b=2\n}\n"[..]),
+            ],
+        );
+        let mut save_file = SaveFile::open_entry(path.to_str().unwrap(), "meta").unwrap();
+        let object = save_file.next().unwrap().parse().unwrap();
+        assert_eq!(object.get_name(), "m".to_string());
+        assert_eq!(
+            *(object.as_map().get_string_ref("name")),
+            "Brésil".to_string()
+        );
+        assert!(save_file.next().is_none());
+    }
+
+    #[test]
+    fn test_open_prefers_gamestate_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.eu4");
+        write_zip(
+            &path,
+            &[
+                ("meta", &b"EU4txt\nm={\n a=1\n}\n"[..]),
+                ("gamestate", &b"EU4txt\ng={\n b=2\n}\n"[..]),
+            ],
+        );
+        let mut save_file = SaveFile::open(path.to_str().unwrap()).unwrap();
+        let section = save_file.next().unwrap();
+        assert_eq!(section.get_name(), "g");
     }
 }
