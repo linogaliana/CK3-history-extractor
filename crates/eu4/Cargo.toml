@@ -1,0 +1,12 @@
+[package]
+name = "eu4_history_extractor"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+paradox_core = { path = "../paradox_core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+clap_derive = { workspace = true }
