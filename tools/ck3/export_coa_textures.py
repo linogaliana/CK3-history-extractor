@@ -16,7 +16,7 @@ Files whose PNG already exists and is newer than the DDS are skipped, so
 rerunning the script is fast. Use --force to convert everything again.
 
 Usage (from the repository root):
-    python tools/export_coa_textures.py --game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"
+    python tools/ck3/export_coa_textures.py --game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"
 
 Requires Pillow (pip install pillow).
 """

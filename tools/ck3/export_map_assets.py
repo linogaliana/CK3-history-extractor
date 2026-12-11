@@ -15,7 +15,7 @@ Every file uses the same grid: --width x --width/2 pixels (4608 x 2304 by
 default, half the resolution of the game's province map).
 
 Usage (from the repository root):
-    python tools/export_map_assets.py --game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"
+    python tools/ck3/export_map_assets.py --game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"
 
 Requires Pillow and numpy (pip install pillow numpy).
 """
