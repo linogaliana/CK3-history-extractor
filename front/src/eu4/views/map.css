@@ -1,0 +1,94 @@
+/* ---------- Carte politique EU4 ---------- */
+
+.eu4-map-wrap {
+  margin: 0.5em 0 1em;
+}
+
+.eu4-map-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: 0.5em;
+}
+
+.eu4-map-range {
+  flex: 1 1 240px;
+}
+
+.eu4-map-year {
+  min-width: 4em;
+  font-weight: bold;
+}
+
+.eu4-map-viewport {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  max-height: 75vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: #2b4a5e;
+  border: 1px solid #c8ccd1;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.eu4-map-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.eu4-map-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+
+.eu4-map-tooltip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 0.2em 0.5em;
+  font-size: 0.9em;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #a2a9b1;
+}
+
+.eu4-map-tooltip.is-hidden {
+  display: none;
+}
+
+.eu4-map-caption {
+  margin: 0.4em 0;
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+.eu4-map-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.3em 0.8em;
+}
+
+.eu4-map-swatch {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border: 1px solid #72777d;
+  vertical-align: -0.15em;
+}
+
+.eu4-map-command {
+  padding: 0.5em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  overflow-x: auto;
+}
