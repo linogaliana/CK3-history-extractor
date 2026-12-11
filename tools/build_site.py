@@ -76,12 +76,12 @@ GAMES = {
     "ck3": {
         "label": "Crusader Kings III",
         "tables": REQUIRED_TABLES,
-        "extractor": "ck3_history_extractor.exe <save.ck3>",
+        "extractor": "ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction",
     },
     "eu4": {
         "label": "Europa Universalis IV",
         "tables": EU4_REQUIRED_TABLES,
-        "extractor": "eu4_history_extractor.exe <save.eu4>",
+        "extractor": "eu4_history_extractor.exe <save.eu4> --parquet front/public/data/eu4 --game-path \"<dossier EU4>\"",
     },
 }
 
@@ -157,7 +157,7 @@ def check_game(folder, game):
         print(f"erreur : {spec['label']} : tables obligatoires absentes de {shown}/ : "
               + ", ".join(missing), file=sys.stderr)
         print(f"Exportez d'abord les données vers front/public/data/{game}, par exemple : "
-              f"{spec['extractor']} --parquet front/public/data/{game} --no-interaction "
+              f"{spec['extractor']} "
               "(puis relancez le build).", file=sys.stderr)
         return False
     print(f"{spec['label']} ({game}) : tables obligatoires présentes.")

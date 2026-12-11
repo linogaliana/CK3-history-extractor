@@ -1,5 +1,5 @@
 // Crusader Kings III configuration: tables, routes, sidebar and footer.
-// main.js loads this module when data/game.json is absent or says "ck3".
+// main.js loads this module for data/ck3/ (or a legacy data/ folder whose game.json is absent or says "ck3").
 import { query } from '../core/db.js';
 import { h, ckDate } from '../core/ui.js';
 
