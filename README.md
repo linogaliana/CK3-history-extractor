@@ -14,10 +14,17 @@ You can preview how you can expect the result to look like in your browser [here
 
 - `crates/paradox_core/` - shared Paradox save-file parsing, localization and Parquet export, independent of any game.
 - `crates/ck3/` - the CK3 extractor binary (`ck3_history_extractor`), with its HTML templates in `crates/ck3/templates/`.
+- `crates/eu4/` - Europa Universalis IV extractor (`eu4_history_extractor`).
 - `front/src/core/` - generic front-end code (DuckDB access, UI helpers, search).
 - `front/src/ck3/` - CK3-specific front-end code and views.
 - `tools/` - build and publishing scripts (`tools/build_site.py`).
 - `tools/ck3/` - CK3 asset exporters (coats of arms, map).
+- `tools/eu4/` - EU4 map exporter.
+
+## Web front-end
+
+The `front/` directory holds a static site that reads the extracted Parquet tables in the browser with DuckDB-WASM, one folder per game under `front/public/data/`.
+See [front/README.md](front/README.md) for how to export the data, build the map assets and run or publish the site.
 
 ## Usage
 
@@ -89,7 +96,7 @@ And here are the arguments that the utility accepts as of right now:
 8. ```--dump``` makes the tool dump all the extracted data into a json file
 9. ```--no-interaction``` disables automatic output opening and exit prompt
 10. ```--json-only``` only parses the save file and writes the extracted data to a single JSON file named `ck3_extract.json`, placed in the `--output` directory or the current directory if no output path is given. No HTML is rendered, and no graphs, maps or browser windows are produced. The file has two top-level keys: `players` (the player objects) and `game_state` (the parsed game state). It is meant for external frontends.
-11. ```--parquet %s``` writes the extracted data as Parquet files into the given directory (created if missing), one file per entity table, for DuckDB / DuckDB-WASM frontends. Like `--json-only` it skips HTML rendering, and it can be combined with `--json-only` to write both. The files are `characters.parquet`, `titles.parquet`, `faiths.parquet`, `cultures.parquet`, `dynasties.parquet`, `memories.parquet`, `artifacts.parquet`, `traits.parquet`, `players.parquet`, `lineage.parquet` and `meta.parquet`. Shallow references to other entities become `{id, name}` structs, and deeply nested fields are stored as JSON strings. The files can be queried directly with DuckDB / DuckDB-WASM, for example: `SELECT name, birth FROM 'characters.parquet' WHERE house.id = 5117`.
+11. ```--parquet %s``` writes the extracted data as Parquet files into the given directory (created if missing), one file per entity table, for DuckDB / DuckDB-WASM frontends. Like `--json-only` it skips HTML rendering, and it can be combined with `--json-only` to write both. The files are `characters.parquet`, `titles.parquet`, `faiths.parquet`, `cultures.parquet`, `dynasties.parquet`, `memories.parquet`, `artifacts.parquet`, `traits.parquet`, `players.parquet`, `lineage.parquet` and `meta.parquet`. Shallow references to other entities become `{id, name}` structs, and deeply nested fields are stored as JSON strings. The files can be queried directly with DuckDB / DuckDB-WASM, for example: `SELECT name, birth FROM 'characters.parquet' WHERE house.id = 5117`. A `game.json` file (`{"game":"ck3"}`) is written alongside them so the web front-end knows which game the folder belongs to.
 12. ```--help``` provides a detailed breakdown of the CLI interface
 
 ## Mod support

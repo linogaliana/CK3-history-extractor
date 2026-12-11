@@ -212,6 +212,8 @@ fn main() {
                 .collect();
             // an empty table writes no file, so nothing is written when no game path is known
             write_table(&dir.join("colors.parquet"), color_rows).unwrap();
+            // Tells the front-end which game the tables belong to.
+            fs::write(dir.join("game.json"), serde_json::json!({"game": "ck3"}).to_string()).unwrap();
         }
         return;
     }

@@ -1,17 +1,25 @@
 # Chronique CK3 — front-end
 
 Site statique qui présente l'histoire d'une partie de Crusader Kings 3 (lignée, personnages, titres,
-dynasties) à partir des fichiers Parquet produits par l'extracteur. Les données sont lues directement
+dynasties) ou d'Europa Universalis IV (pays, dirigeants, provinces, guerres) à partir des fichiers Parquet produits par les extracteurs. Les données sont lues directement
 dans le navigateur grâce à DuckDB-WASM.
 
 ## 1. Générer les données
 
-Depuis la racine du dépôt, compiler l'extracteur puis exporter les données de votre sauvegarde :
+Depuis la racine du dépôt, compiler les extracteurs puis exporter les données de vos sauvegardes. Chaque jeu a son propre dossier, lu côte à côte ; un sélecteur de jeu apparaît dans l'en-tête lorsque plusieurs jeux sont présents :
 
 ```sh
-cargo +stable-x86_64-pc-windows-msvc build --release
-ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction
+cargo +stable-x86_64-pc-windows-msvc build --release -p ck3_history_extractor
+cargo +stable-x86_64-pc-windows-msvc build --release -p eu4_history_extractor
+
+ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction
+eu4_history_extractor.exe <save.eu4> --parquet front/public/data/eu4 --game-path "<dossier d'installation d'EU4>"
 ```
+
+- CK3 : `--parquet front/public/data/ck3` écrit les tables Parquet et un fichier `game.json` (`{"game":"ck3"}`) qui indique au site à quel jeu appartiennent les données.
+- EU4 : les noms sont en français par défaut ; utiliser `--language english` pour les noms anglais.
+- L'ancienne disposition (tables directement dans `front/public/data/`) fonctionne toujours pour un seul jeu.
+- Le toolchain `windows-gnu` par défaut peut manquer de `dlltool` ; sur cette installation, utiliser `cargo +stable-x86_64-pc-windows-msvc` comme ci-dessus.
 
 Le dossier `front/public/data/` est ignoré par Git : les données ne sont jamais versionnées.
 
@@ -48,6 +56,12 @@ python tools/ck3/export_map_assets.py --game-path "<chemin du dossier game de CK
 ```
 
 Les fichiers (`provinces.png`, `provinces.json`, `terrain.jpg`) sont écrits dans `front/public/map/`, ignoré par Git.
+
+Pour Europa Universalis IV, la carte se génère de la même façon (`front/public/eu4map/`, ignoré par Git) :
+
+```sh
+python tools/eu4/export_map_assets.py --game-path "<dossier d'installation d'EU4>"
+```
 
 ## 5. Version statique (publication)
 
