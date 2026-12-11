@@ -1,0 +1,142 @@
+// Queries and tables shared by several EU4 views (country, home, province, war).
+import { query, sqlString } from '../core/db.js';
+import { ckDate, wikitable } from '../core/ui.js';
+import { DATE_KEY, coalesceSql } from './sql.js';
+import { provinceLink, warLink, battleSide } from './links.js';
+import { num, label, winnerText } from './format.js';
+
+const ACCESSION_LABEL = {
+  monarch_heir: 'héritier',
+  monarch_consort: 'conjoint',
+  monarch_foreign_heir: 'héritier étranger',
+};
+
+// Roles in the "Héritiers et consorts" table. Only kind 'monarch' is a sovereign.
+const KIND_LABEL = {
+  heir: 'Héritier',
+  queen: 'Reine consort',
+  consort: 'Consort',
+};
+
+// Ruler display name: the regnal name when the save has one, else the plain name.
+function rulerName(r) {
+  return r.monarch_name || r.name || '—';
+}
+
+// Column list for countries. Culture, religion, government and technology group prefer the localised
+// *_name columns when the extractor provides them.
+export async function countryColumns(p = 'c.') {
+  const culture = await coalesceSql('countries', 'culture_name', 'primary_culture', p);
+  const religion = await coalesceSql('countries', 'religion_name', 'religion', p);
+  const government = await coalesceSql('countries', 'government_name', 'government', p);
+  const techGroup = await coalesceSql('countries', 'technology_group_name', 'technology_group', p);
+  return [
+    `${p}tag`,
+    `${p}name`,
+    `${p}adjective`,
+    `${p}capital`,
+    `${government} AS government`,
+    `${p}government_rank`,
+    `${culture} AS culture`,
+    `${religion} AS religion`,
+    `${techGroup} AS technology_group`,
+    `${p}map_color`,
+    `${p}is_player`,
+    `${p}num_of_cities`,
+  ].join(', ');
+}
+
+// One country with its capital name, or null when the tag is unknown.
+export async function loadCountry(tag) {
+  const cols = await countryColumns('c.');
+  const rows = await query(
+    `SELECT ${cols}, pr.name AS capital_name FROM countries c LEFT JOIN provinces pr ON pr.id = c.capital WHERE c.tag = ${sqlString(tag)}`,
+  );
+  return rows[0] ?? null;
+}
+
+// Rulers of a country for the given kinds ('monarch', 'heir', 'queen', 'consort'), in date order.
+export function loadRulers(tag, kinds) {
+  const list = kinds.map((k) => sqlString(k)).join(', ');
+  return query(
+    `SELECT name, monarch_name, dynasty, kind, accession, "date", reign_end, birth_date, death_date, adm, dip, mil ` +
+      `FROM rulers WHERE tag = ${sqlString(tag)} AND kind IN (${list}) ORDER BY ${DATE_KEY('"date"')}, name`,
+  );
+}
+
+export function monarchsTable(rows) {
+  return wikitable(
+    ['Nom', 'Dynastie', 'Règne', 'ADM', 'DIP', 'MIL', 'Accession'],
+    rows.map((r) => [
+      rulerName(r),
+      r.dynasty || '—',
+      `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : 'en cours'}`,
+      num(r.adm),
+      num(r.dip),
+      num(r.mil),
+      label(ACCESSION_LABEL, r.accession),
+    ]),
+  );
+}
+
+export function relativesTable(rows) {
+  return wikitable(
+    ['Nom', 'Rôle', 'Dynastie', 'Naissance', 'Décès', 'Depuis'],
+    rows.map((r) => [
+      rulerName(r),
+      label(KIND_LABEL, r.kind),
+      r.dynasty || '—',
+      ckDate(r.birth_date),
+      ckDate(r.death_date),
+      ckDate(r.date),
+    ]),
+  );
+}
+
+// Battles matching a SQL condition on alias b, with war, province and country names joined in.
+export function loadBattles(where) {
+  return query(
+    `SELECT b."date", b.name, b.war_id, w.name AS war_name, b.location, pr.name AS province_name, ` +
+      `b.attacker_won, b.attacker_country, ca.name AS attacker_name, b.attacker_commander, ` +
+      `b.attacker_infantry, b.attacker_cavalry, b.attacker_artillery, b.attacker_losses, ` +
+      `b.defender_country, cd.name AS defender_name, b.defender_commander, ` +
+      `b.defender_infantry, b.defender_cavalry, b.defender_artillery, b.defender_losses ` +
+      `FROM battles b ` +
+      `LEFT JOIN wars w ON w.id = b.war_id ` +
+      `LEFT JOIN provinces pr ON pr.id = b.location ` +
+      `LEFT JOIN countries ca ON ca.tag = b.attacker_country ` +
+      `LEFT JOIN countries cd ON cd.tag = b.defender_country ` +
+      `WHERE ${where} ORDER BY ${DATE_KEY('b."date"')}, b.name`,
+  );
+}
+
+// mode 'province' shows the war link; mode 'war' shows the province link.
+export function battlesTable(rows, mode) {
+  return wikitable(
+    ['Date', 'Bataille', mode === 'war' ? 'Province' : 'Guerre', 'Attaquant', 'Défenseur', 'Vainqueur'],
+    rows.map((b) => [
+      ckDate(b.date),
+      b.name || '—',
+      mode === 'war' ? provinceLink(b.location, b.province_name) : warLink(b.war_id, b.war_name),
+      battleSide(
+        b.attacker_country,
+        b.attacker_name,
+        b.attacker_commander,
+        b.attacker_infantry,
+        b.attacker_cavalry,
+        b.attacker_artillery,
+        b.attacker_losses,
+      ),
+      battleSide(
+        b.defender_country,
+        b.defender_name,
+        b.defender_commander,
+        b.defender_infantry,
+        b.defender_cavalry,
+        b.defender_artillery,
+        b.defender_losses,
+      ),
+      winnerText(b.attacker_won),
+    ]),
+  );
+}

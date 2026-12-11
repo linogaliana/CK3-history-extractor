@@ -146,11 +146,16 @@ pub fn non_empty(s: &str) -> Option<String> {
 
 /// Localizes `key`, returning None if the localizer has no entry for it.
 ///
-/// The localizer falls back to a demangled form of the key (underscores become spaces), which is
-/// recognised here and reported as missing.
+/// The localizer falls back to a demangled form of the key (underscores become spaces and the first
+/// letter is capitalised), which is recognised here and reported as missing.
 pub fn localized(loc: &mut Localizer, key: &str) -> Option<String> {
     let text = loc.localize(key);
-    let fallback = key.replace('_', " ");
+    let spaced = key.replace('_', " ");
+    let mut chars = spaced.chars();
+    let fallback = match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    };
     if text.as_str() == fallback.as_str() {
         None
     } else {
