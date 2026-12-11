@@ -1,6 +1,6 @@
 import './style.css';
-import { query } from './db.js';
-import { h, loading, errorBox, ckDate } from './ui.js';
+import { query } from './core/db.js';
+import { h, loading, errorBox, ckDate } from './core/ui.js';
 
 function safeDecode(s) {
   try {
@@ -30,36 +30,36 @@ function resolveRoute(hash) {
   const [kind, id] = segs;
 
   if (segs.length === 0) {
-    return { load: () => import('./views/lineage.js'), params: {} };
+    return { load: () => import('./ck3/views/lineage.js'), params: {} };
   }
   if (kind === 'character' && segs.length === 2) {
-    return { load: () => import('./views/character.js'), params: { id } };
+    return { load: () => import('./ck3/views/character.js'), params: { id } };
   }
   if (kind === 'title' && segs.length === 2) {
-    return { load: () => import('./views/title.js'), params: { id } };
+    return { load: () => import('./ck3/views/title.js'), params: { id } };
   }
   if (kind === 'dynasty' && segs.length === 2) {
-    return { load: () => import('./views/dynasty.js'), params: { id } };
+    return { load: () => import('./ck3/views/dynasty.js'), params: { id } };
   }
   if (kind === 'dynasty' && segs.length === 3 && segs[2] === 'tree') {
-    return { load: () => import('./views/dynastyTree.js'), params: { id } };
+    return { load: () => import('./ck3/views/dynastyTree.js'), params: { id } };
   }
   if (kind === 'house' && segs.length === 2) {
-    return { load: () => import('./views/house.js'), params: { id } };
+    return { load: () => import('./ck3/views/house.js'), params: { id } };
   }
   if (kind === 'map' && segs.length === 1) {
-    return { load: () => import('./views/map.js'), params: { mode: 'politique' } };
+    return { load: () => import('./ck3/views/map.js'), params: { mode: 'politique' } };
   }
   // Map pages: route key to map mode (religions is the 'fois' mode).
   if (kind === 'map' && segs.length === 2 && Object.prototype.hasOwnProperty.call(MAP_PAGES, id)) {
-    return { load: () => import('./views/map.js'), params: { mode: MAP_PAGES[id] } };
+    return { load: () => import('./ck3/views/map.js'), params: { mode: MAP_PAGES[id] } };
   }
   if (kind === 'chronicle' && segs.length === 1) {
-    return { load: () => import('./views/chronicle.js'), params: {} };
+    return { load: () => import('./ck3/views/chronicle.js'), params: {} };
   }
   if (kind === 'search' && segs.length === 1) {
     const q = new URLSearchParams(search).get('q') ?? '';
-    return { load: () => import('./views/search.js'), params: { q } };
+    return { load: () => import('./core/search.js'), params: { q } };
   }
   return null;
 }

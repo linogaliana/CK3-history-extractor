@@ -10,7 +10,7 @@ Generally speaking this project has two main areas where you can find things to 
 
 ### HTML templates
 
-If you have some experience with [Jinja](https://jinja.palletsprojects.com/en/3.1.x/)(or more specifically [minijinja](https://docs.rs/minijinja/latest/minijinja/)) templates or frontend development in general you can always try and improve the HTML [templates](./templates/).
+If you have some experience with [Jinja](https://jinja.palletsprojects.com/en/3.1.x/)(or more specifically [minijinja](https://docs.rs/minijinja/latest/minijinja/)) templates or frontend development in general you can always try and improve the HTML [templates](./crates/ck3/templates/).
 I am not really a frontend guy, I'm certain there are things that could be improved in the design of the pages and the css styling.
 If you see a way to improve the templates go ahead, create a fork and then do a pull request.
 Alternatively if you want to create an entirely new set of templates with a different theme then also feel free to do so!
