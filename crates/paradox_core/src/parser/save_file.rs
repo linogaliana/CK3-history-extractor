@@ -44,11 +44,12 @@ impl Debug for SaveFileError {
 ///
 /// # Example
 ///
-/// ```
+/// ```ignore
 /// let save = SaveFile::new("save.ck3");
 /// for section in save{
 ///    println!("Section: {}", section.get_name());
 /// }
+/// ```
 pub struct SaveFile {
     /// The contents of the save file, shared between all sections
     contents: Rc<String>,

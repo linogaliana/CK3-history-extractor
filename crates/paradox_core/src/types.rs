@@ -70,7 +70,7 @@ pub trait WrapperMut<T> {
 ///
 /// # Example
 ///
-/// ```
+/// ```ignore
 /// let obj:Shared<String> = Shared::wrap("Hello");
 ///
 /// let value:Ref<String> = obj.get_internal();

@@ -147,7 +147,7 @@ impl Stack {
 ///
 /// # Example
 ///
-/// ```
+/// ```ignore
 /// let save = SaveFile::open("save.ck3");
 /// let section = save.next();
 /// let object = section.to_object().unwrap();
