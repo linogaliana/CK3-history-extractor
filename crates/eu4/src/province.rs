@@ -3,10 +3,7 @@
 use paradox_core::parser::GameObjectMap;
 use serde::Serialize;
 
-use crate::util::{as_map, compare_dates, dated_entries, get_map, get_num, get_text, get_yes};
-
-/// The date given to the owner a province has before any dated owner change.
-const START_DATE: &str = "1444.11.11";
+use crate::util::{as_map, dated_entries, get_map, get_num, get_text, get_yes};
 
 /// One row of the provinces table.
 #[derive(Serialize)]
@@ -28,7 +25,9 @@ pub struct ProvinceRow {
 #[derive(Serialize)]
 pub struct ProvinceOwnerRow {
     pub province_id: u32,
-    pub date: String,
+    /// The history date of the change. Null for the owner the history starts with, which is
+    /// the owner at the start of the recorded history (it may be earlier than the campaign).
+    pub date: Option<String>,
     pub owner: String,
 }
 
@@ -72,32 +71,29 @@ fn province_row(id: u32, p: &GameObjectMap) -> ProvinceRow {
     }
 }
 
-/// Lists the owners of a province in date order.
-///
-/// The undated `owner` of the history block is dated to [START_DATE], then every dated owner
-/// change follows.
+/// Lists the owners of a province: the undated `owner` of the history block first (date null),
+/// then every dated owner change in date order.
 fn owner_history(id: u32, p: &GameObjectMap) -> Vec<ProvinceOwnerRow> {
     let Some(history) = get_map(p, "history") else {
         return Vec::new();
     };
     let mut rows = Vec::new();
     if let Some(owner) = get_text(history, "owner") {
-        rows.push(owner_row(id, START_DATE, owner));
+        rows.push(owner_row(id, None, owner));
     }
     for (date, entry) in dated_entries(Some(history)) {
         if let Some(owner) = get_text(entry, "owner") {
-            rows.push(owner_row(id, date, owner));
+            rows.push(owner_row(id, Some(date), owner));
         }
     }
-    rows.sort_by(|a, b| compare_dates(&a.date, &b.date));
     rows
 }
 
 /// Builds one owner row.
-fn owner_row(id: u32, date: &str, owner: String) -> ProvinceOwnerRow {
+fn owner_row(id: u32, date: Option<&str>, owner: String) -> ProvinceOwnerRow {
     ProvinceOwnerRow {
         province_id: id,
-        date: date.to_string(),
+        date: date.map(str::to_string),
         owner,
     }
 }
@@ -132,16 +128,16 @@ mod tests {
         let sea = rows.iter().find(|r| r.id == 1).expect("sea province");
         assert!(sea.owner.is_none());
 
-        let dates: Vec<(&str, &str)> = owners
+        let dates: Vec<(Option<&str>, &str)> = owners
             .iter()
-            .map(|o| (o.date.as_str(), o.owner.as_str()))
+            .map(|o| (o.date.as_deref(), o.owner.as_str()))
             .collect();
         assert_eq!(
             dates,
             vec![
-                ("1444.11.11", "ENG"),
-                ("1450.1.1", "BUR"),
-                ("1500.1.1", "FRA"),
+                (None, "ENG"),
+                (Some("1450.1.1"), "BUR"),
+                (Some("1500.1.1"), "FRA"),
             ]
         );
         assert!(owners.iter().all(|o| o.province_id == 183));

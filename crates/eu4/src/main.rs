@@ -53,6 +53,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("Reading {}", args.filename);
     let save = SaveFile::open(&args.filename)
         .map_err(|e| format!("cannot open {}: {:?}", args.filename, e))?;
+    // The start date is a top-level scalar of the gamestate, read before the sections are consumed.
+    let start_date = save
+        .top_level_scalars()
+        .into_iter()
+        .find(|(key, _)| key == "start_date")
+        .map(|(_, value)| value);
+    // The date and the displayed name are in the meta entry of a zip save. A plain-text save has
+    // the same lines at the top of the file itself.
+    let meta_scalars = match SaveFile::open_entry(&args.filename, "meta") {
+        Ok(meta_file) => meta_file.top_level_scalars(),
+        Err(_) => SaveFile::open(&args.filename)
+            .map(|file| file.top_level_scalars())
+            .unwrap_or_default(),
+    };
 
     // Sections repeat (every war is its own section), so the wanted ones are collected in order.
     let mut players = None;
@@ -84,7 +98,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out = &args.parquet;
     fs::create_dir_all(out)?;
 
-    let meta = meta::meta_row(players.as_ref());
+    let meta = meta::meta_row(players.as_ref(), &meta_scalars, start_date);
     write_table(&out.join("meta.parquet"), to_rows(std::slice::from_ref(&meta)))?;
 
     if let Some(SaveFileObject::Map(map)) = &countries {
