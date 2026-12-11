@@ -56,7 +56,8 @@ FEATURE_TOOLS = {
     "carte": "tools/ck3/export_map_assets.py",
 }
 
-# EU4 datasets (front/dist/data/game.json says "eu4"). Same lists as front/src/eu4/app.js: keep them in sync.
+# EU4 datasets (front/dist/data/eu4/ or a legacy front/dist/data/game.json saying "eu4").
+# Same lists as front/src/eu4/app.js: keep them in sync.
 EU4_REQUIRED_TABLES = [
     "meta",
     "countries",
@@ -69,6 +70,20 @@ EU4_REQUIRED_TABLES = [
 ]
 # Optional asset folder -> feature lost when it is missing.
 EU4_ASSET_DIR = "eu4map"
+
+# Games of the site: one folder per game under front/dist/data/ (the legacy layout has no folder).
+GAMES = {
+    "ck3": {
+        "label": "Crusader Kings III",
+        "tables": REQUIRED_TABLES,
+        "extractor": "ck3_history_extractor.exe <save.ck3>",
+    },
+    "eu4": {
+        "label": "Europa Universalis IV",
+        "tables": EU4_REQUIRED_TABLES,
+        "extractor": "eu4_history_extractor.exe <save.eu4>",
+    },
+}
 
 # Already-compressed formats: storing them in the zip saves CPU without growing the file.
 STORED_SUFFIXES = {".parquet", ".png", ".jpg", ".jpeg"}
@@ -101,13 +116,53 @@ def iter_dist_files():
     return sorted(path for path in DIST_DIR.rglob("*") if path.is_file())
 
 
-def read_game():
-    """Return the game of the dataset in front/dist/data/: "eu4" or "ck3" (no game.json means CK3)."""
+def read_game(folder):
+    """Return the "game" field of folder/game.json, or None when the file is missing or unreadable."""
     try:
-        data = json.loads((DIST_DIR / "data" / "game.json").read_text(encoding="utf-8"))
-        return data.get("game", "ck3")
+        return json.loads((folder / "game.json").read_text(encoding="utf-8")).get("game")
     except (OSError, ValueError, AttributeError):
-        return "ck3"
+        return None
+
+
+def check_features(folder, game):
+    """Warn about optional features missing for one game's dataset in folder. Never blocks."""
+    if game == "eu4":
+        if not (DIST_DIR / EU4_ASSET_DIR).is_dir():
+            print(f"attention : carte indisponible (dossier {EU4_ASSET_DIR}/). "
+                  'Lancez python tools/eu4/export_map_assets.py --game-path "<dossier EU4>", '
+                  "puis relancez le build.", file=sys.stderr)
+        return
+
+    # Features that will not work, grouped by feature name.
+    lost = {}
+    for table, feature in OPTIONAL_TABLES.items():
+        if not (folder / f"{table}.parquet").is_file():
+            lost.setdefault(feature, []).append(f"table {table}.parquet")
+    if not (DIST_DIR / "coa").is_dir():
+        lost.setdefault("blasons", []).append("dossier coa/")
+    if not (DIST_DIR / "map").is_dir():
+        lost.setdefault("carte", []).append("dossier map/")
+    for feature, items in lost.items():
+        print(f"attention : {feature} indisponibles ({', '.join(items)}). "
+              f"Lancez {FEATURE_TOOLS[feature]} --game-path <dossier game de CK3>, "
+              "puis relancez le build.", file=sys.stderr)
+
+
+def check_game(folder, game):
+    """Check the mandatory tables of one game in folder. Return False when some are missing."""
+    spec = GAMES[game]
+    shown = folder.relative_to(REPO_ROOT).as_posix()
+    missing = [t for t in spec["tables"] if not (folder / f"{t}.parquet").is_file()]
+    if missing:
+        print(f"erreur : {spec['label']} : tables obligatoires absentes de {shown}/ : "
+              + ", ".join(missing), file=sys.stderr)
+        print(f"Exportez d'abord les données vers front/public/data/{game}, par exemple : "
+              f"{spec['extractor']} --parquet front/public/data/{game} --no-interaction "
+              "(puis relancez le build).", file=sys.stderr)
+        return False
+    print(f"{spec['label']} ({game}) : tables obligatoires présentes.")
+    check_features(folder, game)
+    return True
 
 
 def check_dist():
@@ -118,40 +173,20 @@ def check_dist():
         return False
 
     data_dir = DIST_DIR / "data"
-    game = read_game()
-    required = EU4_REQUIRED_TABLES if game == "eu4" else REQUIRED_TABLES
-    missing = [t for t in required if not (data_dir / f"{t}.parquet").is_file()]
-    if missing:
-        extractor = "eu4_history_extractor.exe <save.eu4>" if game == "eu4" \
-            else "ck3_history_extractor.exe <save.ck3>"
-        print("erreur : tables obligatoires absentes de front/dist/data/ : " + ", ".join(missing),
-              file=sys.stderr)
-        print("Exportez d'abord les données vers front/public/data, par exemple : "
-              f"{extractor} --parquet front/public/data --no-interaction "
-              "(puis relancez le build).", file=sys.stderr)
-        return False
+    # One folder per game: check each of them.
+    game_dirs = [game for game in GAMES if (data_dir / game).is_dir()]
+    if game_dirs:
+        ok = True
+        for game in game_dirs:
+            if not check_game(data_dir / game, game):
+                ok = False
+        return ok
 
-    if game == "eu4":
-        if not (DIST_DIR / EU4_ASSET_DIR).is_dir():
-            print(f"attention : carte indisponible (dossier {EU4_ASSET_DIR}/). "
-                  'Lancez python tools/eu4/export_map_assets.py --game-path "<dossier EU4>", '
-                  "puis relancez le build.", file=sys.stderr)
-        return True
-
-    # Features that will not work, grouped by feature name.
-    lost = {}
-    for table, feature in OPTIONAL_TABLES.items():
-        if not (data_dir / f"{table}.parquet").is_file():
-            lost.setdefault(feature, []).append(f"table {table}.parquet")
-    if not (DIST_DIR / "coa").is_dir():
-        lost.setdefault("blasons", []).append("dossier coa/")
-    if not (DIST_DIR / "map").is_dir():
-        lost.setdefault("carte", []).append("dossier map/")
-    for feature, items in lost.items():
-        print(f"attention : {feature} indisponibles ({', '.join(items)}). "
-              f"Lancez {FEATURE_TOOLS[feature]} --game-path <dossier game de CK3>, "
-              "puis relancez le build.", file=sys.stderr)
-    return True
+    # Legacy layout: tables directly in front/dist/data/, game given by data/game.json (CK3 by default).
+    game = read_game(data_dir)
+    if game not in GAMES:
+        game = "ck3"
+    return check_game(data_dir, game)
 
 
 def print_summary():
