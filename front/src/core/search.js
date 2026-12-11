@@ -1,7 +1,7 @@
-import './titles.css';
-import './lineage.css';
-import { query, sqlString } from '../db.js';
-import { h, ckYear, errorBox, loading, article, section } from '../ui.js';
+import '../ck3/views/titles.css';
+import '../ck3/views/lineage.css';
+import { query, sqlString } from './db.js';
+import { h, ckYear, errorBox, loading, article, section } from './ui.js';
 
 const DEBOUNCE_MS = 300;
 const LIMIT = 50;

@@ -1,5 +1,5 @@
-import { query, sqlId } from './db.js';
-import { h } from './ui.js';
+import { query, sqlId } from '../core/db.js';
+import { h } from '../core/ui.js';
 
 // Working resolution of the textures (the pattern grid is WORK x WORK too).
 const WORK = 256;

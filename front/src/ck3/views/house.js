@@ -1,6 +1,6 @@
 import './titles.css';
-import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../ui.js';
+import { query, sqlId } from '../../core/db.js';
+import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
@@ -21,64 +21,53 @@ function countText(n, one, many) {
 
 export async function render(root, params) {
   const sid = sqlId(params.id);
-  const rows = await query(`SELECT * FROM dynasties WHERE id = ${sid}`);
+  const rows = await query(`SELECT * FROM houses WHERE id = ${sid}`);
   const d = rows[0];
-  if (!d) throw new Error('Dynastie introuvable');
-  document.title = `${d.name} — Chronique`;
+  if (!d) throw new Error('Maison introuvable');
+  document.title = `Maison ${d.name} — Chronique`;
 
   const leaders = (Array.isArray(d.leaders) ? d.leaders : []).filter((l) => l && l.id != null);
   const leaderIds = leaders.map((l) => l.id);
 
-  const [houses, leaderRows, members] = await Promise.all([
-    query(
-      `SELECT id, name, members, found_date, coat_of_arms_id FROM houses WHERE parent.id = ${sid} ORDER BY members DESC`,
-    ),
+  const [leaderRows, members] = await Promise.all([
     leaderIds.length
       ? query(`SELECT id, birth, date, nick FROM characters WHERE id IN (${leaderIds.map((x) => sqlId(x)).join(', ')})`)
       : Promise.resolve([]),
     query(
-      `SELECT id, name, nick, birth, date, titles, house FROM characters WHERE house.id IN (SELECT id FROM houses WHERE parent.id = ${sid}) ORDER BY len(titles) DESC, birth LIMIT 40`,
+      `SELECT id, name, nick, birth, date, titles FROM characters WHERE house.id = ${sid} ORDER BY len(titles) DESC, birth LIMIT 40`,
     ),
   ]);
+
+  const hasParent = !!(d.parent && d.parent.id != null);
+  const hasM = d.members != null && Number.isFinite(Number(d.members));
 
   const leaderById = new Map(leaderRows.map((r) => [r.id, r]));
   const living = leaders.filter((l) => !(leaderById.get(l.id) || {}).date);
   const currentLeader = living.length ? living[living.length - 1] : leaders[leaders.length - 1];
-
-  const hasM = d.members != null && Number.isFinite(Number(d.members));
-  const hasH = d.houses != null && Number.isFinite(Number(d.houses));
 
   const perks = parseJson(d.perks);
   const perkItems = (Array.isArray(perks) ? perks : [])
     .filter((p) => Array.isArray(p))
     .map(([name, level]) => `${name} (niveau ${level})`);
 
-  let count = null;
-  if (hasM && hasH) {
-    count = `Elle compte ${countText(d.members, 'membre', 'membres')} répartis en ${countText(d.houses, 'maison', 'maisons')}.`;
-  } else if (hasM) {
-    count = `Elle compte ${countText(d.members, 'membre', 'membres')}.`;
-  } else if (hasH) {
-    count = `Elle compte ${countText(d.houses, 'maison', 'maisons')}.`;
-  }
-
+  const hatnote = hasParent ? h('div', { class: 'hatnote' }, 'Article détaillé : ', link('dynasty', d.parent)) : null;
   const leadNode = h(
     'p',
     null,
     'La ',
-    h('b', null, `dynastie ${d.name}`),
-    ' est une dynastie',
+    h('b', null, `maison ${d.name}`),
+    ...(hasParent ? [' est une branche de la dynastie ', link('dynasty', d.parent)] : [' est une maison']),
     d.found_date ? ` fondée le ${ckDate(d.found_date)}` : null,
     '.',
-    count ? ` ${count}` : null,
+    hasM ? ` Elle compte ${countText(d.members, 'membre', 'membres')}.` : null,
   );
 
   const infoRows = [
+    ['Dynastie', hasParent ? link('dynasty', d.parent) : null],
     ['Fondation', d.found_date ? ckDate(d.found_date) : null],
     ['Devise', d.motto ? h('em', null, d.motto) : null],
     ['Chef actuel', currentLeader ? link('character', currentLeader) : null],
     ['Membres', hasM ? num(d.members) : null],
-    ['Maisons', hasH ? num(d.houses) : null],
     ['Prestige', d.prestige != null ? num(d.prestige) : null],
     ['Prestige total', d.prestige_tot != null ? num(d.prestige_tot) : null],
     ['Héritages', perkItems.length ? chips(perkItems) : null],
@@ -101,7 +90,6 @@ export async function render(root, params) {
     yearOr(m.birth, '—'),
     m.date ? yearOr(m.date, '—') : '—',
     Array.isArray(m.titles) ? m.titles.length : 0,
-    link('house', m.house),
   ]);
 
   root.append(
@@ -109,46 +97,21 @@ export async function render(root, params) {
       d.name,
       {
         infobox: infobox(d.name, infoRows, {
-          subtitle: 'Dynastie',
+          subtitle: 'Maison',
           image: coatOfArms(d.coat_of_arms_id, { size: 160 }),
         }),
-        lead: h(
-          'div',
-          null,
-          leadNode,
-          h('p', null, h('a', { href: `#/dynasty/${d.id}/tree` }, "Voir l’arbre généalogique de la dynastie")),
-        ),
+        lead: hatnote ? [hatnote, leadNode] : leadNode,
       },
       section(
-        'Chefs de la dynastie',
+        'Chefs de la maison',
         leaders.length
           ? wikitable(['N°', 'Chef', 'Naissance', 'Mort', 'Surnom'], leaderRowsTable)
           : h('p', { class: 'muted' }, 'Aucun chef connu.'),
       ),
       section(
-        'Maisons',
-        houses.length
-          ? h(
-              'ul',
-              { class: 'columns' },
-              houses.map((m) => {
-                const small = coatOfArms(m.coat_of_arms_id, { size: 20 });
-                if (small) small.classList.add('coa-small');
-                return h(
-                  'li',
-                  null,
-                  small,
-                  link('house', m),
-                  m.members != null ? h('span', { class: 'muted' }, ` — ${countText(m.members, 'membre', 'membres')}`) : null,
-                );
-              }),
-            )
-          : h('p', { class: 'muted' }, 'Aucune.'),
-      ),
-      section(
         'Membres',
         members.length
-          ? wikitable(['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres', 'Maison'], memberRows)
+          ? wikitable(['Nom', 'Surnom', 'Naissance', 'Mort', 'Titres'], memberRows)
           : h('p', { class: 'muted' }, 'Aucun membre connu.'),
       ),
     ),

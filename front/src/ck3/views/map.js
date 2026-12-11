@@ -1,6 +1,6 @@
 import './map.css';
-import { query } from '../db.js';
-import { h, link, article, section, wikitable } from '../ui.js';
+import { query } from '../../core/db.js';
+import { h, link, article, section, wikitable } from '../../core/ui.js';
 import { toId, parseHistories, loadHouses, holderAt, buildRealmIndex, NO_HOUSE } from '../realm.js';
 
 // Province ids fit in 16 bits.

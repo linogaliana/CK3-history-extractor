@@ -1,6 +1,6 @@
 import './locator.css';
-import { query } from './db.js';
-import { h } from './ui.js';
+import { query } from '../core/db.js';
+import { h } from '../core/ui.js';
 
 // Locator maps ("carte de localisation") for infoboxes, in Wikipedia's style.
 // Reads the same province raster as the world map (ids: R + 256 G) and the
