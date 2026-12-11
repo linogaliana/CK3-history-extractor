@@ -1,4 +1,5 @@
 *.ck3
+*.eu4
 *history/*
 target*
 *.lock
