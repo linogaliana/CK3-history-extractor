@@ -356,8 +356,8 @@ mod tests {
                     1816.11.2={ add_attacker=\"RUS\" } \
                     1816.11.2={ add_defender=\"JAP\" } \
                     1816.11.6={ battle={ name=\"Mer d'Amakusa\" location=1389 result=yes \
-                        attacker={ galley=13 losses=0 country=\"RUS\" commander=\"\" } \
-                        defender={ light_ship=2 losses=3 country=\"JAP\" commander=\"\" } \
+                        attacker={ galley=13 losses=0 country=\"RUS\" commander=\"\"\n } \
+                        defender={ light_ship=2 losses=3 country=\"JAP\" commander=\"\"\n } \
                     } } \
                 } \
                 take_capital={ \
