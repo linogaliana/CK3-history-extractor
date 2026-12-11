@@ -1,9 +1,9 @@
 //! The provinces and province_owners tables, extracted from the `provinces` section.
 
-use paradox_core::parser::GameObjectMap;
+use paradox_core::{localizer::Localizer, parser::GameObjectMap};
 use serde::Serialize;
 
-use crate::util::{as_map, dated_entries, get_map, get_num, get_text, get_yes};
+use crate::util::{as_map, dated_entries, get_map, get_num, get_text, get_yes, localized};
 
 /// One row of the provinces table.
 #[derive(Serialize)]
@@ -13,11 +13,17 @@ pub struct ProvinceRow {
     pub owner: Option<String>,
     pub controller: Option<String>,
     pub culture: Option<String>,
+    /// The localised name of `culture`, null if the localisation has no entry for it.
+    pub culture_name: Option<String>,
     pub religion: Option<String>,
+    /// The localised name of `religion`, null if the localisation has no entry for it.
+    pub religion_name: Option<String>,
     pub base_tax: Option<f64>,
     pub base_production: Option<f64>,
     pub base_manpower: Option<f64>,
     pub trade_goods: Option<String>,
+    /// The localised name of `trade_goods`, null if the localisation has no entry for it.
+    pub trade_goods_name: Option<String>,
     pub is_city: bool,
 }
 
@@ -35,14 +41,17 @@ pub struct ProvinceOwnerRow {
 ///
 /// Province blocks are keyed by the negative id (`-183={...}` is province 183).
 /// Provinces without an owner (sea, wasteland) are kept with null fields.
-pub fn extract(provinces: &GameObjectMap) -> (Vec<ProvinceRow>, Vec<ProvinceOwnerRow>) {
+pub fn extract(
+    provinces: &GameObjectMap,
+    loc: &mut Localizer,
+) -> (Vec<ProvinceRow>, Vec<ProvinceOwnerRow>) {
     let mut province_rows = Vec::new();
     let mut owner_rows = Vec::new();
     for (key, value) in provinces {
         let (Some(id), Some(p)) = (province_id(key), as_map(value)) else {
             continue;
         };
-        province_rows.push(province_row(id, p));
+        province_rows.push(province_row(id, p, loc));
         owner_rows.extend(owner_history(id, p));
     }
     (province_rows, owner_rows)
@@ -55,18 +64,24 @@ fn province_id(key: &str) -> Option<u32> {
 }
 
 /// Builds the provinces row of one province block.
-fn province_row(id: u32, p: &GameObjectMap) -> ProvinceRow {
+fn province_row(id: u32, p: &GameObjectMap, loc: &mut Localizer) -> ProvinceRow {
+    let culture = get_text(p, "culture");
+    let religion = get_text(p, "religion");
+    let trade_goods = get_text(p, "trade_goods");
     ProvinceRow {
         id,
         name: get_text(p, "name"),
         owner: get_text(p, "owner"),
         controller: get_text(p, "controller"),
-        culture: get_text(p, "culture"),
-        religion: get_text(p, "religion"),
+        culture_name: culture.as_deref().and_then(|k| localized(loc, k)),
+        culture,
+        religion_name: religion.as_deref().and_then(|k| localized(loc, k)),
+        religion,
         base_tax: get_num(p, "base_tax"),
         base_production: get_num(p, "base_production"),
         base_manpower: get_num(p, "base_manpower"),
-        trade_goods: get_text(p, "trade_goods"),
+        trade_goods_name: trade_goods.as_deref().and_then(|k| localized(loc, k)),
+        trade_goods,
         is_city: get_yes(p, "is_city"),
     }
 }
@@ -118,7 +133,7 @@ mod tests {
             }",
         );
         let provinces = body.as_map();
-        let (rows, owners) = extract(provinces);
+        let (rows, owners) = extract(provinces, &mut Localizer::new());
 
         assert_eq!(rows.len(), 2);
         let paris = rows.iter().find(|r| r.id == 183).expect("Paris");
