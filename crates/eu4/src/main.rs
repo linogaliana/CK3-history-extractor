@@ -9,6 +9,7 @@ use paradox_core::{
     parquet_export::write_table,
     parser::{SaveFile, SaveFileObject},
 };
+use serde_json::json;
 
 /// Command line arguments.
 mod args;
@@ -111,10 +112,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if let Some(SaveFileObject::Map(map)) = &provinces {
         println!("Extracting provinces");
-        let (province_rows, owner_rows) = province::extract(map);
+        let (province_rows, owner_rows) = province::extract(map, &mut localizer);
         write_table(&out.join("provinces.parquet"), to_rows(&province_rows))?;
         write_table(&out.join("province_owners.parquet"), to_rows(&owner_rows))?;
     }
+
+    // Tells the front-end which game the tables belong to.
+    fs::write(out.join("game.json"), json!({ "game": "eu4" }).to_string())?;
 
     println!("Extracting {} war sections", wars.len());
     let tables = war::extract_wars(&wars);
