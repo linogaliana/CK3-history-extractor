@@ -10,8 +10,17 @@ use crate::util::{
     maps_at,
 };
 
-/// The kinds of ruler entries found in a country history, in the order they are read.
-const RULER_KINDS: [&str; 3] = ["monarch", "heir", "queen"];
+/// The keys of ruler entries found in a country history, with the kind of row each one gives.
+/// Every `monarch*` key is a monarch: the key says how they came to the throne.
+const RULER_KEYS: [(&str, &str); 7] = [
+    ("monarch", "monarch"),
+    ("monarch_heir", "monarch"),
+    ("monarch_consort", "monarch"),
+    ("monarch_foreign_heir", "monarch"),
+    ("heir", "heir"),
+    ("queen", "queen"),
+    ("consort", "consort"),
+];
 
 /// One row of the countries table.
 #[derive(Serialize)]
@@ -36,8 +45,11 @@ pub struct CountryRow {
 #[derive(Serialize)]
 pub struct RulerRow {
     pub tag: String,
-    /// `monarch`, `heir` or `queen`.
+    /// `monarch`, `heir`, `queen` or `consort`.
     pub kind: &'static str,
+    /// The history key of a monarch: `monarch`, `monarch_heir`, `monarch_consort` or
+    /// `monarch_foreign_heir`. Null for the other kinds.
+    pub accession: Option<&'static str>,
     pub id: Option<u32>,
     pub name: Option<String>,
     pub dynasty: Option<String>,
@@ -138,9 +150,9 @@ fn map_color_hex(colors: &GameObjectMap) -> Option<String> {
 pub fn rulers_of(tag: &str, country: &GameObjectMap) -> Vec<RulerRow> {
     let mut rulers = Vec::new();
     for (date, entry) in dated_entries(get_map(country, "history")) {
-        for kind in RULER_KINDS {
-            for m in maps_at(entry, kind) {
-                rulers.push(ruler_row(tag, kind, date, m));
+        for (key, kind) in RULER_KEYS {
+            for m in maps_at(entry, key) {
+                rulers.push(ruler_row(tag, kind, key, date, m));
             }
         }
     }
@@ -148,11 +160,18 @@ pub fn rulers_of(tag: &str, country: &GameObjectMap) -> Vec<RulerRow> {
     rulers
 }
 
-/// Builds one ruler row from its block.
-fn ruler_row(tag: &str, kind: &'static str, date: &str, m: &GameObjectMap) -> RulerRow {
+/// Builds one ruler row from its block. `key` is the history key the block was found under.
+fn ruler_row(
+    tag: &str,
+    kind: &'static str,
+    key: &'static str,
+    date: &str,
+    m: &GameObjectMap,
+) -> RulerRow {
     RulerRow {
         tag: tag.to_string(),
         kind,
+        accession: (kind == "monarch").then_some(key),
         id: get_map(m, "id").and_then(|i| get_num(i, "id")),
         name: get_text(m, "name"),
         dynasty: get_text(m, "dynasty"),
@@ -163,6 +182,7 @@ fn ruler_row(tag: &str, kind: &'static str, date: &str, m: &GameObjectMap) -> Ru
         death_date: get_text(m, "death_date"),
         date: date.to_string(),
         monarch_name: if kind == "heir" {
+            // Heirs only: the name of the monarch they are going to become.
             get_text(m, "monarch_name")
         } else {
             None
@@ -200,6 +220,10 @@ mod tests {
                 1422.10.22={ monarch={ name=\"Charles VII\" ADM=4 DIP=2 MIL=4 dynasty=\"de Valois\" \
                     birth_date=1403.2.22 id={ id=3051 type=48 } } } \
                 1422.10.22={ queen={ name=\"Marie\" female=yes id={ id=3052 type=48 } } } \
+                1461.8.30={ monarch_heir={ name=\"Louis XI\" ADM=3 DIP=3 MIL=3 dynasty=\"de Valois\" \
+                    birth_date=1423.7.3 id={ id=3053 type=48 } } } \
+                1498.4.7={ monarch_consort={ name=\"Anne\" ADM=3 DIP=3 MIL=3 dynasty=\"de Bretagne\" \
+                    birth_date=1477.1.25 id={ id=3054 type=48 } } } \
             } } }",
         );
         let countries = body.as_map();
@@ -207,19 +231,33 @@ mod tests {
         let rulers = rulers_of("FRA", fra);
 
         let monarchs: Vec<&RulerRow> = rulers.iter().filter(|r| r.kind == "monarch").collect();
-        assert_eq!(monarchs.len(), 2);
+        assert_eq!(monarchs.len(), 4);
         assert_eq!(monarchs[0].name.as_deref(), Some("Charles VI"));
         assert_eq!(monarchs[0].date, "1380.9.16");
         assert_eq!(monarchs[0].id, Some(3049));
+        assert_eq!(monarchs[0].accession, Some("monarch"));
         assert_eq!(monarchs[0].reign_end.as_deref(), Some("1422.10.22"));
-        assert_eq!(monarchs[1].reign_end, None);
+
+        assert_eq!(monarchs[1].name.as_deref(), Some("Charles VII"));
+        assert_eq!(monarchs[1].accession, Some("monarch"));
+        assert_eq!(monarchs[1].reign_end.as_deref(), Some("1461.8.30"));
+
+        assert_eq!(monarchs[2].name.as_deref(), Some("Louis XI"));
+        assert_eq!(monarchs[2].accession, Some("monarch_heir"));
+        assert_eq!(monarchs[2].reign_end.as_deref(), Some("1498.4.7"));
+
+        assert_eq!(monarchs[3].name.as_deref(), Some("Anne"));
+        assert_eq!(monarchs[3].accession, Some("monarch_consort"));
+        assert_eq!(monarchs[3].reign_end, None);
 
         let heir = rulers.iter().find(|r| r.kind == "heir").expect("heir");
         assert_eq!(heir.monarch_name.as_deref(), Some("Charles VII"));
+        assert_eq!(heir.accession, None);
         assert_eq!(heir.reign_end, None);
 
         let queen = rulers.iter().find(|r| r.kind == "queen").expect("queen");
         assert_eq!(queen.name.as_deref(), Some("Marie"));
+        assert_eq!(queen.accession, None);
         assert_eq!(queen.reign_end, None);
     }
 }

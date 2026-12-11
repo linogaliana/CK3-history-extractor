@@ -7,7 +7,8 @@ use paradox_core::parser::{GameObjectMap, SaveFileObject};
 use serde::Serialize;
 
 use crate::util::{
-    as_array, as_str, dated_entries, get_map, get_num, get_str, get_text, maps_at, strings_at,
+    as_array, as_map, as_str, dated_entries, get_map, get_num, get_str, get_text, maps_at,
+    strings_at,
 };
 
 /// The two sides of a war, with the history keys that add and remove their members.
@@ -32,6 +33,8 @@ pub struct WarRow {
     pub original_defender: Option<String>,
     pub outcome: Option<String>,
     pub casus_belli: Option<String>,
+    /// The `type` of the war goal that gives the casus belli, e.g. `take_capital_imperial`.
+    pub war_goal: Option<String>,
 }
 
 /// One row of the war_participants table.
@@ -107,6 +110,7 @@ pub fn extract_wars(sections: &[(bool, SaveFileObject)]) -> WarTables {
 fn extract_war(id: usize, active: bool, war: &GameObjectMap, tables: &mut WarTables) {
     let history = get_map(war, "history");
     let entries = dated_entries(history);
+    let (casus_belli, war_goal) = casus_belli_of(war, history);
     tables.wars.push(WarRow {
         id,
         name: get_text(war, "name")
@@ -121,9 +125,8 @@ fn extract_war(id: usize, active: bool, war: &GameObjectMap, tables: &mut WarTab
         original_attacker: get_text(war, "original_attacker"),
         original_defender: get_text(war, "original_defender"),
         outcome: get_text(war, "outcome"),
-        casus_belli: history
-            .and_then(|h| get_map(h, "war_goal"))
-            .and_then(|g| get_text(g, "casus_belli")),
+        casus_belli,
+        war_goal,
     });
     let losses = losses_by_tag(war);
     tables
@@ -134,6 +137,34 @@ fn extract_war(id: usize, active: bool, war: &GameObjectMap, tables: &mut WarTab
             tables.battles.push(battle_row(id, date, battle));
         }
     }
+}
+
+/// Finds the casus belli of a war and the `type` of the war goal that gives it.
+///
+/// A previous war keeps it in `history.war_goal`, which wins when present. Otherwise the first
+/// top-level value that is a map with a `casus_belli` string gives it (an active war has e.g.
+/// `take_capital={ type="take_capital_imperial" ... casus_belli="cb_imperial" }`).
+/// The top-level keys are visited in sorted order so the choice does not depend on hash order.
+fn casus_belli_of(
+    war: &GameObjectMap,
+    history: Option<&GameObjectMap>,
+) -> (Option<String>, Option<String>) {
+    if let Some(goal) = history.and_then(|h| get_map(h, "war_goal")) {
+        if let Some(cb) = get_text(goal, "casus_belli") {
+            return (Some(cb), get_text(goal, "type"));
+        }
+    }
+    let mut entries: Vec<_> = war.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(b.0));
+    for (_, value) in entries {
+        let Some(goal) = as_map(value) else {
+            continue;
+        };
+        if let Some(cb) = get_text(goal, "casus_belli") {
+            return (Some(cb), get_text(goal, "type"));
+        }
+    }
+    (None, None)
 }
 
 /// Builds the participants of a war from the add and remove events in its history.
@@ -272,6 +303,7 @@ mod tests {
         assert_eq!(war.start_date.as_deref(), Some("1474.10.21"));
         assert_eq!(war.end_date.as_deref(), Some("1477.1.6"));
         assert_eq!(war.casus_belli.as_deref(), Some("cb_border_war"));
+        assert_eq!(war.war_goal.as_deref(), Some("take_border"));
         assert_eq!(war.original_attacker.as_deref(), Some("SAV"));
 
         assert_eq!(tables.battles.len(), 2);
@@ -313,5 +345,41 @@ mod tests {
         assert_eq!(swi.left.as_deref(), Some("1475.11.30"));
         assert_eq!(swi.losses, None);
         assert_eq!(tables.participants.len(), 3);
+    }
+
+    #[test]
+    fn test_active_war_casus_belli_from_top_level_war_goal() {
+        let body = parse_text(
+            "active_war={ \
+                name=\"2eme Guerre imperialiste russe contre Japon\" \
+                history={ \
+                    1816.11.2={ add_attacker=\"RUS\" } \
+                    1816.11.2={ add_defender=\"JAP\" } \
+                    1816.11.6={ battle={ name=\"Mer d'Amakusa\" location=1389 result=yes \
+                        attacker={ galley=13 losses=0 country=\"RUS\" commander=\"\" } \
+                        defender={ light_ship=2 losses=3 country=\"JAP\" commander=\"\" } \
+                    } } \
+                } \
+                take_capital={ \
+                    type=\"take_capital_imperial\" \
+                    province=1845 \
+                    tag=\"JAP\" \
+                    casus_belli=\"cb_imperial\" \
+                } \
+                original_attacker=\"RUS\" \
+                original_defender=\"JAP\" \
+            }",
+        );
+        let tables = extract_wars(&[(true, body)]);
+
+        assert_eq!(tables.wars.len(), 1);
+        let war = &tables.wars[0];
+        assert!(war.active);
+        assert_eq!(war.start_date.as_deref(), Some("1816.11.2"));
+        assert_eq!(war.end_date, None);
+        assert_eq!(war.casus_belli.as_deref(), Some("cb_imperial"));
+        assert_eq!(war.war_goal.as_deref(), Some("take_capital_imperial"));
+        assert_eq!(tables.battles.len(), 1);
+        assert_eq!(tables.participants.len(), 2);
     }
 }
