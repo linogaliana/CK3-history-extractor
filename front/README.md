@@ -32,7 +32,7 @@ Pour produire une version statique, voir la section 5.
 Les blasons sont dessinés à partir des textures du jeu. Une seule fois, depuis la racine du dépôt, convertir les textures DDS du jeu en PNG :
 
 ```sh
-python tools/export_coa_textures.py --game-path "<chemin du dossier game de CK3>"
+python tools/ck3/export_coa_textures.py --game-path "<chemin du dossier game de CK3>"
 ```
 
 Par exemple : `--game-path "C:/Program Files (x86)/Steam/steamapps/common/Crusader Kings III/game"`.
@@ -44,7 +44,7 @@ Les images sont extraites de votre installation du jeu et ne sont pas versionné
 La carte du monde est construite à partir des fichiers de cartes du jeu. Une seule fois, depuis la racine du dépôt :
 
 ```sh
-python tools/export_map_assets.py --game-path "<chemin du dossier game de CK3>"
+python tools/ck3/export_map_assets.py --game-path "<chemin du dossier game de CK3>"
 ```
 
 Les fichiers (`provinces.png`, `provinces.json`, `terrain.jpg`) sont écrits dans `front/public/map/`, ignoré par Git.

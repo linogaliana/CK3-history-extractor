@@ -10,6 +10,15 @@ It goes through the lineage of every player in the save file and extracts data a
 It even renders cool graphs that depict your history.
 You can preview how you can expect the result to look like in your browser [here](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html)
 
+## Repository layout
+
+- `crates/paradox_core/` - shared Paradox save-file parsing, localization and Parquet export, independent of any game.
+- `crates/ck3/` - the CK3 extractor binary (`ck3_history_extractor`), with its HTML templates in `crates/ck3/templates/`.
+- `front/src/core/` - generic front-end code (DuckDB access, UI helpers, search).
+- `front/src/ck3/` - CK3-specific front-end code and views.
+- `tools/` - build and publishing scripts (`tools/build_site.py`).
+- `tools/ck3/` - CK3 asset exporters (coats of arms, map).
+
 ## Usage
 
 First you will need to decide what version of the program you want to use.

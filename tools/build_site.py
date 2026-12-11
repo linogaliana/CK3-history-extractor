@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FRONT_DIR = REPO_ROOT / "front"
 DIST_DIR = FRONT_DIR / "dist"
 
-# Same lists as TABLES and OPTIONAL_TABLES in front/src/db.js: keep them in sync.
+# Same lists as TABLES and OPTIONAL_TABLES in front/src/core/db.js: keep them in sync.
 REQUIRED_TABLES = [
     "characters",
     "titles",
@@ -51,8 +51,8 @@ OPTIONAL_TABLES = {
     "provinces": "carte",
 }
 FEATURE_TOOLS = {
-    "blasons": "tools/export_coa_textures.py",
-    "carte": "tools/export_map_assets.py",
+    "blasons": "tools/ck3/export_coa_textures.py",
+    "carte": "tools/ck3/export_map_assets.py",
 }
 
 # Already-compressed formats: storing them in the zip saves CPU without growing the file.
