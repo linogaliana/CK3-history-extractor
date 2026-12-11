@@ -398,13 +398,8 @@ function provinceCentroid(data, province) {
 
 const POINT_RADIUS = 3.5;
 
-// Locator map of several counties (`counties`, highlighted in red) and of other counties (`extra`, county id to
-// '#rrggbb'), with optional points ({ province, color, title }) drawn at the centroid of a province, each with a
-// hover tooltip. Resolves to a <figure class="locator">, or to null when the assets or tables are missing or
-// nothing is to be drawn (the caller skips the map).
-export async function realmMap({ counties, extra, points, width, caption } = {}) {
-  const data = await loadData();
-  if (!data) return null;
+// Palette groups, placed points and bounding box (null when nothing is to be drawn) of a realm map.
+function prepareRealm(data, { counties, extra, points }) {
   const { grp, palette } = countyGroups(data, counties, extra);
   const placed = [];
   for (const p of points ?? []) {
@@ -412,15 +407,67 @@ export async function realmMap({ counties, extra, points, width, caption } = {})
     if (c) placed.push({ x: c.x, y: c.y, color: p.color, title: p.title ?? '' });
   }
   const box = regionBounds(data, grp, placed);
-  if (!box) return null;
+  return { grp, palette, placed, box };
+}
 
-  const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
-  const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
-  const outH = Math.round((outW * 3) / 4);
+// Figure of a prepared realm map, showing the source rectangle `rect`.
+function realmFigure(data, prepared, rect, { outW, outH, caption, sync }) {
   const canvas = h('canvas', { style: 'display:block;max-width:100%;height:auto' });
   const wrap = h('div', { class: 'locator-map' }, canvas);
-  makeInteractive(canvas, wrap, { data, grp, palette, rect, outW, outH, points: placed, expandable: true });
+  makeInteractive(canvas, wrap, {
+    data,
+    grp: prepared.grp,
+    palette: prepared.palette,
+    rect,
+    outW,
+    outH,
+    points: prepared.placed,
+    expandable: true,
+    sync,
+  });
   return h('figure', { class: 'locator' }, wrap, caption ? h('figcaption', null, caption) : null);
+}
+
+// Locator map of several counties (`counties`, highlighted in red) and of other counties (`extra`, county id to
+// '#rrggbb'), with optional points ({ province, color, title }) drawn at the centroid of a province, each with a
+// hover tooltip. Resolves to a <figure class="locator">, or to null when the assets or tables are missing or
+// nothing is to be drawn (the caller skips the map).
+export async function realmMap({ counties, extra, points, width, caption } = {}) {
+  const data = await loadData();
+  if (!data) return null;
+  const prepared = prepareRealm(data, { counties, extra, points });
+  if (!prepared.box) return null;
+
+  const { x0, y0, x1, y1 } = prepared.box;
+  const rect = cropRect(x0, y0, x1, y1, data.W, data.H);
+  const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
+  const outH = Math.round((outW * 3) / 4);
+  return realmFigure(data, prepared, rect, { outW, outH, caption });
+}
+
+// Realm maps of several specs ({ counties, extra, points, caption }) sharing one crop (the union of their boxes),
+// so they have the same framing. Their views are synchronised through a common `sync` group.
+// Resolves to an array with a figure, or null for a spec with nothing to draw, per spec.
+export async function linkedRealmMaps(specs, { width } = {}) {
+  const data = await loadData();
+  if (!data) return specs.map(() => null);
+  const prepared = specs.map((spec) => prepareRealm(data, spec));
+  const boxes = prepared.map((p) => p.box).filter(Boolean);
+  if (boxes.length === 0) return specs.map(() => null);
+
+  const union = {
+    x0: Math.min(...boxes.map((b) => b.x0)),
+    y0: Math.min(...boxes.map((b) => b.y0)),
+    x1: Math.max(...boxes.map((b) => b.x1)),
+    y1: Math.max(...boxes.map((b) => b.y1)),
+  };
+  const rect = cropRect(union.x0, union.y0, union.x1, union.y1, data.W, data.H);
+  const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
+  const outH = Math.round((outW * 3) / 4);
+  const sync = { members: [] };
+  return prepared.map((p, i) =>
+    p.box ? realmFigure(data, p, rect, { outW, outH, caption: specs[i].caption, sync }) : null,
+  );
 }
 
 // Interactive maps: zoom (buttons, double-click, Ctrl + wheel), pan (drag), and an enlarged view in a modal.
@@ -449,8 +496,21 @@ function widthLimits(data, outW, aspect) {
 // `points` are { x, y, color, title } in raster coordinates; their hit areas are rebuilt on each render.
 // `wheelZoom`: a plain wheel zooms (modal); otherwise only Ctrl or Meta + wheel does, with a hint.
 // `expandable`: adds the button opening the modal. The canvas keeps the outW x outH pixel size.
+// `sync`: `{ members }` shared by the maps of a linked group (see linkedRealmMaps), or null. Zoom, pan and the
+// initial view are copied to the other members; all members must have the same outW x outH.
 function makeInteractive(canvas, wrap, opts) {
-  const { data, grp, palette, rect, outW, outH, points = [], wheelZoom = false, expandable = false } = opts;
+  const {
+    data,
+    grp,
+    palette,
+    rect,
+    outW,
+    outH,
+    points = [],
+    wheelZoom = false,
+    expandable = false,
+    sync = null,
+  } = opts;
   const aspect = outW / outH;
   const { minW, maxW } = widthLimits(data, outW, aspect);
   const initial = { ...rect };
@@ -459,6 +519,15 @@ function makeInteractive(canvas, wrap, opts) {
   let marks = [];
   let drag = null;
   let hintTimer = 0;
+
+  // Linked maps: this one can be told another view, which it shows without passing it on.
+  const member = {
+    setView(v) {
+      view = { ...v };
+      schedule();
+    },
+  };
+  if (sync) sync.members.push(member);
 
   canvas.width = outW;
   canvas.height = outH;
@@ -507,6 +576,14 @@ function makeInteractive(canvas, wrap, opts) {
     if (!frame) frame = requestAnimationFrame(paint);
   }
 
+  // Passes the view the user just set on to the other maps of the group.
+  function changed() {
+    if (!sync) return;
+    for (const m of sync.members) {
+      if (m !== member) m.setView(view);
+    }
+  }
+
   // Displayed size of the canvas in CSS pixels (the canvas size when it is not laid out).
   function cssSize() {
     return { w: canvas.clientWidth || outW, h: canvas.clientHeight || outH };
@@ -531,6 +608,7 @@ function makeInteractive(canvas, wrap, opts) {
     view = { x: rx - fx * w, y: ry - fy * nh, w, h: nh };
     clampView(view);
     schedule();
+    changed();
   }
 
   function showHint() {
@@ -554,6 +632,7 @@ function makeInteractive(canvas, wrap, opts) {
     view.y -= ((e.clientY - drag.y) * drag.view.h) / size.h;
     clampView(view);
     schedule();
+    changed();
   });
   const endDrag = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -596,6 +675,7 @@ function makeInteractive(canvas, wrap, opts) {
     button('⟲', 'Vue initiale', () => {
       view = { ...initial };
       schedule();
+      changed();
     }),
     ...(expandable ? [button('⛶', 'Agrandir la carte', () => openModal(opts, view))] : []),
   );
@@ -663,6 +743,6 @@ function openModal(opts, view) {
   document.addEventListener('keydown', onKey);
   document.body.append(overlay);
 
-  makeInteractive(canvas, wrap, { ...opts, rect, outW, outH, wheelZoom: true, expandable: false });
+  makeInteractive(canvas, wrap, { ...opts, rect, outW, outH, wheelZoom: true, expandable: false, sync: null });
   closeBtn.focus();
 }

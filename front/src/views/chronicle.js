@@ -2,7 +2,7 @@ import './chronicle.css';
 import { query, sqlId, sqlString } from '../db.js';
 import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../ui.js';
 import { loadRealmData } from '../realm.js';
-import { realmMap } from '../locator.js';
+import { linkedRealmMaps } from '../locator.js';
 import { frise } from './chronicleFrise.js';
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
@@ -297,18 +297,18 @@ async function reignMaps(reign, realm, battles, names) {
       title: `${battleLabel(b, names)} (${ckDate(b.date)}) — ${b.outcome ?? 'issue inconnue'}`,
     }));
 
-  const startMap = await realmMap({
-    counties: start,
-    width: MAP_WIDTH,
-    caption: `Au début du règne (${reign.startYear})`,
-  });
-  const endMap = await realmMap({
-    counties: kept,
-    extra,
-    points,
-    width: MAP_WIDTH,
-    caption: reign.isLast ? `En ${reign.endYear}` : `À la fin du règne (${reign.endYear})`,
-  });
+  const [startMap, endMap] = await linkedRealmMaps(
+    [
+      { counties: start, caption: `Au début du règne (${reign.startYear})` },
+      {
+        counties: kept,
+        extra,
+        points,
+        caption: reign.isLast ? `En ${reign.endYear}` : `À la fin du règne (${reign.endYear})`,
+      },
+    ],
+    { width: MAP_WIDTH },
+  );
   if (!startMap && !endMap) return null;
 
   return h(
