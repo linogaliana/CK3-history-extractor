@@ -187,6 +187,72 @@ impl SaveFile {
         }
         return num;
     }
+
+    /// Returns the top-level scalar lines (`key=value` outside any block), in file order,
+    /// with surrounding quotes removed from the value. Does not move the section iterator.
+    pub fn top_level_scalars(&self) -> Vec<(String, String)> {
+        /// Splits a `key=value` line into its trimmed key and value, with one pair of quotes removed.
+        fn parse_scalar_line(line: &str) -> Option<(String, String)> {
+            let (key, value) = line.trim().split_once('=')?;
+            let key = key.trim();
+            if key.is_empty() {
+                return None;
+            }
+            let value = value.trim();
+            let value = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+                &value[1..value.len() - 1]
+            } else {
+                value
+            };
+            Some((key.to_string(), value.to_string()))
+        }
+
+        let mut scalars = Vec::new();
+        let mut depth: u32 = 0;
+        let mut in_quotes = false;
+        let mut line = String::new();
+        let mut line_has_brace = false;
+        let mut line_depth: u32 = 0;
+        for c in self.contents.chars() {
+            if in_quotes {
+                in_quotes = c != '"';
+                line.push(c);
+                continue;
+            }
+            match c {
+                '"' => {
+                    in_quotes = true;
+                    line.push(c);
+                }
+                '{' => {
+                    line_has_brace = true;
+                    depth += 1;
+                    line.push(c);
+                }
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    line.push(c);
+                }
+                '\n' => {
+                    if line_depth == 0 && !line_has_brace {
+                        if let Some(scalar) = parse_scalar_line(&line) {
+                            scalars.push(scalar);
+                        }
+                    }
+                    line.clear();
+                    line_has_brace = false;
+                    line_depth = depth;
+                }
+                _ => line.push(c),
+            }
+        }
+        if line_depth == 0 && !line_has_brace {
+            if let Some(scalar) = parse_scalar_line(&line) {
+                scalars.push(scalar);
+            }
+        }
+        scalars
+    }
 }
 
 impl Iterator for SaveFile {
@@ -685,6 +751,30 @@ bar={
             })
             .collect();
         assert_eq!(names, vec!["foo".to_string(), "bar".to_string()]);
+    }
+
+    #[test]
+    fn test_top_level_scalars() {
+        let mut save_file = get_test_obj(
+            "EU4txt
+date=1821.2.2
+player=\"FRA\"
+savegame_version={
+\tfirst=1
+}
+multi_player=no
+",
+        );
+        assert_eq!(
+            save_file.top_level_scalars(),
+            vec![
+                ("date".to_string(), "1821.2.2".to_string()),
+                ("player".to_string(), "FRA".to_string()),
+                ("multi_player".to_string(), "no".to_string()),
+            ]
+        );
+        let section = save_file.next().unwrap();
+        assert_eq!(section.get_name(), "savegame_version");
     }
 
     /// Writes a zip archive with the given entries, in order, to `path`.
