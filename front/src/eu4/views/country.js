@@ -37,8 +37,8 @@ export async function render(container, params) {
 
   const [c, monarchs, heirs, wars, provinces] = await Promise.all([
     loadCountry(tag),
-    loadRulers(tag, ['monarch', 'queen']),
-    loadRulers(tag, ['heir', 'consort']),
+    loadRulers(tag, ['monarch']),
+    loadRulers(tag, ['heir', 'queen', 'consort']),
     countryWars(tag),
     ownedProvinces(tag),
   ]);

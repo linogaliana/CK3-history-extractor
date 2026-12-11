@@ -31,6 +31,8 @@ pub struct CountryRow {
     pub adjective: Option<String>,
     pub capital: Option<u32>,
     pub government: Option<String>,
+    /// The localised name of `government`, null if the localisation has no entry for it.
+    pub government_name: Option<String>,
     pub government_rank: Option<u32>,
     pub primary_culture: Option<String>,
     /// The localised name of `primary_culture`, null if the localisation has no entry for it.
@@ -39,6 +41,8 @@ pub struct CountryRow {
     /// The localised name of `religion`, null if the localisation has no entry for it.
     pub religion_name: Option<String>,
     pub technology_group: Option<String>,
+    /// The localised name of `technology_group`, null if the localisation has no entry for it.
+    pub technology_group_name: Option<String>,
     /// The map colour as `#rrggbb`.
     pub map_color: Option<String>,
     pub is_player: bool,
@@ -115,18 +119,23 @@ fn country_row(
     let culture_name = primary_culture.as_deref().and_then(|k| localized(loc, k));
     let religion = text_field(c, history, "religion");
     let religion_name = religion.as_deref().and_then(|k| localized(loc, k));
+    let government_name = government.as_deref().and_then(|k| localized(loc, k));
+    let technology_group = text_field(c, history, "technology_group");
+    let technology_group_name = technology_group.as_deref().and_then(|k| localized(loc, k));
     CountryRow {
         tag: tag.to_string(),
         name,
         adjective,
         capital: num_field(c, history, "capital"),
         government,
+        government_name,
         government_rank: num_field(c, history, "government_rank"),
         primary_culture,
         culture_name,
         religion,
         religion_name,
-        technology_group: text_field(c, history, "technology_group"),
+        technology_group,
+        technology_group_name,
         map_color: get_map(c, "colors").and_then(map_color_hex),
         is_player: player_tag == Some(tag),
         num_of_cities: get_num(c, "num_of_cities"),

@@ -11,11 +11,11 @@ const ACCESSION_LABEL = {
   monarch_foreign_heir: 'héritier étranger',
 };
 
+// Roles in the "Héritiers et consorts" table. Only kind 'monarch' is a sovereign.
 const KIND_LABEL = {
   heir: 'Héritier',
-  consort: 'Conjoint',
-  queen: 'Souveraine',
-  monarch: 'Souverain',
+  queen: 'Reine consort',
+  consort: 'Consort',
 };
 
 // Ruler display name: the regnal name when the save has one, else the plain name.
@@ -23,20 +23,23 @@ function rulerName(r) {
   return r.monarch_name || r.name || '—';
 }
 
-// Column list for countries. Culture and religion prefer the *_name columns when the extractor provides them.
+// Column list for countries. Culture, religion, government and technology group prefer the localised
+// *_name columns when the extractor provides them.
 export async function countryColumns(p = 'c.') {
   const culture = await coalesceSql('countries', 'culture_name', 'primary_culture', p);
   const religion = await coalesceSql('countries', 'religion_name', 'religion', p);
+  const government = await coalesceSql('countries', 'government_name', 'government', p);
+  const techGroup = await coalesceSql('countries', 'technology_group_name', 'technology_group', p);
   return [
     `${p}tag`,
     `${p}name`,
     `${p}adjective`,
     `${p}capital`,
-    `${p}government`,
+    `${government} AS government`,
     `${p}government_rank`,
     `${culture} AS culture`,
     `${religion} AS religion`,
-    `${p}technology_group`,
+    `${techGroup} AS technology_group`,
     `${p}map_color`,
     `${p}is_player`,
     `${p}num_of_cities`,
@@ -52,7 +55,7 @@ export async function loadCountry(tag) {
   return rows[0] ?? null;
 }
 
-// Rulers of a country for the given kinds ('monarch', 'queen', 'heir', 'consort'), in reign order.
+// Rulers of a country for the given kinds ('monarch', 'heir', 'queen', 'consort'), in date order.
 export function loadRulers(tag, kinds) {
   const list = kinds.map((k) => sqlString(k)).join(', ');
   return query(
