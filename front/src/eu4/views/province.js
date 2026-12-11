@@ -22,10 +22,11 @@ export async function render(container, params) {
   const sid = sqlId(params.id);
   const culture = await coalesceSql('provinces', 'culture_name', 'culture', 'p.');
   const religion = await coalesceSql('provinces', 'religion_name', 'religion', 'p.');
+  const tradeGoods = await coalesceSql('provinces', 'trade_goods_name', 'trade_goods', 'p.');
 
   const [p] = await query(
     `SELECT p.id, p.name, p.owner, p.controller, ${culture} AS culture, ${religion} AS religion, ` +
-      `p.base_tax, p.base_production, p.base_manpower, p.trade_goods, p.is_city, ` +
+      `p.base_tax, p.base_production, p.base_manpower, ${tradeGoods} AS trade_goods, p.is_city, ` +
       `ow.name AS owner_name, ct.name AS controller_name ` +
       `FROM provinces p ` +
       `LEFT JOIN countries ow ON ow.tag = p.owner ` +

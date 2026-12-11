@@ -27,7 +27,7 @@ export async function render(container) {
   const tag = meta.player_tag || null;
   const [country, monarchs, wars, largest] = await Promise.all([
     tag ? loadCountry(tag) : null,
-    tag ? loadRulers(tag, ['monarch', 'queen']) : [],
+    tag ? loadRulers(tag, ['monarch']) : [],
     tag ? playerWars(tag) : [],
     query(
       `SELECT c.tag, c.name, c.num_of_cities FROM countries c ` +
