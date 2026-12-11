@@ -12,18 +12,21 @@ const MANUAL_BUNDLES = {
 // Set by configureTables() before the first query (the game module provides them).
 let TABLES = [];
 let OPTIONAL_TABLES = new Set();
+// Folder holding the Parquet files of the current game, e.g. 'data/ck3/' (legacy layout: 'data/').
+let BASE_PATH = 'data/';
 
 const DATA_HINT =
   "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
-  'avec --parquet front/public/data ' +
-  '(ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction), puis rechargez la page.';
+  'avec --parquet front/public/data/<jeu> (<jeu> = ck3 ou eu4, ex. ' +
+  'ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction), puis rechargez la page.';
 
 let connectionPromise = null;
 
-// Sets the tables to register. Must be called before the first query.
-export function configureTables(tables, optionalTables) {
+// Sets the tables to register and the folder they are read from. Must be called before the first query.
+export function configureTables(tables, optionalTables, basePath = 'data/') {
   TABLES = [...tables];
   OPTIONAL_TABLES = new Set(optionalTables);
+  BASE_PATH = basePath;
 }
 
 async function openDatabase() {
@@ -37,7 +40,7 @@ async function openDatabase() {
 async function setup() {
   const db = await openDatabase();
   for (const name of TABLES) {
-    const url = new URL(`data/${name}.parquet`, window.location.href).href;
+    const url = new URL(`${BASE_PATH}${name}.parquet`, window.location.href).href;
     try {
       await db.registerFileURL(`${name}.parquet`, url, duckdb.DuckDBDataProtocol.HTTP, false);
     } catch (err) {

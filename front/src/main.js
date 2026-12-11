@@ -3,13 +3,20 @@ import { configureTables } from './core/db.js';
 import { h, loading, errorBox } from './core/ui.js';
 
 // One module per game; each exports TABLES, OPTIONAL_TABLES, resolveRoute, buildSidebar and FOOTER_TEXT.
+// Each game's Parquet files live in data/<key>/ and its game.json says {"game": "<key>"}.
 const GAMES = {
-  ck3: () => import('./ck3/app.js'),
-  eu4: () => import('./eu4/app.js'),
+  ck3: { label: 'Crusader Kings III', load: () => import('./ck3/app.js') },
+  eu4: { label: 'Europa Universalis IV', load: () => import('./eu4/app.js') },
 };
+
+// localStorage key remembering the last game chosen in the selector.
+const STORAGE_KEY = 'chronique-game';
 
 // The game module in use, set at startup before any route is rendered.
 let game = null;
+// Key of the game in use, and the list of games found (key -> base path of its data).
+let currentGame = null;
+let availableGames = new Map();
 
 function safeDecode(s) {
   try {
@@ -29,15 +36,54 @@ function splitHash(hash) {
   return { segs, search };
 }
 
-// Detects the dataset's game from data/game.json. Missing or unreadable file means CK3 (older datasets have none).
-async function detectGame() {
+// Reads the "game" field of a game.json file. Returns null when the file is missing or unreadable.
+// In Vite dev mode a missing file answers with index.html (status 200), so a parse error means "no file".
+async function readGameKey(url) {
   try {
-    const response = await fetch(new URL('data/game.json', window.location.href).href);
-    if (!response.ok) return 'ck3';
+    const response = await fetch(new URL(url, window.location.href).href);
+    if (!response.ok) return null;
     const data = await response.json();
-    return data?.game === 'eu4' ? 'eu4' : 'ck3';
+    return typeof data?.game === 'string' ? data.game : null;
   } catch {
-    return 'ck3';
+    return null;
+  }
+}
+
+// Finds the games whose folder data/<key>/ holds a matching game.json.
+// Falls back to the legacy layout (tables directly in data/) when none is found.
+async function discoverGames() {
+  const keys = Object.keys(GAMES);
+  const keyPerGame = await Promise.all(keys.map((key) => readGameKey(`data/${key}/game.json`)));
+  const found = new Map();
+  keys.forEach((key, i) => {
+    if (keyPerGame[i] === key) found.set(key, `data/${key}/`);
+  });
+  if (found.size > 0) return found;
+
+  // Legacy layout: data/game.json says eu4 for the old EU4 datasets; anything else (or no file) means CK3.
+  const legacyGame = (await readGameKey('data/game.json')) === 'eu4' ? 'eu4' : 'ck3';
+  return new Map([[legacyGame, 'data/']]);
+}
+
+// Chooses the game: ?game= in the page URL, then the last choice, then the first available game.
+function chooseGame(games) {
+  const fromUrl = new URLSearchParams(window.location.search).get('game');
+  if (fromUrl && games.has(fromUrl)) return fromUrl;
+  let stored = null;
+  try {
+    stored = localStorage.getItem(STORAGE_KEY);
+  } catch {
+    // Storage may be unavailable (privacy settings): fall through to the first game.
+  }
+  if (stored && games.has(stored)) return stored;
+  return games.keys().next().value;
+}
+
+function rememberGame(key) {
+  try {
+    localStorage.setItem(STORAGE_KEY, key);
+  } catch {
+    // Not critical: the choice just will not persist.
   }
 }
 
@@ -69,6 +115,25 @@ async function renderRoute() {
   }
 }
 
+// Game selector, shown only when more than one game is available. Changing it reloads the page.
+function buildGameSelect() {
+  const select = h(
+    'select',
+    {
+      class: 'game-select',
+      'aria-label': 'Jeu',
+      onchange: (event) => {
+        const key = event.currentTarget.value;
+        window.location.assign(`${window.location.pathname}?game=${encodeURIComponent(key)}#/`);
+      },
+    },
+    ...[...availableGames.keys()].map((key) =>
+      h('option', { value: key, selected: key === currentGame }, GAMES[key].label),
+    ),
+  );
+  return select;
+}
+
 function buildHeader() {
   const input = h('input', {
     type: 'search',
@@ -92,6 +157,8 @@ function buildHeader() {
     h('button', { type: 'submit' }, 'Rechercher'),
   );
 
+  const selector = availableGames.size > 1 ? [buildGameSelect()] : [];
+
   return h(
     'header',
     { class: 'site-header' },
@@ -109,6 +176,7 @@ function buildHeader() {
           h('span', { class: 'brand-sub' }, 'L’encyclopédie de votre partie'),
         ),
       ),
+      ...selector,
       form,
     ),
   );
@@ -126,10 +194,12 @@ function buildLayout() {
 }
 
 async function start() {
-  const gameName = await detectGame();
+  availableGames = await discoverGames();
+  currentGame = chooseGame(availableGames);
+  rememberGame(currentGame);
   try {
-    const gameModule = await GAMES[gameName]();
-    configureTables(gameModule.TABLES, gameModule.OPTIONAL_TABLES);
+    const gameModule = await GAMES[currentGame].load();
+    configureTables(gameModule.TABLES, gameModule.OPTIONAL_TABLES, availableGames.get(currentGame));
     game = gameModule;
   } catch (err) {
     console.error(err);
