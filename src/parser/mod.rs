@@ -86,11 +86,17 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             for (_, d) in r.as_map().into_iter() {
                 match d.as_object() {
                     SaveFileObject::Map(o) => {
-                        if o.get_name() == "dynasty_house" || o.get_name() == "dynasties" {
+                        // houses and dynasties have separate id spaces, so they must not share a map
+                        let is_house = o.get_name() == "dynasty_house";
+                        if is_house || o.get_name() == "dynasties" {
                             for (_, h) in o.into_iter() {
                                 match h {
                                     SaveFileValue::Object(o) => {
-                                        game_state.add_dynasty(o.as_map());
+                                        if is_house {
+                                            game_state.add_house(o.as_map());
+                                        } else {
+                                            game_state.add_dynasty(o.as_map());
+                                        }
                                     }
                                     _ => {
                                         continue;
@@ -204,6 +210,51 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             let r = i.parse().unwrap();
             let p = Player::from_game_object(r.as_map(), game_state);
             players.push(p);
+        }
+        "coat_of_arms" => {
+            // the section content holds the database directly, like county_manager holds counties
+            let r = i.parse().unwrap();
+            let database = r
+                .as_map()
+                .get_object_ref("coat_of_arms_manager_database")
+                .as_map();
+            for (key, coa) in database.into_iter() {
+                match coa {
+                    SaveFileValue::Object(_) => {
+                        game_state.add_coat_of_arms(
+                            key.parse::<GameId>().unwrap(),
+                            game_object::save_value_to_json(coa),
+                        );
+                    }
+                    _ => {
+                        continue;
+                    }
+                }
+            }
+        }
+        "provinces" => {
+            let r = i.parse().unwrap();
+            let r = r.as_map();
+            // the province database is either the section content itself or wrapped in a `provinces` key
+            let database = match r.get("provinces") {
+                Some(SaveFileValue::Object(SaveFileObject::Map(_))) => {
+                    r.get_object_ref("provinces").as_map()
+                }
+                _ => r,
+            };
+            for (key, province) in database.into_iter() {
+                let holding = match province {
+                    SaveFileValue::Object(SaveFileObject::Map(o)) => o.get("holding"),
+                    _ => None,
+                };
+                if let (Ok(id), Some(SaveFileValue::Object(SaveFileObject::Map(holding)))) =
+                    (key.parse::<GameId>(), holding)
+                {
+                    if let Some(SaveFileValue::String(holding_type)) = holding.get("type") {
+                        game_state.add_province_holding(id, holding_type.clone());
+                    }
+                }
+            }
         }
         "artifacts" => {
             let artifacts = i.parse().unwrap();

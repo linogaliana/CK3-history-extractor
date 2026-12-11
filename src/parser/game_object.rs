@@ -1,5 +1,7 @@
 use std::{fmt::Debug, ops::Index, rc::Rc};
 
+use serde_json::Value;
+
 use super::super::types::{HashMap, HashMapIter, RefOrRaw, Wrapper};
 
 /// A type alias for a game object id.
@@ -179,6 +181,22 @@ impl Debug for SaveFileObject {
         match self {
             SaveFileObject::Map(o) => write!(f, "Map({},{:?})", o.name, o.inner),
             SaveFileObject::Array(o) => write!(f, "Array({},{:?})", o.name, o.inner),
+        }
+    }
+}
+
+/// Converts a save file value into a JSON value without any interpretation: strings stay strings
+/// (numbers included), maps become JSON objects and arrays become JSON arrays, recursively.
+pub fn save_value_to_json(v: &SaveFileValue) -> Value {
+    match v {
+        SaveFileValue::String(s) => Value::String(s.as_str().to_owned()),
+        SaveFileValue::Object(SaveFileObject::Map(m)) => Value::Object(
+            m.into_iter()
+                .map(|(k, v)| (k.clone(), save_value_to_json(v)))
+                .collect(),
+        ),
+        SaveFileValue::Object(SaveFileObject::Array(a)) => {
+            Value::Array(a.into_iter().map(save_value_to_json).collect())
         }
     }
 }

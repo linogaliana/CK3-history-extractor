@@ -1,0 +1,680 @@
+/* ==========================================================================
+   Chronique — French Wikipedia (Vector 2022) look
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: #fff;
+  color: #202122;
+  font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* ---------- Links ---------- */
+
+a {
+  color: #3366cc;
+  text-decoration: none;
+}
+
+a:visited {
+  color: #795cb2;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+a:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
+
+.muted {
+  color: #72777d;
+}
+
+/* ---------- Headings and prose ---------- */
+
+h1,
+h2 {
+  font-family: "Linux Libertine", "Georgia", "Times", serif;
+  font-weight: normal;
+  color: #202122;
+  border-bottom: 1px solid #a2a9b1;
+  line-height: 1.3;
+  margin: 0.8em 0 0.25em;
+  padding-bottom: 0.17em;
+}
+
+h1 {
+  font-size: 1.8em;
+}
+
+h2 {
+  font-size: 1.5em;
+}
+
+h3 {
+  font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-weight: bold;
+  font-size: 1.2em;
+  color: #202122;
+  margin: 0.8em 0 0.3em;
+}
+
+p {
+  margin: 0.5em 0;
+}
+
+em {
+  font-style: italic;
+}
+
+/* ---------- Header ---------- */
+
+.site-header {
+  background: #fff;
+  border-bottom: 1px solid #a2a9b1;
+}
+
+.site-header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75em 1.25em;
+  padding: 0.5em 1em;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  color: #202122;
+  text-decoration: none;
+}
+
+.brand:hover {
+  text-decoration: none;
+}
+
+.brand-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6em;
+  height: 2.6em;
+  border: 1px solid #a2a9b1;
+  border-radius: 50%;
+  font-family: "Linux Libertine", "Georgia", "Times", serif;
+  font-size: 1.3em;
+  line-height: 1;
+  color: #54595d;
+  flex: none;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.brand-name {
+  font-family: "Linux Libertine", "Georgia", "Times", serif;
+  font-size: 1.6em;
+  color: #202122;
+}
+
+.brand-sub {
+  font-size: 0.7em;
+  color: #54595d;
+}
+
+.search {
+  display: flex;
+  flex: 0 1 22em;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.875em;
+  padding: 0.45em 0.6em;
+  color: #202122;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-right: none;
+  border-radius: 2px 0 0 2px;
+}
+
+.search input:focus {
+  outline: 1px solid #36c;
+  border-color: #36c;
+}
+
+.search button {
+  font: inherit;
+  font-size: 0.875em;
+  padding: 0.45em 0.9em;
+  color: #202122;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-radius: 0 2px 2px 0;
+  cursor: pointer;
+}
+
+.search button:hover {
+  background: #eaecf0;
+}
+
+/* ---------- Page layout: sidebar + content ---------- */
+
+.page-layout {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 2em;
+  width: 100%;
+  padding: 1.5em 1em;
+}
+
+.sidebar {
+  flex: 0 0 11em;
+  font-size: 0.875em;
+}
+
+.sidebar-heading {
+  font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 1em;
+  font-weight: bold;
+  color: #54595d;
+  border-bottom: 1px solid #c8ccd1;
+  margin: 0 0 0.4em;
+  padding-bottom: 0.2em;
+}
+
+.sidebar-heading + .sidebar-links,
+.sidebar-date {
+  margin-bottom: 1.2em;
+}
+
+.sidebar-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sidebar-links li {
+  margin: 0.3em 0;
+}
+
+.sidebar-date {
+  color: #202122;
+  padding-left: 0.2em;
+}
+
+.page {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 60em;
+}
+
+/* ---------- Article ---------- */
+
+.wiki-article {
+  margin: 0;
+}
+
+.siteSub {
+  font-size: 0.84em;
+  color: #54595d;
+  margin: -0.2em 0 0.8em;
+}
+
+.wiki-body {
+  display: flow-root;
+}
+
+.wiki-section {
+  display: block;
+}
+
+.wiki-subsection {
+  display: block;
+}
+
+.hatnote {
+  font-style: italic;
+  margin: 0.5em 0 0.5em 1.6em;
+  color: #202122;
+}
+
+.page-header {
+  margin-bottom: 1em;
+}
+
+.page-header .subtitle,
+.subtitle {
+  color: #54595d;
+  margin-top: 0.3em;
+}
+
+.breadcrumb {
+  font-size: 0.875em;
+  color: #54595d;
+  margin-bottom: 0.5em;
+}
+
+.sep {
+  margin: 0 0.4em;
+  color: #72777d;
+}
+
+.label {
+  color: #54595d;
+}
+
+/* Table of contents */
+
+.toc {
+  display: inline-block;
+  max-width: 100%;
+  margin: 1em 0;
+  padding: 0.6em 1em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  font-size: 0.95em;
+}
+
+.toc-title {
+  font-weight: bold;
+  text-align: center;
+  margin-bottom: 0.3em;
+}
+
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc li {
+  margin: 0.25em 0;
+}
+
+.tocnumber {
+  color: #54595d;
+  margin-right: 0.4em;
+}
+
+/* Infobox (floated right) */
+
+.infobox {
+  float: right;
+  clear: right;
+  width: 22em;
+  max-width: 100%;
+  margin: 0.5em 0 0.8em 1.4em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-collapse: collapse;
+  font-size: 88%;
+  line-height: 1.5;
+}
+
+.infobox caption {
+  font-weight: bold;
+  margin-bottom: 0.3em;
+}
+
+.infobox th,
+.infobox td {
+  padding: 0.2em 0.4em;
+  text-align: left;
+  vertical-align: top;
+}
+
+.infobox th[scope='row'] {
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.infobox tr + tr > th,
+.infobox tr + tr > td {
+  border-top: 1px solid #fff;
+}
+
+.infobox-title {
+  text-align: center;
+  font-weight: bold;
+  font-size: 1.15em;
+  background: #eaecf0;
+  padding: 0.35em 0.4em;
+}
+
+.infobox-subtitle {
+  text-align: center;
+  font-style: italic;
+  color: #54595d;
+}
+
+.infobox-header {
+  text-align: center;
+  font-weight: bold;
+  background: #eaecf0;
+}
+
+.infobox td.infobox-image {
+  text-align: center;
+  padding: 0.4em;
+}
+
+.infobox td.infobox-map {
+  text-align: center;
+  padding: 0.4em;
+}
+
+.locator {
+  margin: 0;
+  display: inline-block;
+}
+
+.locator canvas {
+  display: block;
+  border: 1px solid #a2a9b1;
+}
+
+.locator figcaption {
+  font-size: 0.85em;
+  color: #54595d;
+  padding-top: 0.2em;
+}
+
+.coa-wrap {
+  display: inline-block;
+  line-height: 0;
+}
+
+.coa-small {
+  vertical-align: middle;
+  margin-right: 0.3em;
+}
+
+/* Wikitable */
+
+.wikitable,
+table.data {
+  background: #f8f9fa;
+  border-collapse: collapse;
+  border: 1px solid #a2a9b1;
+  margin: 1em 0;
+  font-size: 1em;
+  max-width: 100%;
+}
+
+.wikitable caption,
+table.data caption {
+  font-weight: bold;
+  margin-bottom: 0.4em;
+  text-align: left;
+}
+
+.wikitable th,
+.wikitable td,
+table.data th,
+table.data td {
+  border: 1px solid #a2a9b1;
+  padding: 0.2em 0.4em;
+  text-align: left;
+  vertical-align: top;
+}
+
+.wikitable th,
+table.data th {
+  background: #eaecf0;
+  text-align: center;
+  font-weight: bold;
+}
+
+.wikitable.sortable-look th {
+  cursor: default;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* ---------- Inline lists, stats ---------- */
+
+.inline-list {
+  display: inline;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 1.2em;
+  margin: 0.5em 0 1em;
+}
+
+.stat {
+  display: inline;
+}
+
+.stat-label {
+  color: #202122;
+}
+
+.stat-value {
+  font-weight: bold;
+}
+
+/* ---------- Lists ---------- */
+
+.plainlist ul,
+.plainlist ol,
+ul.plainlist,
+ol.plainlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.columns ul,
+ul.columns {
+  columns: 3 14em;
+  margin: 0.5em 0;
+  padding-left: 1.6em;
+}
+
+.result-list,
+.character-list {
+  margin: 0.5em 0;
+  padding-left: 1.6em;
+}
+
+.result-list li,
+.character-list li {
+  margin: 0.25em 0;
+}
+
+.result-context {
+  font-size: 0.875em;
+  color: #54595d;
+}
+
+.col-num {
+  text-align: right;
+}
+
+/* ---------- Legacy layout helpers: plain block flow ---------- */
+
+.grid,
+.two-col {
+  display: block;
+}
+
+.card {
+  display: block;
+}
+
+.two-col > * {
+  min-width: 0;
+}
+
+/* ---------- Timeline (plain) ---------- */
+
+ol.timeline {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.timeline > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0 1rem;
+  padding-bottom: 0.8em;
+}
+
+ol.timeline .timeline-date {
+  grid-column: 1;
+  text-align: right;
+  color: #54595d;
+}
+
+ol.timeline .timeline-body {
+  grid-column: 2;
+  min-width: 0;
+}
+
+/* ---------- Skills (plain bars) ---------- */
+
+.skills {
+  display: grid;
+  gap: 0.4em;
+}
+
+.skill {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.skill-name {
+  color: #54595d;
+}
+
+.skill-bar {
+  height: 0.5em;
+  background: #eaecf0;
+  border: 1px solid #c8ccd1;
+  overflow: hidden;
+}
+
+.skill-fill {
+  height: 100%;
+  background: #3366cc;
+}
+
+/* ---------- States ---------- */
+
+.loading {
+  text-align: center;
+  padding: 2em 0;
+  color: #54595d;
+}
+
+.error {
+  margin: 1em 0;
+  padding: 0.75em 1em;
+  background: #fee7e6;
+  border: 1px solid #d33;
+  border-radius: 2px;
+  color: #202122;
+}
+
+/* ---------- Footer ---------- */
+
+.site-footer {
+  flex: none;
+  padding: 1em;
+  border-top: 1px solid #a2a9b1;
+  font-size: 0.75em;
+  color: #54595d;
+}
+
+/* ---------- Responsive: sidebar moves above content ---------- */
+
+@media (max-width: 720px) {
+  .site-header-inner {
+    gap: 0.6em;
+  }
+
+  .search {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .page-layout {
+    flex-direction: column;
+    gap: 1em;
+  }
+
+  .sidebar {
+    flex: none;
+    width: 100%;
+  }
+
+  .page {
+    max-width: none;
+    width: 100%;
+  }
+
+  .infobox {
+    float: none;
+    clear: none;
+    width: 100%;
+    margin: 0 0 1em;
+  }
+
+  ol.timeline > li {
+    grid-template-columns: 1fr;
+  }
+
+  ol.timeline .timeline-date,
+  ol.timeline .timeline-body {
+    grid-column: 1;
+  }
+
+  ol.timeline .timeline-date {
+    text-align: left;
+  }
+
+  .skill {
+    grid-template-columns: 6.5rem 1fr;
+  }
+}

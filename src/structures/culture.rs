@@ -10,7 +10,7 @@ use super::{
         parser::{GameId, GameObjectMap, GameState, GameString},
         types::{OneOrMany, Wrapper, WrapperMut},
     },
-    serialize_array, DummyInit, GameObjectDerived, Shared,
+    get_save_color, rgb_hex, serialize_array, DummyInit, GameObjectDerived, Shared,
 };
 
 /// A struct representing a culture in the game
@@ -25,6 +25,7 @@ pub struct Culture {
     parents: Vec<Shared<Culture>>,
     traditions: Vec<GameString>,
     language: Option<GameString>,
+    color: Option<[u8; 3]>,
     depth: usize,
 }
 
@@ -75,12 +76,14 @@ impl DummyInit for Culture {
             children: Vec::new(),
             traditions: Vec::new(),
             language: None,
+            color: None,
             id: id,
             depth: 0,
         }
     }
 
     fn init(&mut self, base: &GameObjectMap, game_state: &mut GameState) {
+        self.color = get_save_color(base);
         get_parents(&mut self.parents, &base, self.id, game_state);
         get_traditions(&mut self.traditions, &base);
         self.name = Some(base.get("name").unwrap().as_string());
@@ -140,7 +143,7 @@ impl Serialize for Culture {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Culture", 10)?;
+        let mut state = serializer.serialize_struct("Culture", 11)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("name", &self.name)?;
         state.serialize_field("ethos", &self.ethos)?;
@@ -153,6 +156,7 @@ impl Serialize for Culture {
         state.serialize_field("children", &children)?;
         state.serialize_field("traditions", &self.traditions)?;
         state.serialize_field("language", &self.language)?;
+        state.serialize_field("color", &self.color.map(rgb_hex))?;
         state.end()
     }
 }

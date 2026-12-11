@@ -1,0 +1,6 @@
+/* Character view: page-specific styles. Shared article styles live in style.css. */
+
+.wiki-article .character-nick {
+  font-style: italic;
+  font-weight: normal;
+}

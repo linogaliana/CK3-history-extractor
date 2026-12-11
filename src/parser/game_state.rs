@@ -2,7 +2,8 @@ use super::{
     super::{
         display::{Localizable, Localizer},
         structures::{
-            Artifact, Character, Culture, DerivedRef, DummyInit, Dynasty, Faith, Memory, Title,
+            Artifact, Character, Culture, DerivedRef, DummyInit, Dynasty, Faith, GameObjectDerived,
+            Memory, Title,
         },
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
@@ -10,6 +11,11 @@ use super::{
 };
 
 use serde::Serialize;
+use serde_json::{json, Value};
+
+use crate::parquet_export::{rows_from_map, write_table};
+
+use std::{error::Error, fs, path::Path};
 
 /// Returns a reference to the object with the given key in the map, or inserts a dummy object if it does not exist and returns a reference to that.
 fn get_or_insert_dummy<T: DummyInit>(
@@ -50,6 +56,8 @@ pub struct GameState {
     cultures: HashMap<GameId, Shared<Culture>>,
     /// A dynasty id->Dynasty transform
     dynasties: HashMap<GameId, Shared<Dynasty>>,
+    /// A house id->House transform. Houses use the same struct as dynasties but a separate id space.
+    houses: HashMap<GameId, Shared<Dynasty>>,
     /// A memory id->Memory transform
     memories: HashMap<GameId, Shared<Memory>>,
     /// A artifact id->Artifact transform
@@ -64,6 +72,18 @@ pub struct GameState {
     current_year: Option<u32>,
     /// The date from which data should be considered
     offset_date: Option<u32>,
+    /// A coat of arms id->coat of arms JSON document, exported as its own table and not part of the JSON extract
+    #[serde(skip)]
+    coats_of_arms: HashMap<GameId, Value>,
+    /// House key->(prefix loc key, name loc key) read from the game files, not part of the extract
+    #[serde(skip)]
+    house_names: HashMap<String, (Option<String>, String)>,
+    /// Province id->holding type (e.g. `city_holding`) from the save's provinces section, exported as provinces.parquet
+    #[serde(skip)]
+    province_holdings: HashMap<GameId, GameString>,
+    /// Barony key->province id read from the game files, exported as provinces.parquet
+    #[serde(skip)]
+    barony_provinces: HashMap<String, GameId>,
 }
 
 impl GameState {
@@ -75,6 +95,7 @@ impl GameState {
             faiths: HashMap::default(),
             cultures: HashMap::default(),
             dynasties: HashMap::default(),
+            houses: HashMap::default(),
             memories: HashMap::default(),
             artifacts: HashMap::default(),
             traits_lookup: Vec::new(),
@@ -82,7 +103,63 @@ impl GameState {
             current_date: None,
             current_year: None,
             offset_date: None,
+            coats_of_arms: HashMap::default(),
+            house_names: HashMap::default(),
+            province_holdings: HashMap::default(),
+            barony_provinces: HashMap::default(),
         }
+    }
+
+    /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
+    pub fn add_house_definitions(&mut self, defs: HashMap<String, (Option<String>, String)>) {
+        self.house_names.extend(defs);
+    }
+
+    /// Adds the holding type of a province from the save's provinces section
+    pub fn add_province_holding(&mut self, id: GameId, holding: GameString) {
+        self.province_holdings.insert(id, holding);
+    }
+
+    /// Adds the landed titles read from the game files: barony key -> province id is stored, and every
+    /// title whose key has a default colour in `title_colors` gets it (the colour from the save still wins when serialized).
+    /// Must be called after the save sections are processed, so that the titles exist.
+    pub fn add_landed_title_data(
+        &mut self,
+        barony_provinces: HashMap<String, GameId>,
+        title_colors: HashMap<String, String>,
+    ) {
+        for (_, title) in self.titles.iter() {
+            let key = title.get_internal().get_key();
+            if let Some(hex) = key.and_then(|k| title_colors.get(k.as_str())) {
+                title.get_internal_mut().set_default_color(hex.clone());
+            }
+        }
+        self.barony_provinces = barony_provinces;
+    }
+
+    /// Sets the liege of every vassal that has none yet, using the vassal contracts of each liege.
+    /// Must be called after the save sections are processed, so that the vassal contracts are resolved.
+    pub fn link_vassals_to_lieges(&mut self) {
+        for (_, liege) in self.characters.iter() {
+            let liege_id = liege.get_internal().get_id();
+            // collected first so the borrow of the liege is released before the vassals are mutated
+            let vassals = liege.get_internal().get_vassal_refs();
+            for vassal in vassals {
+                let mut v = match vassal.try_get_internal_mut() {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+                if v.get_id() == liege_id || v.has_liege() {
+                    continue;
+                }
+                v.set_liege(liege.clone());
+            }
+        }
+    }
+
+    /// Gets the game file definition (prefix loc key, name loc key) of a house by its key
+    pub fn get_house_definition(&self, key: &str) -> Option<&(Option<String>, String)> {
+        self.house_names.get(key)
     }
 
     /// Add a lookup table for traits
@@ -163,6 +240,16 @@ impl GameState {
         get_or_insert_dummy(&mut self.dynasties, key)
     }
 
+    /// Get a house by key
+    pub fn get_house(&mut self, key: &GameId) -> Shared<Dynasty> {
+        get_or_insert_dummy(&mut self.houses, key)
+    }
+
+    /// Get a house by key without inserting a dummy if it is unknown
+    pub fn find_house(&self, key: &GameId) -> Option<Shared<Dynasty>> {
+        self.houses.get(key).cloned()
+    }
+
     /// Get a memory by key
     pub fn get_memory(&mut self, key: &GameId) -> Shared<Memory> {
         get_or_insert_dummy(&mut self.memories, key)
@@ -212,6 +299,18 @@ impl GameState {
         get_or_insert_dummy_from_value(&mut self.dynasties, value)
             .get_internal_mut()
             .init(value, self);
+    }
+
+    /// Add a house to the game state
+    pub fn add_house(&mut self, value: &GameObjectMap) {
+        get_or_insert_dummy_from_value(&mut self.houses, value)
+            .get_internal_mut()
+            .init(value, self);
+    }
+
+    /// Add a coat of arms (as its JSON document) to the game state
+    pub fn add_coat_of_arms(&mut self, id: GameId, coa: Value) {
+        self.coats_of_arms.insert(id, coa);
     }
 
     /// Add a memory to the game state
@@ -301,6 +400,93 @@ impl GameState {
     pub fn get_title_iter(&self) -> HashMapIter<GameId, Shared<Title>> {
         self.titles.iter()
     }
+
+    /// Writes every entity table of the game state as a Parquet file into `dir`.
+    pub fn write_parquet(&self, dir: &Path) -> Result<(), Box<dyn Error>> {
+        fs::create_dir_all(dir)?;
+        write_table(
+            &dir.join("characters.parquet"),
+            rows_from_map(self.characters.iter()),
+        )?;
+        write_table(&dir.join("titles.parquet"), rows_from_map(self.titles.iter()))?;
+        write_table(&dir.join("faiths.parquet"), rows_from_map(self.faiths.iter()))?;
+        write_table(
+            &dir.join("cultures.parquet"),
+            rows_from_map(self.cultures.iter()),
+        )?;
+        write_table(
+            &dir.join("dynasties.parquet"),
+            rows_from_map(self.dynasties.iter()),
+        )?;
+        write_table(
+            &dir.join("houses.parquet"),
+            rows_from_map(self.houses.iter()),
+        )?;
+        write_table(
+            &dir.join("memories.parquet"),
+            rows_from_map(self.memories.iter()),
+        )?;
+        write_table(
+            &dir.join("artifacts.parquet"),
+            rows_from_map(self.artifacts.iter()),
+        )?;
+        // one row per province known from the save or from the game files, barony_id is the title whose key is the barony key
+        let title_ids: HashMap<String, GameId> = self
+            .titles
+            .iter()
+            .filter_map(|(id, title)| {
+                title
+                    .get_internal()
+                    .get_key()
+                    .map(|key| (key.as_str().to_owned(), *id))
+            })
+            .collect();
+        let mut barony_of: HashMap<GameId, GameId> = HashMap::default();
+        for (barony_key, province) in self.barony_provinces.iter() {
+            if let Some(id) = title_ids.get(barony_key) {
+                barony_of.insert(*province, *id);
+            }
+        }
+        let mut province_ids: Vec<GameId> = self
+            .province_holdings
+            .keys()
+            .copied()
+            .chain(self.barony_provinces.values().copied())
+            .collect();
+        province_ids.sort_unstable();
+        province_ids.dedup();
+        let provinces: Vec<Value> = province_ids
+            .iter()
+            .map(|id| {
+                json!({
+                    "id": id,
+                    "barony_id": barony_of.get(id),
+                    "holding": self.province_holdings.get(id).map(|h| h.as_str()),
+                })
+            })
+            .collect();
+        write_table(&dir.join("provinces.parquet"), provinces)?;
+        let coats_of_arms: Vec<Value> = self
+            .coats_of_arms
+            .iter()
+            .map(|(id, coa)| json!({"id": id, "coa": coa.to_string()}))
+            .collect();
+        write_table(&dir.join("coats_of_arms.parquet"), coats_of_arms)?;
+        let traits: Vec<Value> = self
+            .traits_lookup
+            .iter()
+            .enumerate()
+            .map(|(index, name)| json!({"id": index, "name": name.as_str()}))
+            .collect();
+        write_table(&dir.join("traits.parquet"), traits)?;
+        let meta = vec![json!({
+            "current_date": self.get_current_date(),
+            "current_year": self.current_year,
+            "offset_date": self.offset_date,
+        })];
+        write_table(&dir.join("meta.parquet"), meta)?;
+        Ok(())
+    }
 }
 
 impl Localizable for GameState {
@@ -319,6 +505,9 @@ impl Localizable for GameState {
         }
         for (_, dynasty) in &mut self.dynasties {
             dynasty.get_internal_mut().localize(localization);
+        }
+        for (_, house) in &mut self.houses {
+            house.get_internal_mut().localize(localization);
         }
         for (_, memory) in &mut self.memories {
             memory.get_internal_mut().localize(localization);

@@ -1,0 +1,233 @@
+/* Lineage page: Wikipedia-style ruler table and family tree. Every selector is scoped to .lineage-view. */
+
+.lineage-view .wiki-article + .wiki-article {
+  margin-top: 3rem;
+}
+
+.lineage-view .sub {
+  display: block;
+  font-size: 0.85em;
+  color: #54595d;
+  line-height: 1.35;
+}
+
+/* ---------- Ruler table (uses the global .wikitable look) ---------- */
+
+.lineage-view .table-scroll {
+  clear: both;
+  overflow-x: auto;
+}
+
+.lineage-view table.wikitable {
+  width: 100%;
+  min-width: 720px;
+  font-size: 0.95em;
+}
+
+.lineage-view table.wikitable td {
+  vertical-align: top;
+  text-align: left;
+}
+
+.lineage-view table.wikitable tbody tr.current td {
+  background: #fef6e7;
+}
+
+.lineage-view table.wikitable .col-num {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.lineage-view table.wikitable .nick {
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+/* ---------- Family tree (pure CSS org chart) ---------- */
+
+.lineage-view .tree-scroll {
+  overflow-x: auto;
+  text-align: center;
+  padding: 0.5rem 0 1rem;
+}
+
+.lineage-view .tree {
+  display: inline-block;
+  text-align: center;
+}
+
+.lineage-view .tree ul {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding: 20px 0 0;
+  list-style: none;
+  position: relative;
+}
+
+.lineage-view .tree > ul {
+  padding-top: 0;
+}
+
+.lineage-view .tree li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 20px 6px 0;
+}
+
+.lineage-view .tree > ul > li {
+  padding-top: 0;
+}
+
+.lineage-view .tree li::before,
+.lineage-view .tree li::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 50%;
+  height: 20px;
+  border-top: 1px solid #a2a9b1;
+}
+
+.lineage-view .tree li::after {
+  right: auto;
+  left: 50%;
+  border-left: 1px solid #a2a9b1;
+}
+
+.lineage-view .tree > ul > li::before,
+.lineage-view .tree > ul > li::after {
+  display: none;
+}
+
+.lineage-view .tree li:only-child {
+  padding-top: 0;
+}
+
+.lineage-view .tree li:only-child::before,
+.lineage-view .tree li:only-child::after {
+  display: none;
+}
+
+.lineage-view .tree li:first-child::before,
+.lineage-view .tree li:last-child::after {
+  border: 0 none;
+}
+
+.lineage-view .tree li:last-child::before {
+  border-right: 1px solid #a2a9b1;
+}
+
+.lineage-view .tree ul ul::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: 20px;
+  border-left: 1px solid #a2a9b1;
+}
+
+/* Person boxes */
+
+.lineage-view .person {
+  position: relative;
+  width: max-content;
+  max-width: 200px;
+  min-width: 7.5rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #f8f9fa;
+  color: #202122;
+  font-size: 0.9em;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.lineage-view .person.ruler {
+  border: 1px solid #fc3;
+  background: #fef6e7;
+}
+
+.lineage-view .person.person-ancestor {
+  background: #ffffff;
+  color: #54595d;
+}
+
+.lineage-view .person-name {
+  font-weight: 600;
+}
+
+.lineage-view .person.ruler .person-name {
+  font-weight: 700;
+}
+
+.lineage-view .person-ordinal {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: #54595d;
+}
+
+.lineage-view .person-nick,
+.lineage-view .person-life,
+.lineage-view .person-reign,
+.lineage-view .person-note {
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+.lineage-view .person-reign {
+  font-weight: 600;
+  color: #202122;
+}
+
+.lineage-view .person-spouse {
+  margin: 0.25rem 0 0;
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+/* ---------- Search results ---------- */
+
+/* search results */
+
+.search-result-title {
+  font-size: 1.1em;
+}
+
+.search-result-desc {
+  margin-top: 0.1em;
+  font-size: 0.875em;
+  color: #72777d;
+  line-height: 1.4;
+}
+
+.result-list li {
+  margin-bottom: 0.6em;
+}
+
+.titles-search {
+  display: block;
+  width: 100%;
+  max-width: 36em;
+  margin: 0.5em 0 1em;
+  padding: 0.4em 0.6em;
+  font: inherit;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+}
+
+.titles-search:focus {
+  outline: none;
+  border-color: #3366cc;
+  box-shadow: inset 0 0 0 1px #3366cc;
+}
+
+.lineage-view .lineage-clear {
+  clear: both;
+}

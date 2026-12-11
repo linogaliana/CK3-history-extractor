@@ -1,0 +1,73 @@
+/* Chronicle page: per-reign details and realm maps. Every selector is scoped to .chronicle-view. */
+
+.chronicle-view .chronicle-block {
+  margin: 0.4em 0 0.6em;
+}
+
+.chronicle-view .chronicle-label {
+  font-weight: 600;
+}
+
+.chronicle-view .chronicle-block ul {
+  margin: 0.2em 0 0;
+  padding-left: 1.4em;
+}
+
+.chronicle-view .chronicle-table {
+  overflow-x: auto;
+}
+
+.chronicle-view .chronicle-table table.wikitable {
+  width: 100%;
+  min-width: 420px;
+}
+
+.chronicle-view .outcome-won {
+  color: #14866d;
+  font-weight: 600;
+}
+
+.chronicle-view .outcome-lost {
+  color: #d33;
+  font-weight: 600;
+}
+
+.chronicle-view .outcome-ongoing {
+  color: #72777d;
+  font-style: italic;
+}
+
+/* Realm maps of a reign: start and end side by side, wrapping on narrow screens. */
+.chronicle-view .chronicle-maps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1em;
+  margin: 0.4em 0 0.6em;
+}
+
+.chronicle-view .chronicle-map {
+  flex: 0 1 300px;
+  max-width: 100%;
+}
+
+.chronicle-view .chronicle-map-legend {
+  list-style: none;
+  margin: 0.3em 0 0;
+  padding: 0;
+  font-size: 0.8em;
+  color: #54595d;
+}
+
+.chronicle-view .chronicle-map-legend li {
+  display: inline-block;
+  margin-right: 0.8em;
+}
+
+.chronicle-view .chronicle-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.3em;
+  vertical-align: -0.1em;
+  border: 1px solid #c8ccd1;
+}

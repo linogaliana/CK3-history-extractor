@@ -1,9 +1,27 @@
 use serde::Serialize;
 
 use super::{
-    parser::{GameId, GameObjectMap, GameState, GameString},
+    parser::{GameId, GameObjectMap, GameState, GameString, SaveFileObject, SaveFileValue},
     types::{Shared, Wrapper},
 };
+
+/// Reads the `color = rgb { r g b }` of a save object, None if it has no color or the channels are not integers.
+pub fn get_save_color(base: &GameObjectMap) -> Option<[u8; 3]> {
+    let channels = match base.get("color")? {
+        SaveFileValue::Object(SaveFileObject::Array(channels)) => channels,
+        _ => return None,
+    };
+    let channel = |i: usize| match channels.get_index(i)? {
+        SaveFileValue::String(s) => s.parse::<u8>().ok(),
+        _ => None,
+    };
+    Some([channel(0)?, channel(1)?, channel(2)?])
+}
+
+/// Formats a colour as `#rrggbb`.
+pub fn rgb_hex(color: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
+}
 
 /// A submodule that provides the [Player] object.
 mod player;

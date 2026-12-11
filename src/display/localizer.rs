@@ -51,7 +51,11 @@ fn handle_stack(
     result: &mut String,
 ) {
     // sanity check?
-    if start > result.len() || *end > result.len() {
+    if start > result.len()
+        || *end > result.len()
+        || !result.is_char_boundary(start)
+        || !result.is_char_boundary(*end)
+    {
         return;
     }
     //TODO add more handling, will improve the accuracy of localization, especially for memories
@@ -137,7 +141,8 @@ fn resolve_stack(str: &GameString) -> GameString {
                     }
                 }
             }
-            ind += 1;
+            // byte offset, since it is used to slice `value`
+            ind += c.len_utf8();
         }
     }
     return GameString::wrap(value);
@@ -211,14 +216,18 @@ impl Localizer {
                                 //Removing trait_? good idea because the localisation isnt consistent enough with trait names
                                 //Removing _name though... controversial. Possibly a bad idea
                                 //MAYBE only do this in certain files, but how to determine which are important? Pdx can change the format at any time
-                                key = key
+                                let trimmed = key
                                     .trim_start_matches("trait_")
                                     .trim_end_matches("_name")
                                     .to_string();
-                                self.data.insert(
-                                    mem::take(&mut key),
-                                    GameString::wrap(mem::take(&mut value)),
-                                );
+                                let value = GameString::wrap(mem::take(&mut value));
+                                // Also keep the exact key: trimming can make two keys
+                                // collide (e.g. "x_track_name" and "x_track").
+                                if trimmed != key {
+                                    self.data.insert(mem::take(&mut key), value.clone());
+                                }
+                                key.clear();
+                                self.data.insert(trimmed, value);
                             } else {
                                 key.clear()
                             }
@@ -294,6 +303,19 @@ impl Localizer {
             return res;
         }
     }
+
+    /// Localizes the first of `keys` that exists in the localization data.
+    /// If none of the keys exist, the last key is localized instead, so the demangling
+    /// fallback of [Localizer::localize] applies to it. For this reason the plain key
+    /// should be passed last. `keys` must not be empty.
+    pub fn localize_first(&mut self, keys: &[&str]) -> GameString {
+        for k in keys {
+            if self.data.contains_key(*k) {
+                return self.localize(k);
+            }
+        }
+        self.localize(keys[keys.len() - 1])
+    }
 }
 
 /// A trait that allows an object to be localized.
@@ -346,9 +368,24 @@ mod tests {
     }
 
     #[test]
+    fn test_non_ascii_before_call() {
+        let input = "Né à Dublin [GetTrait(trait_test).GetName()] é";
+        let result = resolve_stack(&GameString::wrap(input.to_owned()));
+        assert_eq!(result.as_str(), "Né à Dublin Trait test é");
+    }
+
+    #[test]
     fn test_really_nasty() {
         let input = "[GetTrait(trait_test).GetName()]";
         let result = resolve_stack(&GameString::wrap(input.to_owned()));
         assert_eq!(result.as_str(), "Trait test");
+    }
+
+    #[test]
+    fn test_localize_first() {
+        let mut localizer = Localizer::new();
+        localizer.data.insert("warfare_legacy_track_name".to_string(), GameString::wrap("Guerre".to_owned()));
+        assert_eq!(localizer.localize_first(&["warfare_legacy_track_name", "warfare_legacy"]).as_str(), "Guerre");
+        assert_eq!(localizer.localize_first(&["foo_track_name", "foo_bar"]).as_str(), "Foo bar");
     }
 }

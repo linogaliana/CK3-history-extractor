@@ -1,0 +1,222 @@
+/* ---------- Carte du monde ---------- */
+
+.map-wrap {
+  margin: 0.5em 0 1em;
+}
+
+/* Thumb box: the map sits in a bordered frame spanning the article width. */
+.map-thumb {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 0.5em;
+  padding: 3px;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+}
+
+.map-viewport {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  max-height: 75vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: #2b4a5e;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.map-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.map-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.map-stage > img,
+.map-stage > canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.map-tooltip {
+  position: absolute;
+  z-index: 2;
+  max-width: 16rem;
+  padding: 0.3em 0.5em;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+  font-size: 0.85rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.map-tooltip.is-hidden {
+  display: none;
+}
+
+.map-tooltip strong {
+  font-weight: bold;
+}
+
+.map-thumb .thumbcaption {
+  margin: 0.4em 0.2em 0;
+  font-size: 0.85rem;
+  color: #54595d;
+}
+
+/* Legend: the largest groups by pixel count. */
+.map-legend {
+  list-style: none;
+  margin: 0.6em 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.25em 1rem;
+  font-size: 0.9rem;
+}
+
+.map-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border: 1px solid #a2a9b1;
+}
+
+/* Légende section of the non-Évolution pages: the swatch column is only as wide as the swatch. */
+.map-legend-table td:first-child {
+  width: 1.2em;
+  padding-right: 0;
+}
+
+.map-legend-table .map-swatch {
+  margin-right: 0;
+}
+
+/* Évolution control row: year slider, year and play/pause, shown above the map. */
+.map-timeline {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 0 0 0.5em;
+  padding: 0.4em 0.6em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  font-size: 0.85rem;
+}
+
+.map-timeline[hidden] {
+  display: none;
+}
+
+.map-year-range {
+  flex: 1;
+  min-width: 0;
+}
+
+.map-year {
+  min-width: 3.5em;
+  text-align: right;
+  font-weight: bold;
+  font-size: 1.3em;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.map-play {
+  font: inherit;
+  padding: 0.2em 0.7em;
+  white-space: nowrap;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  color: #0645ad;
+  cursor: pointer;
+}
+
+.map-play:hover {
+  background: #eaecf0;
+}
+
+.map-play:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
+
+/* Évolution grouping toggle (realms / houses): two small buttons, the active one bold. */
+.map-sub {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.map-sub[hidden] {
+  display: none;
+}
+
+.map-sub-btn {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.2em 0.7em;
+  white-space: nowrap;
+  background: #f8f9fa;
+  border: none;
+  border-left: 1px solid #a2a9b1;
+  color: #0645ad;
+  cursor: pointer;
+}
+
+.map-sub-btn:first-child {
+  border-left: none;
+}
+
+.map-sub-btn:hover {
+  background: #eaecf0;
+}
+
+.map-sub-btn.is-active,
+.map-sub-btn[aria-pressed='true'] {
+  background: #fff;
+  color: #202122;
+  font-weight: bold;
+}
+
+.map-sub-btn:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: -2px;
+}
+
+/* Notice box shown when the map cannot be loaded. */
+.map-notice {
+  padding: 0.6em 0.9em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-left: 5px solid #36c;
+  font-size: 0.9rem;
+}
+
+.map-notice p {
+  margin: 0.3em 0;
+}
+
+.map-command {
+  margin: 0.4em 0;
+  padding: 0.4em 0.6em;
+  background: #fff;
+  border: 1px solid #c8ccd1;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 0.85rem;
+}

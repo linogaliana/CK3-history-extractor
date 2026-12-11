@@ -7,7 +7,7 @@ use super::{
         parser::{GameId, GameObjectArray, GameObjectMap, GameState, GameString},
         types::{Wrapper, WrapperMut},
     },
-    Character, DerivedRef, DummyInit, GameObjectDerived, Shared,
+    get_save_color, rgb_hex, Character, DerivedRef, DummyInit, GameObjectDerived, Shared,
 };
 
 /// A struct representing a faith in the game
@@ -18,6 +18,7 @@ pub struct Faith {
     head: Option<Shared<Character>>,
     fervor: f32,
     doctrines: Vec<GameString>,
+    color: Option<[u8; 3]>,
     depth: usize,
 }
 
@@ -67,12 +68,14 @@ impl DummyInit for Faith {
             head: None, //trying to create a dummy character here caused a fascinating stack overflow because of infinite recursion
             fervor: 0.0,
             doctrines: Vec::new(),
+            color: None,
             id: id,
             depth: 0,
         }
     }
 
     fn init(&mut self, base: &GameObjectMap, game_state: &mut GameState) {
+        self.color = get_save_color(base);
         let doctrines_array = base.get("doctrine").unwrap().as_object().as_array();
         get_tenets(&mut self.tenets, doctrines_array);
         self.head.clone_from(&get_head(&base, game_state));
@@ -102,7 +105,7 @@ impl Serialize for Faith {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Faith", 6)?;
+        let mut state = serializer.serialize_struct("Faith", 7)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("name", &self.name)?;
         state.serialize_field("tenets", &self.tenets)?;
@@ -112,6 +115,7 @@ impl Serialize for Faith {
         }
         state.serialize_field("fervor", &self.fervor)?;
         state.serialize_field("doctrines", &self.doctrines)?;
+        state.serialize_field("color", &self.color.map(rgb_hex))?;
         state.end()
     }
 }

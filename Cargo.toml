@@ -37,6 +37,8 @@ keyvalues-parser = "0.2.0"
 human-panic = "=2.0.2"
 clap = "4.5.21"
 clap_derive = "4.5.18"
+arrow-json = "60.2.0"
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd"] }
 
 [dev-dependencies]
 tempfile = "3.14.0"

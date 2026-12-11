@@ -13,7 +13,8 @@ use super::{
         parser::{GameId, GameObjectMap, GameState, GameString, SaveFileObject, SaveFileValue},
         types::{OneOrMany, Wrapper, WrapperMut},
     },
-    serialize_array, Character, Culture, DerivedRef, DummyInit, Faith, GameObjectDerived, Shared,
+    get_save_color, rgb_hex, serialize_array, Character, Culture, DerivedRef, DummyInit, Faith,
+    GameObjectDerived, Shared,
 };
 
 /// A struct representing a title in the game
@@ -33,7 +34,14 @@ pub struct Title {
     culture: Option<Shared<Culture>>,
     /// Only used for counties
     faith: Option<Shared<Faith>>,
+    /// The colour used by the HTML renderer, the save's colour or a default
     color: [u8; 3],
+    /// The colour from the save's `color = rgb { }`, if it had one
+    save_color: Option<[u8; 3]>,
+    /// The default colour (`#rrggbb`) of the key from the game files, if it has one
+    default_color: Option<String>,
+    /// The coat of arms of the title, if it has one
+    coat_of_arms_id: Option<GameId>,
 }
 
 /// Compares two date strings in the format "YYYY.MM.DD" and returns the ordering
@@ -229,6 +237,11 @@ impl Title {
         }
         None
     }
+
+    /// Sets the default colour (`#rrggbb`) of the title from the game files, used when the save has no colour
+    pub fn set_default_color(&mut self, hex: String) {
+        self.default_color = Some(hex);
+    }
 }
 
 impl DummyInit for Title {
@@ -245,20 +258,19 @@ impl DummyInit for Title {
             id: id,
             depth: 0,
             color: [70, 255, 70],
+            save_color: None,
+            default_color: None,
             capital: None,
             culture: None,
             faith: None,
+            coat_of_arms_id: None,
         }
     }
 
     fn init(&mut self, base: &GameObjectMap, game_state: &mut GameState) {
-        if let Some(color) = base.get("color") {
-            let color = color.as_object().as_array();
-            self.color = [
-                color[0].as_string().parse::<u8>().unwrap(),
-                color[1].as_string().parse::<u8>().unwrap(),
-                color[2].as_string().parse::<u8>().unwrap(),
-            ];
+        if let Some(color) = get_save_color(base) {
+            self.color = color;
+            self.save_color = Some(color);
         }
         self.key = Some(base.get_string_ref("key"));
         if let Some(de_jure_id) = base.get("de_jure_liege") {
@@ -292,6 +304,9 @@ impl DummyInit for Title {
         }
         if let Some(capital) = base.get("capital") {
             self.capital = Some(game_state.get_title(&capital.as_id()).clone());
+        }
+        if let Some(coat_of_arms_id) = base.get("coat_of_arms_id") {
+            self.coat_of_arms_id = Some(coat_of_arms_id.as_id());
         }
         self.name = Some(base.get("name").unwrap().as_string().clone());
         let history = get_history(base, game_state);
@@ -361,9 +376,15 @@ impl Serialize for Title {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Title", 12)?;
+        let mut state = serializer.serialize_struct("Title", 16)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("name", &self.name)?;
+        state.serialize_field("key", &self.key)?;
+        // the save's colour, else the default colour of the game files, else null
+        let color = self.save_color.map(rgb_hex).or_else(|| self.default_color.clone());
+        state.serialize_field("color", &color)?;
+        let holder = self.get_holder().map(DerivedRef::from_derived);
+        state.serialize_field("holder", &holder)?;
         if let Some(tier) = self.get_class() {
             state.serialize_field("tier", &tier)?;
         } else {
@@ -401,6 +422,7 @@ impl Serialize for Title {
         if let Some(capital) = &self.capital {
             state.serialize_field("capital", &DerivedRef::from_derived(capital.clone()))?;
         }
+        state.serialize_field("coat_of_arms_id", &self.coat_of_arms_id)?;
         state.end()
     }
 }

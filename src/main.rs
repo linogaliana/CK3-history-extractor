@@ -1,7 +1,8 @@
 use clap::Parser;
 use human_panic::setup_panic;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
-use serde_json;
+use serde::Serialize;
+use serde_json::{self, Value};
 use std::{
     env, fs,
     io::{stdin, stdout, IsTerminal},
@@ -19,7 +20,7 @@ use parser::{process_section, GameState, SaveFile};
 /// A submodule that provides [GameObjectDerived](crate::structures::GameObjectDerived) objects which are serialized and rendered into HTML.
 /// You can think of them like frontend DB view objects into parsed save files.
 mod structures;
-use structures::Player;
+use structures::{GameObjectDerived, Player};
 
 /// The submodule responsible for creating the [minijinja::Environment] and loading of templates.
 mod jinja_env;
@@ -36,8 +37,25 @@ use args::Args;
 /// A submodule for handling Steam integration
 mod steam;
 
+/// A submodule that writes the extracted entities as Parquet files for DuckDB frontends.
+mod parquet_export;
+use parquet_export::write_table;
+
+/// A submodule that reads the house definitions (names and prefixes) from the game files.
+mod game_files;
+
 /// The name of the file to dump the game state to.
 const DUMP_FILE: &str = "game_state.json";
+
+/// The name of the file written in json-only mode.
+const JSON_EXTRACT_FILE: &str = "ck3_extract.json";
+
+/// The top-level structure written in json-only mode, meant for external frontends.
+#[derive(Serialize)]
+struct JsonExtract<'a> {
+    players: &'a Vec<Player>,
+    game_state: &'a GameState,
+}
 
 /// The interval at which the progress bars should update.
 const INTERVAL: Duration = Duration::from_secs(1);
@@ -97,7 +115,7 @@ fn main() {
         for path in progress_bar.wrap_iter(include_paths.iter().rev()) {
             let loc_path = path.clone() + "/localization/" + args.language;
             localizer.add_from_path(loc_path);
-            if !args.no_vis && map.is_none() {
+            if !args.no_vis && !args.json_only && args.parquet.is_none() && map.is_none() {
                 let map_data = path.clone() + "/map_data";
                 let p = Path::new(&map_data);
                 if p.exists() && p.is_dir() {
@@ -112,6 +130,19 @@ fn main() {
     let save = SaveFile::open(args.filename.as_str()).unwrap();
     // this is sort of like the first round of filtering where we store the objects we care about
     let mut game_state: GameState = GameState::new();
+    // houses have no name in the save, so their definitions come from the game files
+    // iterated in the same order as the localization, so higher priority paths override
+    for path in include_paths.iter().rev() {
+        game_state.add_house_definitions(game_files::read_house_definitions(path));
+    }
+    // the landed titles give barony -> province and default title colours, same override order
+    let mut barony_provinces: types::HashMap<String, parser::GameId> = types::HashMap::default();
+    let mut title_colors: types::HashMap<String, String> = types::HashMap::default();
+    for path in include_paths.iter().rev() {
+        let (provinces, colors) = game_files::read_landed_titles(path);
+        barony_provinces.extend(provinces);
+        title_colors.extend(colors);
+    }
     let mut players: Vec<Player> = Vec::new();
     let progress_bar = ProgressBar::new(save.len() as u64);
     progress_bar.set_style(bar_style.clone());
@@ -120,8 +151,70 @@ fn main() {
         process_section(&mut i, &mut game_state, &mut players);
     }
     progress_bar.finish_with_message("Save parsing complete");
+    // needs the titles of the save, so it runs after the save sections are processed
+    game_state.add_landed_title_data(barony_provinces, title_colors);
+    // living characters only know their liege from the liege side of the vassal contracts, which are resolved by now
+    game_state.link_vassals_to_lieges();
     //prepare things for rendering
     game_state.localize(&mut localizer);
+    if args.json_only || args.parquet.is_some() {
+        for player in players.iter_mut() {
+            player.localize(&mut localizer);
+        }
+        if args.json_only {
+            let out_dir = args.output.clone().unwrap_or_else(|| ".".to_string());
+            let out_path = Path::new(&out_dir).join(JSON_EXTRACT_FILE);
+            let extract = JsonExtract {
+                players: &players,
+                game_state: &game_state,
+            };
+            let json = serde_json::to_string(&extract).unwrap();
+            fs::write(&out_path, json).unwrap();
+            println!("Extracted data written to {}", out_path.display());
+        }
+        if let Some(dir) = &args.parquet {
+            let dir = Path::new(dir);
+            game_state.write_parquet(dir).unwrap();
+            let mut player_rows: Vec<Value> = Vec::new();
+            let mut lineage_rows: Vec<Value> = Vec::new();
+            for player in players.iter() {
+                // nested characters are replaced by their id, so the frontend can join on characters.parquet
+                let mut value = serde_json::to_value(player).unwrap();
+                if let Value::Object(fields) = &mut value {
+                    fields.remove("character");
+                    fields.remove("lineage");
+                    let character_id = player.character.as_ref().map(|c| c.borrow().get_id());
+                    fields.insert("character_id".to_string(), Value::from(character_id));
+                }
+                for (position, node) in player.lineage.iter().enumerate() {
+                    let mut row = serde_json::to_value(node).unwrap();
+                    if let Value::Object(fields) = &mut row {
+                        fields.remove("character");
+                        let character_id = node.get_character().borrow().get_id();
+                        fields.insert("character_id".to_string(), Value::from(character_id));
+                        fields.insert("player_id".to_string(), Value::from(player.id));
+                        fields.insert("position".to_string(), Value::from(position));
+                    }
+                    lineage_rows.push(row);
+                }
+                player_rows.push(value);
+            }
+            write_table(&dir.join("players.parquet"), player_rows).unwrap();
+            write_table(&dir.join("lineage.parquet"), lineage_rows).unwrap();
+            // the named colors of the game files, later include paths override earlier ones
+            let mut named_colors: types::HashMap<String, String> = types::HashMap::default();
+            for path in include_paths.iter().rev() {
+                named_colors.extend(game_files::read_named_colors(path));
+            }
+            let color_rows: Vec<Value> = named_colors
+                .iter()
+                .map(|(name, hex)| serde_json::json!({"name": name, "hex": hex}))
+                .collect();
+            // an empty table writes no file, so nothing is written when no game path is known
+            write_table(&dir.join("colors.parquet"), color_rows).unwrap();
+        }
+        return;
+    }
     let grapher;
     if !args.no_vis {
         grapher = Some(Grapher::new(&game_state));
