@@ -1,17 +1,5 @@
-/// A submodule that provides the intermediate parsing interface for the save file.
-/// The parser uses [GameObject](crate::parser::game_object::GameObject) to store the parsed data and structures in [structures](crate::structures) are initialized from these objects.
-mod game_object;
-pub use game_object::{
-    GameId, GameObjectArray, GameObjectMap, GameString, SaveFileObject, SaveFileValue,
-};
-
-/// A submodule that provides the [SaveFile] object, which is used to store the entire save file.
-mod save_file;
-pub use save_file::SaveFile;
-
-/// A submodule that provides the [Section] object, which is used to store the parsed data of a section of the save file.
-mod section;
-use section::Section;
+/// The generic save file parser, provided by the paradox_core crate.
+pub use paradox_core::parser::*;
 
 /// A submodule that provides the [GameState] object, which is used as a sort of a dictionary.
 /// CK3 save files have a myriad of different objects that reference each other, and in order to allow for centralized storage and easy access, the [GameState] object is used.

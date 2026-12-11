@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, mem};
 
-use super::super::{
+use crate::{
     parser::GameString,
     types::{HashMap, Wrapper},
 };

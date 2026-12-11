@@ -1,19 +1,19 @@
 
-cargo: src/*.rs src/structures/*.rs
+cargo: $(wildcard crates/*/src/*.rs crates/*/src/*/*.rs)
 	@echo "Building with cargo and including templates in executable..."
-	RUSTFLAGS="" cargo build --release --features internal
+	RUSTFLAGS="" cargo build --release -p ck3_history_extractor --features internal
 
-debug: src/*.rs src/structures/*.rs
+debug: $(wildcard crates/*/src/*.rs crates/*/src/*/*.rs)
 	@echo "Building with cargo in debug mode..."
-	cargo build
+	cargo build -p ck3_history_extractor
 
-check: src/*.rs src/structures/*.rs
+check: $(wildcard crates/*/src/*.rs crates/*/src/*/*.rs)
 	@echo "Checking with cargo..."
 	cargo test --verbose
 
-doc: src/*.rs src/structures/*.rs
+doc: $(wildcard crates/*/src/*.rs crates/*/src/*/*.rs)
 	@echo "Building documentation..."
-	cargo doc --document-private-items --bin ck3_history_extractor
+	cargo doc --document-private-items -p ck3_history_extractor
 
 dependencies:
 	@echo "Installing dependencies..."
@@ -24,9 +24,9 @@ crosscompile:
 	rustup target add x86_64-pc-windows-gnu
 	sudo dnf install mingw64-gcc
 
-windows: src/*.rs src/structures/*.rs
+windows: $(wildcard crates/*/src/*.rs crates/*/src/*/*.rs)
 	@echo "Building for Windows..."
-	RUSTFLAGS="" cargo build --target x86_64-pc-windows-gnu --release --features internal
+	RUSTFLAGS="" cargo build --target x86_64-pc-windows-gnu --release -p ck3_history_extractor --features internal
 
 clean:
 	@echo "Cleaning up..."

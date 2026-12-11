@@ -63,7 +63,13 @@ pub fn create_env(internal: bool, map_present: bool, no_vis: bool) -> Environmen
     env.add_global("map_present", map_present);
     env.add_global("no_vis", no_vis);
     env.set_auto_escape_callback(|arg0: &str| determine_auto_escape(arg0));
-    let template_path = Path::new("./templates");
+    let mut template_path = Path::new("./templates");
+    if !template_path.exists() {
+        let manifest_templates = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/templates"));
+        if manifest_templates.exists() {
+            template_path = manifest_templates;
+        }
+    }
     if internal || !template_path.exists() {
         #[cfg(feature = "internal")]
         {
