@@ -1,4 +1,4 @@
-import { query } from './db.js';
+import { query } from '../core/db.js';
 
 // Realm reconstruction, shared by the Évolution map page and the chronicle.
 // The functions below are moved unchanged from views/map.js; loadRealmData() wraps the queries for other pages.

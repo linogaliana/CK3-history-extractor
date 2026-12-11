@@ -1,6 +1,6 @@
 import './dynastyTree.css';
-import { query, sqlId } from '../db.js';
-import { h, link, ckYear, article, section, infobox } from '../ui.js';
+import { query, sqlId } from '../../core/db.js';
+import { h, link, ckYear, article, section, infobox } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 
 const ROMAN = [

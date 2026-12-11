@@ -1,6 +1,6 @@
 import './chronicle.css';
-import { query, sqlId, sqlString } from '../db.js';
-import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../ui.js';
+import { query, sqlId, sqlString } from '../../core/db.js';
+import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../../core/ui.js';
 import { loadRealmData } from '../realm.js';
 import { linkedRealmMaps } from '../locator.js';
 import { frise } from './chronicleFrise.js';

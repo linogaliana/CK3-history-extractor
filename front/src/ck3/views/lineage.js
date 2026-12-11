@@ -1,6 +1,6 @@
 import './lineage.css';
-import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, article, section, infobox } from '../ui.js';
+import { query, sqlId } from '../../core/db.js';
+import { h, link, ckDate, ckYear, article, section, infobox } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { locatorMap } from '../locator.js';
 

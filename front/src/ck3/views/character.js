@@ -1,5 +1,5 @@
 import './character.css';
-import { query, sqlId } from '../db.js';
+import { query, sqlId } from '../../core/db.js';
 import {
   h,
   link,
@@ -12,7 +12,7 @@ import {
   subsection,
   infobox,
   wikitable,
-} from '../ui.js';
+} from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];

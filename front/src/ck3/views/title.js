@@ -1,6 +1,6 @@
 import './titles.css';
-import { query, sqlId } from '../db.js';
-import { h, link, ckDate, parseJson, article, section, subsection, infobox, wikitable } from '../ui.js';
+import { query, sqlId } from '../../core/db.js';
+import { h, link, ckDate, parseJson, article, section, subsection, infobox, wikitable } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { locatorMap } from '../locator.js';
 

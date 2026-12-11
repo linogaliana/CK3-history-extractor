@@ -1,6 +1,6 @@
 import './titles.css';
-import { query, sqlId } from '../db.js';
-import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../ui.js';
+import { query, sqlId } from '../../core/db.js';
+import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
