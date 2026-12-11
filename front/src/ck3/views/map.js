@@ -511,7 +511,7 @@ function assetsNotice(error) {
   return notice(
     h('p', null, 'La carte ne peut pas être affichée : les fichiers ', h('code', null, 'map/provinces.png'), ' et ', h('code', null, 'map/provinces.json'), ' sont introuvables.'),
     h('p', null, 'Générez-les une fois par machine avec :'),
-    h('pre', { class: 'map-command' }, 'python tools/export_map_assets.py --game-path "<dossier game de CK3>"'),
+    h('pre', { class: 'map-command' }, 'python tools/ck3/export_map_assets.py --game-path "<dossier game de CK3>"'),
     h('p', { class: 'muted' }, `Détail : ${error?.message ?? error}`),
   );
 }

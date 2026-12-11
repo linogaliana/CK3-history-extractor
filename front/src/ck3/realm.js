@@ -1,7 +1,7 @@
 import { query } from '../core/db.js';
 
 // Realm reconstruction, shared by the Évolution map page and the chronicle.
-// The functions below are moved unchanged from views/map.js; loadRealmData() wraps the queries for other pages.
+// The functions below are moved unchanged from ck3/views/map.js; loadRealmData() wraps the queries for other pages.
 
 // Rank of each tier in the realm index (higher is more important).
 export const TIER_RANK = { Empire: 4, Kingdom: 3, Duchy: 2, County: 1 };
