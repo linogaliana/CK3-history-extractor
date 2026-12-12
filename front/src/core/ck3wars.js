@@ -39,6 +39,7 @@ const CB_LABELS = {
   war_memory_cb_regent: 'Régence',
   war_memory_cb_border: 'Conflit frontalier',
   county_conquest_cb: 'Conquête comtale',
+  county_struggle_cb: 'Lutte comtale',
   minor_religious_war: 'Guerre sainte (comté)',
   religious_war: 'Guerre sainte (duché)',
   major_religious_war: 'Guerre sainte (royaume)',
