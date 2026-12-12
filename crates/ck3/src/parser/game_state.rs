@@ -8,6 +8,7 @@ use super::{
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
     game_object::{GameId, GameObjectMap, GameString},
+    wars::{ActiveWarBattleRow, ActiveWarParticipantRow, ActiveWarRow, ActiveWars},
 };
 
 use serde::Serialize;
@@ -86,6 +87,15 @@ pub struct GameState {
     /// Barony key->province id read from the game files, exported as provinces.parquet
     #[serde(skip)]
     barony_provinces: HashMap<String, GameId>,
+    /// One row per active war, exported as active_wars.parquet
+    #[serde(skip)]
+    active_wars: Vec<ActiveWarRow>,
+    /// One row per participant of an active war, exported as active_war_participants.parquet
+    #[serde(skip)]
+    active_war_participants: Vec<ActiveWarParticipantRow>,
+    /// One row per battle of an active war, exported as active_war_battles.parquet
+    #[serde(skip)]
+    active_war_battles: Vec<ActiveWarBattleRow>,
 }
 
 impl GameState {
@@ -110,7 +120,17 @@ impl GameState {
             house_names: HashMap::default(),
             province_holdings: HashMap::default(),
             barony_provinces: HashMap::default(),
+            active_wars: Vec::new(),
+            active_war_participants: Vec::new(),
+            active_war_battles: Vec::new(),
         }
+    }
+
+    /// Adds the active wars read from the save's wars section
+    pub fn add_active_wars(&mut self, wars: ActiveWars) {
+        self.active_wars.extend(wars.wars);
+        self.active_war_participants.extend(wars.participants);
+        self.active_war_battles.extend(wars.battles);
     }
 
     /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
@@ -438,6 +458,27 @@ impl GameState {
             &dir.join("artifacts.parquet"),
             rows_from_map(self.artifacts.iter()),
         )?;
+        let active_wars = self
+            .active_wars
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("active_wars.parquet"), active_wars)?;
+        let active_war_participants = self
+            .active_war_participants
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(
+            &dir.join("active_war_participants.parquet"),
+            active_war_participants,
+        )?;
+        let active_war_battles = self
+            .active_war_battles
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("active_war_battles.parquet"), active_war_battles)?;
         // one row per province known from the save or from the game files, barony_id is the title whose key is the barony key
         let title_ids: HashMap<String, GameId> = self
             .titles
