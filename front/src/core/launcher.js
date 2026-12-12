@@ -75,6 +75,12 @@ export function saveSettings(patch) {
   return request('settings', patch);
 }
 
+// Opens the native folder dialog on the launcher's desktop (Windows only, 501 elsewhere).
+// Resolves to { path }, the path being null when the dialog was cancelled.
+export function pickFolder(initial, title) {
+  return request('pick-folder', { initial, title });
+}
+
 // Resolves to { job }, the job being null when none was ever started.
 export function getJob() {
   return request('job');
