@@ -4,6 +4,22 @@ import { num } from './format.js';
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
+// Tags that have a flag, from eu4flags/index.json. Null until the index has loaded.
+let flagIndex = null;
+
+// Loaded once when the module starts. A missing index (flags not exported yet) means no flags.
+const flagIndexLoaded = fetch(`${import.meta.env.BASE_URL}eu4flags/index.json`)
+  .then((response) => (response.ok ? response.json() : []))
+  .catch(() => [])
+  .then((tags) => {
+    flagIndex = new Set(Array.isArray(tags) ? tags : []);
+  });
+
+// Resolves once the flag index is known, so that flag() can answer without a fallback.
+export function flagsReady() {
+  return flagIndexLoaded;
+}
+
 function dash() {
   return h('span', { class: 'muted' }, '—');
 }
@@ -37,6 +53,37 @@ export function colorSwatch(hex, large = false) {
     title: hex,
     'aria-hidden': 'true',
   });
+}
+
+// Flag icon of a country (eu4flags/<TAG>.png), or null when the index says the country has none.
+// Before the index loads, the icon is shown; on error it becomes the colour swatch of mapColor, or disappears.
+export function flag(tag, { size = 20, mapColor } = {}) {
+  if (!tag) return null;
+  if (flagIndex && !flagIndex.has(tag)) return null;
+  const img = h('img', {
+    class: 'eu4-flag-icon',
+    src: `${import.meta.env.BASE_URL}eu4flags/${encodeURIComponent(tag)}.png`,
+    alt: '',
+    width: size,
+    height: size,
+    loading: 'lazy',
+  });
+  img.addEventListener('error', () => {
+    const swatch = colorSwatch(mapColor);
+    if (swatch) img.replaceWith(swatch);
+    else img.remove();
+  });
+  return img;
+}
+
+// Flag (or the colour swatch when there is no flag) followed by the country link.
+export function countryWithFlag(tag, name, mapColor) {
+  return h(
+    'span',
+    { class: 'eu4-country-flag' },
+    flag(tag, { mapColor }) ?? colorSwatch(mapColor),
+    countryLink(tag, name),
+  );
 }
 
 // One side of a battle: country, commander, total forces and losses.
