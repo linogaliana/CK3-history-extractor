@@ -32,6 +32,12 @@ pub struct SaveEntry {
     pub modified: u64,
     /// Encoding of the save payload, as far as it can be told from the file header.
     pub format: SaveFormat,
+    /// Key shared by all saves of the same playthrough, if known.
+    pub playthrough: Option<String>,
+    /// What the player is (character or country), for display, if known.
+    pub title: Option<String>,
+    /// In-game date as written in the save, e.g. `1452.2.5`, if known.
+    pub game_date: Option<String>,
 }
 
 /// Encoding of a save file's payload.
@@ -328,11 +334,16 @@ pub fn list_saves(game: Game, dir: &Path) -> Vec<SaveEntry> {
                 .duration_since(UNIX_EPOCH)
                 .ok()?
                 .as_secs();
+            let format = sniff_format(game, &path);
+            let save_meta = read_save_meta(game, &path);
             Some(SaveEntry {
                 name: entry.file_name().to_string_lossy().into_owned(),
                 size: meta.len(),
                 modified,
-                format: sniff_format(game, &path),
+                format,
+                playthrough: save_meta.playthrough,
+                title: save_meta.title,
+                game_date: save_meta.game_date,
             })
         })
         .collect();
@@ -441,6 +452,195 @@ fn sniff_ck3(path: &Path, head: &[u8]) -> Option<SaveFormat> {
     Some(nul_format(head))
 }
 
+/// Largest amount of plain text read from a save for its metadata.
+const META_LIMIT: u64 = 1024 * 1024;
+
+/// Metadata of a save, read from its header text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveMeta {
+    /// Key shared by all saves of the same playthrough.
+    pub playthrough: Option<String>,
+    /// What the player is, for display.
+    pub title: Option<String>,
+    /// In-game date as written in the save, e.g. `1452.2.5`.
+    pub game_date: Option<String>,
+}
+
+/// Reads the playthrough key, title and in-game date of a save.
+///
+/// Only the first [`META_LIMIT`] bytes of plain text are read, never the whole file.
+/// Binary saves are skipped; any failure yields an all-`None` result.
+pub fn read_save_meta(game: Game, path: &Path) -> SaveMeta {
+    if sniff_format(game, path) == SaveFormat::Binary {
+        return SaveMeta::default();
+    }
+    let meta = match game {
+        Game::Ck3 => ck3_meta(path),
+        Game::Eu4 => eu4_meta(path),
+    };
+    meta.unwrap_or_default()
+}
+
+/// Returns the first non-empty value of each key in `wanted`, in the same order.
+///
+/// Lines are `key=value`. With `allow_indent`, leading whitespace before the key is
+/// ignored; otherwise only lines starting at column 0 count. A trailing CR is ignored,
+/// and one pair of surrounding double quotes is stripped from the value.
+fn scan_keys(text: &str, wanted: &[&str], allow_indent: bool) -> Vec<Option<String>> {
+    let mut found = vec![None; wanted.len()];
+    for line in text.lines() {
+        let line = line.trim_end_matches('\r');
+        let line = if allow_indent { line.trim_start() } else { line };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let Some(index) = wanted.iter().position(|w| *w == key) else {
+            continue;
+        };
+        if found[index].is_none() {
+            let value = unquote(value.trim());
+            if !value.is_empty() {
+                found[index] = Some(value.to_string());
+            }
+        }
+    }
+    found
+}
+
+/// Returns the first value of a single key; see [`scan_keys`].
+fn scan_one(text: &str, key: &str, allow_indent: bool) -> Option<String> {
+    scan_keys(text, &[key], allow_indent).pop().flatten()
+}
+
+/// Strips one pair of surrounding double quotes, if present.
+fn unquote(value: &str) -> &str {
+    value
+        .strip_prefix('"')
+        .and_then(|v| v.strip_suffix('"'))
+        .unwrap_or(value)
+}
+
+/// Decodes save text: valid UTF-8 as is, otherwise one char per byte (Latin-1, close
+/// enough for Windows-1252 names). A character cut off at the end of the buffer by the
+/// read limit is dropped, so that it does not force the Latin-1 path.
+fn decode_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(err) if err.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..err.valid_up_to()]).into_owned()
+        }
+        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+    }
+}
+
+/// Reads at most [`META_LIMIT`] bytes from `reader`.
+fn read_capped(reader: impl Read) -> Option<Vec<u8>> {
+    let mut buf = Vec::new();
+    reader.take(META_LIMIT).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// Position of the first occurrence of `needle` in `haystack`.
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// CK3 metadata. The `meta_data` block sits in the header text; the playthrough id, or
+/// the house name and bookmark date, come from the gamestate text.
+fn ck3_meta(path: &Path) -> Option<SaveMeta> {
+    let head = read_prefix(path, META_LIMIT)?;
+    let zipped = ck3_header_type(&head).map_or(false, |kind| kind & 2 != 0);
+    // In a zipped save the header text ends where the archive begins.
+    let header_end = if zipped {
+        find_subslice(&head, b"PK\x03\x04").unwrap_or(head.len())
+    } else {
+        head.len()
+    };
+    let header = decode_text(&head[..header_end]);
+    let gamestate = if zipped {
+        decode_text(&zip_gamestate_head(path, META_LIMIT)?)
+    } else {
+        header.clone()
+    };
+
+    let [date, player, title, house]: [Option<String>; 4] = scan_keys(
+        &header,
+        &["meta_date", "meta_player_name", "meta_title_name", "meta_house_name"],
+        true,
+    )
+    .try_into()
+    .ok()?;
+
+    let playthrough = match scan_one(&header, "playthrough_id", true)
+        .or_else(|| scan_one(&gamestate, "playthrough_id", true))
+    {
+        Some(id) => Some(format!("ck3:{id}")),
+        None => house.as_ref().map(|house| match scan_one(&gamestate, "bookmark_date", false) {
+            Some(bookmark) => format!("ck3:{house}|{bookmark}"),
+            None => format!("ck3:{house}"),
+        }),
+    };
+
+    let title = match (player, title) {
+        (Some(player), Some(title)) => Some(format!("{player} \u{2014} {title}")),
+        (player, title) => player.or(title),
+    };
+
+    Some(SaveMeta {
+        playthrough,
+        title,
+        game_date: date,
+    })
+}
+
+/// Reads at most [`META_LIMIT`] bytes of the zip entry `name` of a save.
+fn zip_entry_capped(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let file = File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let entry = archive.by_name(name).ok()?;
+    read_capped(entry)
+}
+
+/// EU4 metadata. The `meta` text (plain, or the zip entry of that name) gives the date,
+/// player tag, display name and multiplayer flag. The playthrough key combines the
+/// gamestate's top-level `start_date`, which stays the same across sessions, with the
+/// player tag. A missing `start_date` is written as `?`.
+fn eu4_meta(path: &Path) -> Option<SaveMeta> {
+    let head = read_prefix(path, META_LIMIT)?;
+    let (meta_text, gamestate_text) = if head.starts_with(b"PK\x03\x04") {
+        let meta = decode_text(&zip_entry_capped(path, "meta")?);
+        let gamestate = zip_entry_capped(path, "gamestate")
+            .map(|bytes| decode_text(&bytes))
+            .unwrap_or_default();
+        (meta, gamestate)
+    } else {
+        let text = decode_text(&head);
+        (text.clone(), text)
+    };
+
+    let [date, player, displayed]: [Option<String>; 3] = scan_keys(
+        &meta_text,
+        &["date", "player", "displayed_country_name"],
+        false,
+    )
+    .try_into()
+    .ok()?;
+    let multiplayer = scan_one(&meta_text, "multi_player", false).as_deref() == Some("yes");
+    let start_date =
+        scan_one(&gamestate_text, "start_date", false).unwrap_or_else(|| "?".to_string());
+
+    let playthrough = player.as_ref().map(|player| {
+        let mode = if multiplayer { "mp|" } else { "" };
+        format!("eu4:{mode}{start_date}|{player}")
+    });
+
+    Some(SaveMeta {
+        playthrough,
+        title: displayed.or(player),
+        game_date: date,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,6 +693,85 @@ mod tests {
     fn plain_text_without_header_is_text() {
         let path = write_temp("plain", b"just some text\nwithout any header\n");
         assert_eq!(sniff_format(Game::Ck3, &path), SaveFormat::Text);
+        let _ = fs::remove_file(&path);
+    }
+
+    /// Builds an in-memory zip archive holding `entries` (name, text content).
+    fn zip_bytes(entries: &[(&str, &str)]) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, content) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .expect("start zip entry");
+            writer.write_all(content.as_bytes()).expect("write zip entry");
+        }
+        writer.finish().expect("finish zip").into_inner()
+    }
+
+    #[test]
+    fn ck3_meta_uses_house_and_bookmark_date() {
+        let text = "SAV0100cbee4b8900007961\nmeta_data={\n\tmeta_date=1452.2.5\n\tmeta_player_name=\"Empereur Amalgaid\"\n\tmeta_title_name=\"Empire de Eire\"\n\tmeta_house_name=\"Briain\"\n}\ngamestate={\n\tplayer={ }\n}\nbookmark_date=1066.9.15\n";
+        let path = write_temp("ck3_meta_plain", text.as_bytes());
+        let meta = read_save_meta(Game::Ck3, &path);
+        assert_eq!(
+            meta,
+            SaveMeta {
+                playthrough: Some("ck3:Briain|1066.9.15".to_string()),
+                title: Some("Empereur Amalgaid \u{2014} Empire de Eire".to_string()),
+                game_date: Some("1452.2.5".to_string()),
+            }
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn ck3_meta_prefers_playthrough_id() {
+        let text = "SAV0100cbee4b8900007961\nmeta_data={\n\tmeta_date=1500.1.1\n\tmeta_house_name=\"Briain\"\n\tplaythrough_id=\"f00d-cafe\"\n}\ngamestate={\n}\nbookmark_date=1066.9.15\n";
+        let path = write_temp("ck3_meta_pid", text.as_bytes());
+        let meta = read_save_meta(Game::Ck3, &path);
+        assert_eq!(
+            meta,
+            SaveMeta {
+                playthrough: Some("ck3:f00d-cafe".to_string()),
+                title: None,
+                game_date: Some("1500.1.1".to_string()),
+            }
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn eu4_plain_meta_uses_top_level_keys() {
+        let text = "EU4txt\ndate=1821.2.2\nplayer=\"FRA\"\ndisplayed_country_name=\"France\"\nmulti_player=yes\ncountry={\n\tdate=\"nested\"\n}\nstart_date=1508.12.10\n";
+        let path = write_temp("eu4_meta_plain", text.as_bytes());
+        let meta = read_save_meta(Game::Eu4, &path);
+        assert_eq!(
+            meta,
+            SaveMeta {
+                playthrough: Some("eu4:mp|1508.12.10|FRA".to_string()),
+                title: Some("France".to_string()),
+                game_date: Some("1821.2.2".to_string()),
+            }
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn eu4_zip_meta_entry_falls_back_to_player_tag() {
+        let meta_text = "date=1821.2.2\nplayer=\"FRA\"\nmulti_player=no\n";
+        let gamestate_text = "EU4txt\nmultiplayer_random_seed=42\n\tnation={ }\nstart_date=1508.12.10\n";
+        let bytes = zip_bytes(&[("meta", meta_text), ("gamestate", gamestate_text)]);
+        let path = write_temp("eu4_meta_zip", &bytes);
+        let meta = read_save_meta(Game::Eu4, &path);
+        assert_eq!(
+            meta,
+            SaveMeta {
+                playthrough: Some("eu4:1508.12.10|FRA".to_string()),
+                title: Some("FRA".to_string()),
+                game_date: Some("1821.2.2".to_string()),
+            }
+        );
         let _ = fs::remove_file(&path);
     }
 }
