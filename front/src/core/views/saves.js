@@ -3,6 +3,7 @@
 import './saves.css';
 import { h, article, section, subsection, wikitable, errorBox, ckDate } from '../ui.js';
 import { GAME_INFO } from '../games.js';
+import { llmSettingsPanel } from '../llm.js';
 import {
   fetchLauncherStatus,
   getSaves,
@@ -593,6 +594,7 @@ function draw(state, status, results) {
       { class: 'saves-games' },
       GAME_ORDER.map((key) => gameColumn(state, key, status, results[key] ?? { saves: [] })),
     ),
+    llmSettingsPanel(),
   ];
 
   page.replaceChildren(

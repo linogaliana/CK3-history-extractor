@@ -72,3 +72,8 @@ export function saveSettings(patch) {
 export function getJob() {
   return request('job');
 }
+
+// POST of a JSON body to any endpoint (path relative to api/), for feature modules that own their endpoint.
+export function postApi(path, body) {
+  return request(path, body);
+}
