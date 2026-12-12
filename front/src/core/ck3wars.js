@@ -14,6 +14,9 @@ const RESULT_TYPES = new Set(['guerre remportée', 'guerre perdue']);
 // The save writes "no character" and "no title" as this id.
 const NONE_ID = 4294967295;
 const NO_ALLIES = { attacker: [], defender: [] };
+// A war without an end memory is only attributed battles for this many years after its start: otherwise an
+// unfinished war (an independence war of 1419, say) would collect the battles of much later wars between its sides.
+const MAX_UNENDED_YEARS = 10;
 
 // French labels of the casus belli keys: war memories (war_memory_cb_*) and wars in progress (cb_type).
 const CB_LABELS = {
@@ -45,6 +48,9 @@ const CB_LABELS = {
   claimant_faction_war: 'Faction de prétendant',
   reclaim_relic_artifact_war: 'Reconquête d’une relique',
   populist_war: 'Révolte populiste',
+  war_memory_cb_county_struggle: 'Lutte comtale',
+  liberty_faction_war: 'Faction pour la liberté',
+  independence_faction_war: 'Faction pour l’indépendance',
 };
 
 // French label of a casus belli key; unknown keys are read from their name.
@@ -155,17 +161,10 @@ async function queryBattles() {
 async function queryActiveWars() {
   try {
     const [wars, participants, battles] = await Promise.all([
-      query(`
-        SELECT id, name, start_date, cb_type, attacker, defender, claimant, targeted_titles,
-          attacker_war_score, defender_war_score
-        FROM active_wars
-      `),
-      query(`SELECT war_id, side, "character" AS character_id, last_action FROM active_war_participants`),
-      query(`
-        SELECT war_id, "position", province, attacker_commander, defender_commander, attacker_won, war_score
-        FROM active_war_battles
-        ORDER BY war_id, "position"
-      `),
+      // SELECT *: the Parquet writer drops the columns that are empty in a save, so every column is optional.
+      query(`SELECT * FROM active_wars`),
+      query(`SELECT * FROM active_war_participants`),
+      query(`SELECT * FROM active_war_battles`),
     ]);
     return { wars, participants, battles };
   } catch (err) {
@@ -273,7 +272,8 @@ function warRecord(start, end, nextKey, extra) {
     defenderId: start.defenderId,
     outcome: end ? outcomeOf(end, start.attackerId, start.defenderId) : null,
     windowStart: start.key,
-    windowEnd: end ? end.key : nextKey,
+    // Key arithmetic: a year is 10000 in dateKey, so the cap is start + MAX_UNENDED_YEARS years.
+    windowEnd: end ? end.key : Math.min(nextKey, start.key + MAX_UNENDED_YEARS * 10000),
     cbKey,
     claimantId,
     titleIds: titleId === null ? [] : [titleId],
@@ -448,6 +448,8 @@ function parseActive(data) {
   const battlesByWar = new Map();
   for (const b of data.battles) pushTo(battlesByWar, Number(b.war_id), b);
   const list = (v) => (Array.isArray(v) ? v : []);
+  // Missing columns and values read as null (or 0 for the position, which only orders the battles).
+  const positionOf = (b) => Number(b.position ?? 0);
   const uniqueById = (items) => {
     const seen = new Set();
     return items.filter((item) => {
@@ -467,7 +469,7 @@ function parseActive(data) {
     const sideEntries = (side) =>
       parts
         .filter((p) => p.side === side)
-        .map((p) => ({ id: idOf(p.character_id), date: null }))
+        .map((p) => ({ id: idOf(p.character), date: null }))
         .filter((p) => p.id !== null);
 
     wars.push({
@@ -484,19 +486,26 @@ function parseActive(data) {
       titleIds: list(w.targeted_titles).map(idOf).filter((v) => v !== null),
       attackerSide: uniqueById([{ id: attackerId, date: null }, ...sideEntries('attacker')]),
       defenderSide: uniqueById([{ id: defenderId, date: null }, ...sideEntries('defender')]),
-      battles: (battlesByWar.get(id) ?? []).map((b) => {
-        const attackerWon = typeof b.attacker_won === 'boolean' ? b.attacker_won : null;
-        const attackerCommander = idOf(b.attacker_commander);
-        const defenderCommander = idOf(b.defender_commander);
-        return {
-          date: null,
-          location: idOf(b.province),
-          winnerId: attackerWon === null ? null : attackerWon ? attackerCommander : defenderCommander,
-          loserId: attackerWon === null ? null : attackerWon ? defenderCommander : attackerCommander,
-          attackerWon,
-          warScore: numOrNull(b.war_score),
-        };
-      }),
+      // Battles in position order; their dates come later (dateActiveBattles).
+      battles: (battlesByWar.get(id) ?? [])
+        .slice()
+        .sort((a, b) => positionOf(a) - positionOf(b))
+        .map((b) => {
+          const attackerWon = typeof b.attacker_won === 'boolean' ? b.attacker_won : null;
+          const attackerCommander = idOf(b.attacker_commander);
+          const defenderCommander = idOf(b.defender_commander);
+          return {
+            date: null,
+            location: idOf(b.province),
+            position: positionOf(b),
+            attackerCommander,
+            defenderCommander,
+            winnerId: attackerWon === null ? null : attackerWon ? attackerCommander : defenderCommander,
+            loserId: attackerWon === null ? null : attackerWon ? defenderCommander : attackerCommander,
+            attackerWon,
+            warScore: numOrNull(b.war_score),
+          };
+        }),
       attacker_war_score: numOrNull(w.attacker_war_score),
       defender_war_score: numOrNull(w.defender_war_score),
     });
@@ -515,6 +524,50 @@ async function loadNames(table, ids, known) {
     }
   } catch (err) {
     console.warn(`Noms de la table « ${table} » indisponibles :`, err?.message ?? err);
+  }
+}
+
+// Battles of a war in progress: date first, nulls last, then position.
+function compareBattles(a, b) {
+  const ka = dateKey(a.date);
+  const kb = dateKey(b.date);
+  if (ka !== kb) {
+    if (ka === null) return 1;
+    if (kb === null) return -1;
+    return ka - kb;
+  }
+  return a.position - b.position;
+}
+
+// Dates the battles of the wars in progress, which the save does not date. Per province, the k-th battle of a war
+// takes the k-th battle memory there (dated on or after the war start) that involves one of the war's commanders
+// at that province; the candidates are in date order. Battles without a match keep a null date.
+function dateActiveBattles(wars, battles) {
+  for (const war of wars) {
+    const startKey = dateKey(war.start_date);
+    const byProvince = new Map();
+    for (const b of war.battles) {
+      if (b.location !== null) pushTo(byProvince, b.location, b);
+    }
+    for (const [province, list] of byProvince) {
+      const commanders = new Set();
+      for (const b of list) {
+        if (b.attackerCommander !== null) commanders.add(b.attackerCommander);
+        if (b.defenderCommander !== null) commanders.add(b.defenderCommander);
+      }
+      const candidates = battles
+        .filter(
+          (m) =>
+            m.location === province &&
+            (startKey === null || m.key >= startKey) &&
+            [...commanders].some((c) => m.ids.has(c)),
+        )
+        .sort((a, b) => a.key - b.key);
+      list.forEach((b, k) => {
+        if (k < candidates.length) b.date = candidates[k].date;
+      });
+    }
+    war.battles.sort(compareBattles);
   }
 }
 
@@ -540,10 +593,12 @@ async function buildWars() {
     .sort((a, b) => a.key - b.key || a.attackerId - b.attackerId || a.defenderId - b.defenderId);
 
   // Battles are indexed by participant so each war only looks at its own sides.
+  const battles = buildBattles(battleRows);
   const battlesById = new Map();
-  for (const battle of buildBattles(battleRows)) {
+  for (const battle of battles) {
     for (const id of battle.ids) pushTo(battlesById, id, battle);
   }
+  dateActiveBattles(active, battles);
 
   const reconstructedRaw = reconstructed.map((war, index) => ({
     ...war,
