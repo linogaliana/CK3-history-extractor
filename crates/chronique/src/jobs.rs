@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -24,6 +25,11 @@ const MAX_LOG_LINES: usize = 200;
 
 /// Message affiché quand la sauvegarde est au format binaire.
 const BINARY_SAVE_MESSAGE: &str = "Cette sauvegarde est au format binaire (ironman). Chronique ne lit que les sauvegardes en texte : voir la documentation.";
+
+/// Première ligne de la bannière affichée par `human_panic` quand l'extracteur plante.
+const PANIC_BANNER: &str = "Well, this is embarrassing";
+/// Code de sortie d'un processus dont le thread principal a paniqué.
+const PANIC_EXIT_CODE: i32 = 101;
 
 /// Type de travail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,9 +293,10 @@ fn run_extract(
         .spawn()
         .map_err(|e| format!("impossible de lancer l'extracteur : {e}"))?;
     let last_stderr = Arc::new(Mutex::new(String::new()));
+    let crashed = Arc::new(AtomicBool::new(false));
     let readers = [
-        spawn_pump(child.stdout.take(), job.clone(), None),
-        spawn_pump(child.stderr.take(), job.clone(), Some(last_stderr.clone())),
+        spawn_pump(child.stdout.take(), job.clone(), None, crashed.clone()),
+        spawn_pump(child.stderr.take(), job.clone(), Some(last_stderr.clone()), crashed.clone()),
     ];
     let status = child.wait().map_err(|e| format!("attente de l'extracteur impossible : {e}"))?;
     for reader in readers.into_iter().flatten() {
@@ -298,6 +305,13 @@ fn run_extract(
 
     if !status.success() {
         let _ = fs::remove_dir_all(&tmp);
+        // Un plantage ne doit pas afficher la dernière ligne de la bannière : on explique la cause probable.
+        if crashed.load(Ordering::Relaxed) || status.code() == Some(PANIC_EXIT_CODE) {
+            let version = save_game_version(save_path);
+            return Err(format!(
+                "L'extracteur a planté sur cette sauvegarde. Elle a peut-être été créée par une version du jeu que Chronique ne sait pas encore lire (version de la sauvegarde : {version})."
+            ));
+        }
         let last = lock(&last_stderr).clone();
         return Err(if last.is_empty() {
             let code = status.code().map_or_else(|| "inconnu".to_string(), |c| c.to_string());
@@ -348,6 +362,25 @@ fn run_extract(
         }
     }
     Ok(())
+}
+
+/// Version du jeu écrite dans l'en-tête d'une sauvegarde texte (`version="1.17.1"`,
+/// cherchée dans les 4 premiers Kio), ou « inconnue ».
+fn save_game_version(path: &Path) -> String {
+    let Ok(file) = fs::File::open(path) else {
+        return "inconnue".to_string();
+    };
+    let mut head = Vec::new();
+    if file.take(4096).read_to_end(&mut head).is_err() {
+        return "inconnue".to_string();
+    }
+    String::from_utf8_lossy(&head)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version="))
+        .map(|rest| rest.trim().trim_matches('"').trim())
+        .filter(|version| !version.is_empty())
+        .unwrap_or("inconnue")
+        .to_string()
 }
 
 /// Corps du travail de génération des images : génère dans un dossier temporaire,
@@ -436,10 +469,12 @@ fn remove_dir_if_exists(path: &Path) -> Result<(), String> {
 /// Lit un flux de l'extracteur ligne par ligne (`\n` ou `\r` comme séparateurs),
 /// retire les séquences ANSI et journalise chaque ligne non vide.
 /// Si `last_stderr` est fourni, la dernière ligne est mémorisée pour le message d'erreur.
+/// `crashed` passe à vrai dès que la bannière de plantage apparaît dans le flux.
 fn spawn_pump<R: Read + Send + 'static>(
     stream: Option<R>,
     job: JobHandle,
     last_stderr: Option<Arc<Mutex<String>>>,
+    crashed: Arc<AtomicBool>,
 ) -> Option<JoinHandle<()>> {
     let mut stream = stream?;
     Some(thread::spawn(move || {
@@ -451,7 +486,7 @@ fn spawn_pump<R: Read + Send + 'static>(
                 Ok(n) => {
                     for &byte in &chunk[..n] {
                         if byte == b'\n' || byte == b'\r' {
-                            emit_line(&mut line, &job, last_stderr.as_ref());
+                            emit_line(&mut line, &job, last_stderr.as_ref(), &crashed);
                         } else {
                             line.push(byte);
                         }
@@ -459,17 +494,25 @@ fn spawn_pump<R: Read + Send + 'static>(
                 }
             }
         }
-        emit_line(&mut line, &job, last_stderr.as_ref());
+        emit_line(&mut line, &job, last_stderr.as_ref(), &crashed);
     }))
 }
 
 /// Vide le tampon `line` vers le journal, après nettoyage.
-fn emit_line(line: &mut Vec<u8>, job: &JobHandle, last_stderr: Option<&Arc<Mutex<String>>>) {
+fn emit_line(
+    line: &mut Vec<u8>,
+    job: &JobHandle,
+    last_stderr: Option<&Arc<Mutex<String>>>,
+    crashed: &AtomicBool,
+) {
     let raw = String::from_utf8_lossy(line).into_owned();
     line.clear();
     let clean = strip_ansi(&raw).trim().to_string();
     if clean.is_empty() {
         return;
+    }
+    if clean.contains(PANIC_BANNER) {
+        crashed.store(true, Ordering::Relaxed);
     }
     if let Some(last) = last_stderr {
         *lock(last) = clean.clone();
