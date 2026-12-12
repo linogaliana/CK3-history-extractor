@@ -617,6 +617,30 @@ ol.timeline .timeline-body {
   color: #202122;
 }
 
+/* ---------- Game medallions ---------- */
+
+.game-badges {
+  display: inline-flex;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.game-badge {
+  display: block;
+  flex: none;
+}
+
+.firstHeading .game-badges {
+  float: right;
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 0.15em;
+}
+
+.sidebar-heading .game-badges {
+  margin-right: 0.35em;
+}
+
 /* ---------- Footer ---------- */
 
 .site-footer {

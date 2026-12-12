@@ -1,22 +1,22 @@
 import './style.css';
 import { configureTables } from './core/db.js';
 import { h, loading, errorBox } from './core/ui.js';
+import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
+import { gameBadges } from './core/badge.js';
 
-// One module per game; each exports TABLES, OPTIONAL_TABLES, resolveRoute, buildSidebar and FOOTER_TEXT.
+// One module per game. Each exports TABLES and OPTIONAL_TABLES (plain names), resolveRoute, sidebarSections and FOOTER_TEXT.
+// prefix is added to the DuckDB table names so both games can share one database (CK3 tables keep plain names).
 // Each game's Parquet files live in data/<key>/ and its game.json says {"game": "<key>"}.
 const GAMES = {
-  ck3: { label: 'Crusader Kings III', load: () => import('./ck3/app.js') },
-  eu4: { label: 'Europa Universalis IV', load: () => import('./eu4/app.js') },
+  ck3: { prefix: '', load: () => import('./ck3/app.js') },
+  eu4: { prefix: 'eu4_', load: () => import('./eu4/app.js') },
 };
 
-// localStorage key remembering the last game chosen in the selector.
-const STORAGE_KEY = 'chronique-game';
+// Both games: the pages that merge a CK3 realm/dynasty with an EU4 country/dynasty.
+const BOTH_GAMES = ['ck3', 'eu4'];
 
-// The game module in use, set at startup before any route is rendered.
-let game = null;
-// Key of the game in use, and the list of games found (key -> base path of its data).
-let currentGame = null;
-let availableGames = new Map();
+// Loaded game modules, key -> module, for the games found at startup.
+const modules = new Map();
 
 function safeDecode(s) {
   try {
@@ -49,7 +49,7 @@ async function readGameKey(url) {
   }
 }
 
-// Finds the games whose folder data/<key>/ holds a matching game.json.
+// Finds the games whose folder data/<key>/ holds a matching game.json: Map key -> base path of its files.
 // Falls back to the legacy layout (tables directly in data/) when none is found.
 async function discoverGames() {
   const keys = Object.keys(GAMES);
@@ -65,26 +65,57 @@ async function discoverGames() {
   return new Map([[legacyGame, 'data/']]);
 }
 
-// Chooses the game: ?game= in the page URL, then the last choice, then the first available game.
-function chooseGame(games) {
-  const fromUrl = new URLSearchParams(window.location.search).get('game');
-  if (fromUrl && games.has(fromUrl)) return fromUrl;
-  let stored = null;
-  try {
-    stored = localStorage.getItem(STORAGE_KEY);
-  } catch {
-    // Storage may be unavailable (privacy settings): fall through to the first game.
+// Loads every available game module and registers its tables with the database layer.
+async function loadGames() {
+  const found = await discoverGames();
+  setAvailableGames([...found.keys()]);
+
+  const entries = [];
+  for (const key of availableGames()) {
+    const mod = await GAMES[key].load();
+    modules.set(key, mod);
+    const base = found.get(key);
+    for (const table of mod.TABLES) {
+      entries.push({
+        name: GAMES[key].prefix + table,
+        url: `${base}${table}.parquet`,
+        optional: mod.OPTIONAL_TABLES.has(table),
+      });
+    }
   }
-  if (stored && games.has(stored)) return stored;
-  return games.keys().next().value;
+  configureTables(entries);
 }
 
-function rememberGame(key) {
-  try {
-    localStorage.setItem(STORAGE_KEY, key);
-  } catch {
-    // Not critical: the choice just will not persist.
+// Maps the decoded hash segments and the raw query string to a route { load, params, games }, or null.
+function dispatch(segs, search) {
+  const [kind] = segs;
+  const n = segs.length;
+  const everyGame = availableGames();
+
+  if (n === 0) {
+    return { load: () => import('./core/home.js'), params: {}, games: everyGame };
   }
+  if (kind === 'search' && n === 1) {
+    const q = new URLSearchParams(search).get('q') ?? '';
+    return { load: () => import('./core/search.js'), params: { q }, games: everyGame };
+  }
+  if (kind === 'etats' && n === 1) {
+    return { load: () => import('./core/views/commons.js'), params: {}, games: BOTH_GAMES };
+  }
+  if (kind === 'etat' && n === 2) {
+    return { load: () => import('./core/views/state.js'), params: { id: segs[1] }, games: BOTH_GAMES };
+  }
+  if (kind === 'dynastie' && n === 2) {
+    return { load: () => import('./core/views/mergedDynasty.js'), params: { id: segs[1] }, games: BOTH_GAMES };
+  }
+  if (kind === 'eu4') {
+    if (!hasGame('eu4')) return null;
+    const route = modules.get('eu4').resolveRoute(segs.slice(1), search);
+    return route ? { ...route, games: route.games ?? ['eu4'] } : null;
+  }
+  if (!hasGame('ck3')) return null;
+  const route = modules.get('ck3').resolveRoute(segs, search);
+  return route ? { ...route, games: route.games ?? ['ck3'] } : null;
 }
 
 let navigationToken = 0;
@@ -95,7 +126,7 @@ async function renderRoute() {
   window.scrollTo(0, 0);
 
   const { segs, search } = splitHash(window.location.hash);
-  const route = game.resolveRoute(segs, search);
+  const route = dispatch(segs, search);
   if (!route) {
     view.replaceChildren(errorBox(new Error('Page introuvable')));
     return;
@@ -104,34 +135,21 @@ async function renderRoute() {
   view.replaceChildren(loading());
   try {
     const mod = await route.load();
-    const container = h('div');
-    await mod.render(container, route.params);
+    const root = h('div');
+    await mod.render(root, route.params);
     if (token !== navigationToken) return; // a newer navigation started meanwhile
-    view.replaceChildren(container);
+
+    // Medallion(s) of the game(s) feeding the page, at the right of its title. A view may override them.
+    const games = root.dataset.games ? root.dataset.games.split(/\s+/).filter(Boolean) : route.games;
+    const title = root.querySelector('.firstHeading');
+    if (title) title.appendChild(gameBadges(games));
+
+    view.replaceChildren(root);
   } catch (err) {
     if (token !== navigationToken) return;
     console.error(err);
     view.replaceChildren(errorBox(err));
   }
-}
-
-// Game selector, shown only when more than one game is available. Changing it reloads the page.
-function buildGameSelect() {
-  const select = h(
-    'select',
-    {
-      class: 'game-select',
-      'aria-label': 'Jeu',
-      onchange: (event) => {
-        const key = event.currentTarget.value;
-        window.location.assign(`${window.location.pathname}?game=${encodeURIComponent(key)}#/`);
-      },
-    },
-    ...[...availableGames.keys()].map((key) =>
-      h('option', { value: key, selected: key === currentGame }, GAMES[key].label),
-    ),
-  );
-  return select;
 }
 
 function buildHeader() {
@@ -157,8 +175,6 @@ function buildHeader() {
     h('button', { type: 'submit' }, 'Rechercher'),
   );
 
-  const selector = availableGames.size > 1 ? [buildGameSelect()] : [];
-
   return h(
     'header',
     { class: 'site-header' },
@@ -176,31 +192,55 @@ function buildHeader() {
           h('span', { class: 'brand-sub' }, 'L’encyclopédie de votre partie'),
         ),
       ),
-      ...selector,
       form,
     ),
   );
 }
 
+// Sidebar: the common section first, then one section per available game.
+function buildSidebar() {
+  const games = availableGames();
+  const commonLinks = [
+    h('li', null, h('a', { href: '#/' }, 'Accueil')),
+  ];
+  if (games.length === BOTH_GAMES.length) {
+    commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
+  }
+  commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
+
+  const children = [
+    h('h2', { class: 'sidebar-heading' }, 'Chronique'),
+    h('ul', { class: 'sidebar-links' }, commonLinks),
+  ];
+  for (const key of games) {
+    children.push(
+      h('h2', { class: 'sidebar-heading' }, gameBadges([key]), GAME_INFO[key].label),
+      ...modules.get(key).sidebarSections(),
+    );
+  }
+  return h('aside', { class: 'sidebar' }, children);
+}
+
 function buildLayout() {
   const app = document.getElementById('app');
   const main = h('main', { id: 'view', class: 'page' });
-  const footer = h('footer', { class: 'site-footer' }, game.FOOTER_TEXT);
+  const footer = h(
+    'footer',
+    { class: 'site-footer' },
+    availableGames()
+      .map((key) => modules.get(key).FOOTER_TEXT)
+      .join(' '),
+  );
   app.replaceChildren(
     buildHeader(),
-    h('div', { class: 'page-layout' }, game.buildSidebar(), main),
+    h('div', { class: 'page-layout' }, buildSidebar(), main),
     footer,
   );
 }
 
 async function start() {
-  availableGames = await discoverGames();
-  currentGame = chooseGame(availableGames);
-  rememberGame(currentGame);
   try {
-    const gameModule = await GAMES[currentGame].load();
-    configureTables(gameModule.TABLES, gameModule.OPTIONAL_TABLES, availableGames.get(currentGame));
-    game = gameModule;
+    await loadGames();
   } catch (err) {
     console.error(err);
     document.getElementById('app').replaceChildren(errorBox(err));
