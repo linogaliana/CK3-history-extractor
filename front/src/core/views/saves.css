@@ -18,23 +18,42 @@
   min-width: 0;
 }
 
-.saves-facts {
-  margin: 0 0 0.8em;
-  padding-left: 1.2em;
+/* Folder table of a game: label, status mark, folder control. */
+.saves-folders {
+  margin: 0 0 1em;
 }
 
-/* Long folder paths end with an ellipsis; the full path is in the title attribute. */
-.saves-facts li {
-  min-width: 0;
-}
-
-.saves-path {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.saves-folders th {
+  font-weight: normal;
+  text-align: left;
   white-space: nowrap;
-  vertical-align: bottom;
+}
+
+.saves-folders td,
+.saves-folders th {
+  vertical-align: middle;
+}
+
+.saves-folders .saves-field {
+  margin: 0;
+}
+
+/* Status mark: green check when the folder is valid, red cross otherwise. */
+.saves-mark {
+  font-weight: bold;
+}
+
+.saves-mark-ok {
+  color: #00703c;
+}
+
+.saves-mark-bad {
+  color: #b32424;
+}
+
+/* Campaigns table: the name and action cells span the rows of their campaign. */
+.saves-campaigns td[rowspan] {
+  vertical-align: middle;
 }
 
 /* Scrolls on its own when long, so both game columns stay visible. */
@@ -228,20 +247,6 @@
 
 .saves-form-error:empty {
   display: none;
-}
-
-.saves-settings {
-  margin: 0 0 1em;
-  font-size: 0.9em;
-}
-
-.saves-settings summary {
-  cursor: pointer;
-  color: #3366cc;
-}
-
-.saves-settings-form {
-  padding: 0.5em 0 0 1em;
 }
 
 .saves-extract-row {

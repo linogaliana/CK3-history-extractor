@@ -147,12 +147,6 @@ em {
   color: #54595d;
 }
 
-.header-campaign {
-  font-size: 0.8em;
-  color: #54595d;
-  white-space: nowrap;
-}
-
 .search {
   display: flex;
   flex: 0 1 22em;
@@ -221,6 +215,23 @@ em {
   background: #eaecf0;
   border-color: #54595d;
   cursor: default;
+}
+
+/* Gear icon linking to the launcher's Settings page, after the language switch. */
+.header-settings {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 0.1em;
+  color: #54595d;
+  border: none;
+  background: none;
+  text-decoration: none;
+}
+
+.header-settings:hover {
+  color: #202122;
+  text-decoration: none;
 }
 
 /* ---------- Page layout: sidebar + content ---------- */
