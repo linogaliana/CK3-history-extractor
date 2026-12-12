@@ -13,10 +13,17 @@ const MANUAL_BUNDLES = {
 // name is the DuckDB table/view name, url the Parquet path relative to the page.
 let ENTRIES = [];
 
-const DATA_HINT =
+const DEFAULT_DATA_HINT =
   "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
   'avec --parquet front/public/data/ck3 (Crusader Kings III) ou --parquet front/public/data/eu4 (Europa Universalis IV), ' +
   'ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction, puis rechargez la page.';
+
+// Message shown when no data can be loaded. main.js replaces it when the launcher is present.
+let dataHint = DEFAULT_DATA_HINT;
+
+export function setDataHint(text) {
+  dataHint = text;
+}
 
 let connectionPromise = null;
 
@@ -61,7 +68,7 @@ function getConnection() {
   if (!connectionPromise) {
     connectionPromise = setup().catch((err) => {
       connectionPromise = null;
-      throw new Error(`${DATA_HINT} (${err?.message ?? err})`);
+      throw new Error(`${dataHint} (${err?.message ?? err})`);
     });
   }
   return connectionPromise;
