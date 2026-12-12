@@ -1,0 +1,13 @@
+/* Common pages (CK3 and EU4 merged): state colour swatch and small notes. */
+.state-swatch {
+  display: block;
+  width: 100%;
+  height: 28px;
+  border: 1px solid #8884;
+  border-radius: 2px;
+}
+
+.common-note {
+  color: #666;
+  font-size: 0.9em;
+}
