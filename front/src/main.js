@@ -1,5 +1,6 @@
 import './style.css';
-import { configureTables } from './core/db.js';
+import { configureTables, setDataHint } from './core/db.js';
+import { fetchLauncherStatus, isLauncher } from './core/launcher.js';
 import { h, loading, errorBox } from './core/ui.js';
 import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
 import { gameBadges } from './core/badge.js';
@@ -17,6 +18,11 @@ const BOTH_GAMES = ['ck3', 'eu4'];
 
 // Loaded game modules, key -> module, for the games found at startup.
 const modules = new Map();
+
+// Launcher status payload when chronique.exe serves the site, else null. Read by the header.
+let launcherStatus = null;
+
+const LAUNCHER_DATA_HINT = 'Aucune donnée : ouvrez la page Sauvegardes pour extraire une partie.';
 
 function safeDecode(s) {
   try {
@@ -59,6 +65,8 @@ async function discoverGames() {
     if (keyPerGame[i] === key) found.set(key, `data/${key}/`);
   });
   if (found.size > 0) return found;
+  // Served by the launcher without any game data: the Sauvegardes page is the only one usable.
+  if (isLauncher()) return found;
 
   // Legacy layout: data/game.json says eu4 for the old EU4 datasets; anything else (or no file) means CK3.
   const legacyGame = (await readGameKey('data/game.json')) === 'eu4' ? 'eu4' : 'ck3';
@@ -106,6 +114,10 @@ function dispatch(segs, search) {
     if (!hasGame('ck3')) return null;
     return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
   }
+  if (kind === 'sauvegardes' && n === 1) {
+    if (!isLauncher()) return null;
+    return { load: () => import('./core/views/saves.js'), params: {}, games: [] };
+  }
   if (kind === 'etats' && n === 1) {
     return { load: () => import('./core/views/commons.js'), params: {}, games: BOTH_GAMES };
   }
@@ -133,6 +145,11 @@ async function renderRoute() {
   window.scrollTo(0, 0);
 
   const { segs, search } = splitHash(window.location.hash);
+  // Launcher without game data: every page but Sauvegardes would fail, so go there instead.
+  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'sauvegardes') {
+    window.location.hash = '#/sauvegardes';
+    return;
+  }
   const route = dispatch(segs, search);
   if (!route) {
     view.replaceChildren(errorBox(new Error('Page introuvable')));
@@ -199,6 +216,13 @@ function buildHeader() {
           h('span', { class: 'brand-sub' }, 'L’encyclopédie de votre partie'),
         ),
       ),
+      launcherStatus?.active_campaign
+        ? h(
+            'a',
+            { class: 'header-campaign', href: '#/sauvegardes' },
+            `Campagne : ${launcherStatus.active_campaign}`,
+          )
+        : null,
       form,
     ),
   );
@@ -207,14 +231,19 @@ function buildHeader() {
 // Sidebar: the common section first, then one section per available game.
 function buildSidebar() {
   const games = availableGames();
-  const commonLinks = [
-    h('li', null, h('a', { href: '#/' }, 'Accueil')),
-  ];
-  if (games.length === BOTH_GAMES.length) {
-    commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
+  const commonLinks = [];
+  // Without game data only the launcher page is reachable.
+  if (games.length > 0) {
+    commonLinks.push(h('li', null, h('a', { href: '#/' }, 'Accueil')));
+    if (games.length === BOTH_GAMES.length) {
+      commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
+    }
+    commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, 'Guerres')));
+    commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
   }
-  commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, 'Guerres')));
-  commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
+  if (isLauncher()) {
+    commonLinks.push(h('li', null, h('a', { href: '#/sauvegardes' }, 'Sauvegardes')));
+  }
 
   const children = [
     h('h2', { class: 'sidebar-heading' }, 'Chronique'),
@@ -237,7 +266,7 @@ function buildLayout() {
     { class: 'site-footer' },
     availableGames()
       .map((key) => modules.get(key).FOOTER_TEXT)
-      .join(' '),
+      .join(' ') || 'Chronique',
   );
   app.replaceChildren(
     buildHeader(),
@@ -247,6 +276,9 @@ function buildLayout() {
 }
 
 async function start() {
+  // Before loadGames: game discovery and the sidebar depend on whether the launcher answered.
+  launcherStatus = await fetchLauncherStatus();
+  if (isLauncher()) setDataHint(LAUNCHER_DATA_HINT);
   try {
     await loadGames();
   } catch (err) {

@@ -1,0 +1,174 @@
+/* Launcher page "Sauvegardes": job panel, forms, save tables. */
+
+.saves-facts {
+  margin: 0 0 0.8em;
+  padding-left: 1.2em;
+}
+
+.saves-assets {
+  margin: 0 0 0.8em;
+}
+
+.saves-button {
+  font: inherit;
+  font-size: 0.875em;
+  padding: 0.3em 0.8em;
+  color: #202122;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.saves-button:hover:not(:disabled) {
+  background: #eaecf0;
+}
+
+.saves-button-primary {
+  color: #fff;
+  background: #36c;
+  border-color: #36c;
+}
+
+.saves-button-primary:hover:not(:disabled) {
+  background: #2a4b8d;
+}
+
+.saves-button:disabled {
+  color: #72777d;
+  background: #eaecf0;
+  cursor: not-allowed;
+}
+
+.saves-input {
+  font: inherit;
+  font-size: 0.875em;
+  padding: 0.35em 0.5em;
+  min-width: 18em;
+  max-width: 100%;
+  color: #202122;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+}
+
+.saves-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0.4em 0;
+}
+
+.saves-field > span {
+  min-width: 11em;
+  font-size: 0.875em;
+}
+
+.saves-actions {
+  display: flex;
+  gap: 0.5em;
+  margin-top: 0.5em;
+}
+
+.saves-form-help {
+  font-size: 0.875em;
+  margin: 0.4em 0;
+}
+
+.saves-form-error:empty {
+  display: none;
+}
+
+.saves-settings {
+  margin: 0 0 1em;
+  font-size: 0.9em;
+}
+
+.saves-settings summary {
+  cursor: pointer;
+  color: #3366cc;
+}
+
+.saves-settings-form {
+  padding: 0.5em 0 0 1em;
+}
+
+.saves-extract-row > td {
+  background: #f8f9fa;
+}
+
+.saves-extract-form {
+  padding: 0.3em 0;
+}
+
+.saves-note {
+  color: #72777d;
+  font-size: 0.85em;
+  max-width: 32em;
+  white-space: normal;
+}
+
+.saves-table td {
+  vertical-align: top;
+}
+
+.saves-job {
+  margin: 0 0 1.5em;
+  padding: 0.8em 1em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-left: 4px solid #36c;
+}
+
+.saves-job > h3 {
+  margin: 0 0 0.4em;
+  font-size: 1em;
+  font-weight: bold;
+}
+
+.saves-job-state {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.saves-job-done {
+  color: #14866d;
+}
+
+.saves-log {
+  margin: 0.6em 0 0;
+  max-height: 16em;
+  overflow: auto;
+  padding: 0.5em 0.7em;
+  font-family: ui-monospace, Consolas, "Courier New", monospace;
+  font-size: 0.8em;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  background: #202122;
+  color: #eaecf0;
+  border-radius: 2px;
+}
+
+.saves-spinner {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid #c8ccd1;
+  border-top-color: #36c;
+  border-radius: 50%;
+  animation: saves-spin 0.8s linear infinite;
+}
+
+@keyframes saves-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saves-spinner {
+    animation-duration: 2.4s;
+  }
+}
