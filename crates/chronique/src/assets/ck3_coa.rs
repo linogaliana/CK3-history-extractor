@@ -11,9 +11,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::imageops::{self, FilterType};
-
 use super::dds::decode_dds;
+use super::resize_rgba_like_pillow;
 
 /// Maximum width and height of the PNG files (`--size` default of the script).
 const SIZE: u32 = 256;
@@ -114,7 +113,7 @@ fn convert_one(src: &Path, dst: &Path) -> Result<(), String> {
     let bytes = fs::read(src).map_err(|e| e.to_string())?;
     let img = decode_dds(&bytes)?;
     let img = if img.width() > SIZE || img.height() > SIZE {
-        imageops::resize(&img, SIZE, SIZE, FilterType::Lanczos3)
+        resize_rgba_like_pillow(&img, SIZE, SIZE)
     } else {
         img
     };
