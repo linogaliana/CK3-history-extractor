@@ -72,6 +72,8 @@ pub struct GameState {
     current_year: Option<u32>,
     /// The date from which data should be considered
     offset_date: Option<u32>,
+    /// The start year of the game from the bookmark date
+    start_year: Option<u32>,
     /// A coat of arms id->coat of arms JSON document, exported as its own table and not part of the JSON extract
     #[serde(skip)]
     coats_of_arms: HashMap<GameId, Value>,
@@ -103,6 +105,7 @@ impl GameState {
             current_date: None,
             current_year: None,
             offset_date: None,
+            start_year: None,
             coats_of_arms: HashMap::default(),
             house_names: HashMap::default(),
             province_holdings: HashMap::default(),
@@ -181,6 +184,11 @@ impl GameState {
     /// Set the number of years that has passed since game start
     pub fn set_offset_date(&mut self, date: GameString) {
         self.offset_date = Some(date.split_once('.').unwrap().0.parse().unwrap());
+    }
+
+    /// Set the start year from the bookmark date (e.g. `1066.9.15`), left unset if the year is malformed
+    pub fn set_start_date(&mut self, date: &str) {
+        self.start_year = date.split('.').next().and_then(|year| year.parse().ok());
     }
 
     /// Get the current date
@@ -483,6 +491,7 @@ impl GameState {
             "current_date": self.get_current_date(),
             "current_year": self.current_year,
             "offset_date": self.offset_date,
+            "start_year": self.start_year,
         })];
         write_table(&dir.join("meta.parquet"), meta)?;
         Ok(())
