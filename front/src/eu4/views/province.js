@@ -5,6 +5,64 @@ import { DATE_KEY, coalesceSql } from '../sql.js';
 import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    notFound: 'Province introuvable',
+    provinceFallback: 'Province {id}',
+    isCity: ' est une ville',
+    isProvince: ' est une province',
+    ownedBy: ' appartenant à ',
+    headOwner: 'Propriétaire',
+    beginningOfHistory: 'Au début de l’historique',
+    noOwnerHistory: 'Aucun historique de propriété.',
+    owner: 'Propriétaire',
+    controller: 'Contrôleur',
+    culture: 'Culture',
+    religion: 'Religion',
+    type: 'Type',
+    city: 'Ville',
+    territory: 'Territoire',
+    tradeGoods: 'Biens commerciaux',
+    development: 'Développement',
+    total: 'Total',
+    taxes: 'Impôts',
+    production: 'Production',
+    manpower: 'Main-d’œuvre',
+    subtitle: 'Province',
+    ownersSection: 'Historique des propriétaires',
+    battles: 'Batailles',
+    noBattles: 'Aucune bataille dans cette province.',
+  },
+  en: {
+    notFound: 'Province not found',
+    provinceFallback: 'Province {id}',
+    isCity: ' is a city',
+    isProvince: ' is a province',
+    ownedBy: ' owned by ',
+    headOwner: 'Owner',
+    beginningOfHistory: 'At the start of the history',
+    noOwnerHistory: 'No ownership history.',
+    owner: 'Owner',
+    controller: 'Controller',
+    culture: 'Culture',
+    religion: 'Religion',
+    type: 'Type',
+    city: 'City',
+    territory: 'Territory',
+    tradeGoods: 'Trade goods',
+    development: 'Development',
+    total: 'Total',
+    taxes: 'Taxes',
+    production: 'Production',
+    manpower: 'Manpower',
+    subtitle: 'Province',
+    ownersSection: 'Ownership history',
+    battles: 'Battles',
+    noBattles: 'No battle in this province.',
+  },
+});
 
 // Ownership history: the initial owner (no date) comes first, then changes in date order.
 function ownerHistory(id) {
@@ -33,62 +91,62 @@ export async function render(container, params) {
       `LEFT JOIN eu4_countries ct ON ct.tag = p.controller ` +
       `WHERE p.id = ${sid}`,
   );
-  if (!p) throw new Error('Province introuvable');
+  if (!p) throw new Error(t('notFound'));
 
   const [owners, battles] = await Promise.all([
     ownerHistory(sid),
     loadBattles(`b.location = ${sid}`),
   ]);
 
-  const name = p.name || `Province ${p.id}`;
+  const name = p.name || t('provinceFallback', { id: p.id });
   document.title = `${name} — Chronique`;
 
   const development = n(p.base_tax) + n(p.base_production) + n(p.base_manpower);
   const infoRows = [
-    ['Propriétaire', p.owner ? countryWithFlag(p.owner, p.owner_name, p.owner_map_color) : null],
-    ['Contrôleur', p.controller ? countryWithFlag(p.controller, p.controller_name, p.controller_map_color) : null],
-    ['Culture', p.culture],
-    ['Religion', p.religion],
-    ['Type', p.is_city == null ? null : p.is_city ? 'Ville' : 'Territoire'],
-    ['Biens commerciaux', p.trade_goods],
-    { header: 'Développement' },
-    ['Total', num(development)],
-    ['Impôts', num(p.base_tax)],
-    ['Production', num(p.base_production)],
-    ['Main-d’œuvre', num(p.base_manpower)],
+    [t('owner'), p.owner ? countryWithFlag(p.owner, p.owner_name, p.owner_map_color) : null],
+    [t('controller'), p.controller ? countryWithFlag(p.controller, p.controller_name, p.controller_map_color) : null],
+    [t('culture'), p.culture],
+    [t('religion'), p.religion],
+    [t('type'), p.is_city == null ? null : p.is_city ? t('city') : t('territory')],
+    [t('tradeGoods'), p.trade_goods],
+    { header: t('development') },
+    [t('total'), num(development)],
+    [t('taxes'), num(p.base_tax)],
+    [t('production'), num(p.base_production)],
+    [t('manpower'), num(p.base_manpower)],
   ];
 
   const lead = h(
     'p',
     null,
     h('b', null, name),
-    p.is_city ? ' est une ville' : ' est une province',
-    p.owner ? [' appartenant à ', countryWithFlag(p.owner, p.owner_name, p.owner_map_color)] : null,
+    p.is_city ? t('isCity') : t('isProvince'),
+    p.owner ? [t('ownedBy'), countryWithFlag(p.owner, p.owner_name, p.owner_map_color)] : null,
     '.',
   );
 
   const ownersBody = owners.length
     ? wikitable(
-        ['Date', 'Propriétaire'],
+        ['Date', t('headOwner')],
         owners.map((o) => [
-          o.date ? ckDate(o.date) : 'Au début de l’historique',
+          o.date ? ckDate(o.date) : t('beginningOfHistory'),
           countryWithFlag(o.owner, o.owner_name, o.owner_map_color),
         ]),
       )
-    : muted('Aucun historique de propriété.');
+    : muted(t('noOwnerHistory'));
 
   container.append(
     article(
       name,
       {
         tagline: TAGLINE,
-        infobox: infobox(name, infoRows, { subtitle: 'Province' }),
+        infobox: infobox(name, infoRows, { subtitle: t('subtitle') }),
         lead,
       },
-      section('Historique des propriétaires', ownersBody),
+      section(t('ownersSection'), ownersBody),
       section(
-        'Batailles',
-        battles.length ? battlesTable(battles, 'province') : muted('Aucune bataille dans cette province.'),
+        t('battles'),
+        battles.length ? battlesTable(battles, 'province') : muted(t('noBattles')),
       ),
     ),
   );

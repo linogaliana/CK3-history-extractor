@@ -4,22 +4,54 @@ import { h, article, section, wikitable } from '../../core/ui.js';
 import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 import { countryColumns } from '../shared.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    title: 'Pays',
+    filterPlaceholder: 'Filtrer par nom',
+    filterLabel: 'Filtrer les pays par nom',
+    headCountry: 'Pays',
+    headTag: 'Tag',
+    headCities: 'Villes',
+    headGovernment: 'Gouvernement',
+    headReligion: 'Religion',
+    headCulture: 'Culture',
+    shown: '{shown} pays affiché(s) sur {total}',
+    listTitle: 'Liste des pays',
+    noCountries: 'Aucun pays dans la sauvegarde.',
+  },
+  en: {
+    title: 'Countries',
+    filterPlaceholder: 'Filter by name',
+    filterLabel: 'Filter countries by name',
+    headCountry: 'Country',
+    headTag: 'Tag',
+    headCities: 'Cities',
+    headGovernment: 'Government',
+    headReligion: 'Religion',
+    headCulture: 'Culture',
+    shown: '{shown} of {total} countries shown',
+    listTitle: 'List of countries',
+    noCountries: 'No country in the save file.',
+  },
+});
 
 export async function render(container) {
-  document.title = 'Pays — Chronique';
+  document.title = `${t('title')} — Chronique`;
   const cols = await countryColumns('c.');
   const rows = await query(`SELECT ${cols} FROM eu4_countries c ORDER BY c.num_of_cities DESC NULLS LAST, c.name`);
 
   const filter = h('input', {
     type: 'search',
     class: 'eu4-filter',
-    placeholder: 'Filtrer par nom',
-    'aria-label': 'Filtrer les pays par nom',
+    placeholder: t('filterPlaceholder'),
+    'aria-label': t('filterLabel'),
   });
   const count = h('span', { class: 'muted' });
 
   const table = wikitable(
-    ['Pays', 'Tag', 'Villes', 'Gouvernement', 'Religion', 'Culture'],
+    [t('headCountry'), t('headTag'), t('headCities'), t('headGovernment'), t('headReligion'), t('headCulture')],
     rows.map((r) => [
       countryWithFlag(r.tag, r.name, r.map_color),
       r.tag || '—',
@@ -44,19 +76,19 @@ export async function render(container) {
       tr.hidden = !ok;
       if (ok) shown += 1;
     }
-    count.textContent = `${shown} pays affiché(s) sur ${rows.length}`;
+    count.textContent = t('shown', { shown, total: rows.length });
   };
   filter.addEventListener('input', apply);
   apply();
 
   container.append(
     article(
-      'Pays',
+      t('title'),
       { tagline: TAGLINE },
       section(
-        'Liste des pays',
+        t('listTitle'),
         rows.length ? h('div', { class: 'eu4-filters' }, filter, count) : null,
-        rows.length ? table : muted('Aucun pays dans la sauvegarde.'),
+        rows.length ? table : muted(t('noCountries')),
       ),
     ),
   );

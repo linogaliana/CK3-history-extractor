@@ -9,6 +9,88 @@ import { GAME_INFO } from '../../core/games.js';
 import { stateForEu4Tag, stateLink, dynastyForEu4Name } from '../../core/world.js';
 import { diplomacySection } from '../diplomacy.js';
 import { economySection } from '../economy.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    notFound: 'Pays introuvable',
+    commonPage: 'Page commune : ',
+    alsoExisted: ' — ce royaume a aussi existé dans {game}.',
+    isPlayer: ' est le pays dirigé par le joueur.',
+    isOther: ' est un pays de la partie.',
+    country: 'Pays',
+    playerCountry: 'Pays du joueur',
+    adjective: 'Adjectif',
+    tag: 'Tag',
+    capital: 'Capitale',
+    government: 'Gouvernement',
+    governmentRank: 'Rang de gouvernement',
+    culture: 'Culture',
+    religion: 'Religion',
+    technologyGroup: 'Groupe technologique',
+    cities: 'Villes',
+    status: 'Statut',
+    wars: 'Guerres',
+    noWars: 'Aucune guerre.',
+    headWar: 'Guerre',
+    headSide: 'Camp',
+    headEntry: 'Entrée',
+    headExit: 'Sortie',
+    headLosses: 'Pertes',
+    headOutcome: 'Issue',
+    ownedCount: '{count} province(s) possédée(s).',
+    noProvinces: 'Aucune province.',
+    headProvince: 'Province',
+    headDevelopment: 'Développement',
+    headTaxes: 'Impôts',
+    headProduction: 'Production',
+    headManpower: 'Main-d’œuvre',
+    sovereigns: 'Souverains',
+    noSovereigns: 'Aucun souverain connu.',
+    heirsAndConsorts: 'Héritiers et consorts',
+    noHeirs: 'Aucun héritier ou consort connu.',
+    provinces: 'Provinces',
+  },
+  en: {
+    notFound: 'Country not found',
+    commonPage: 'Common page: ',
+    alsoExisted: ' — this realm also existed in {game}.',
+    isPlayer: ' is the country ruled by the player.',
+    isOther: ' is a country of the game.',
+    country: 'Country',
+    playerCountry: 'Player country',
+    adjective: 'Adjective',
+    tag: 'Tag',
+    capital: 'Capital',
+    government: 'Government',
+    governmentRank: 'Government rank',
+    culture: 'Culture',
+    religion: 'Religion',
+    technologyGroup: 'Technology group',
+    cities: 'Cities',
+    status: 'Status',
+    wars: 'Wars',
+    noWars: 'No war.',
+    headWar: 'War',
+    headSide: 'Side',
+    headEntry: 'Entry',
+    headExit: 'Exit',
+    headLosses: 'Losses',
+    headOutcome: 'Outcome',
+    ownedCount: '{count} owned province(s).',
+    noProvinces: 'No province.',
+    headProvince: 'Province',
+    headDevelopment: 'Development',
+    headTaxes: 'Taxes',
+    headProduction: 'Production',
+    headManpower: 'Manpower',
+    sovereigns: 'Sovereigns',
+    noSovereigns: 'No known sovereign.',
+    heirsAndConsorts: 'Heirs and consorts',
+    noHeirs: 'No known heir or consort.',
+    provinces: 'Provinces',
+  },
+});
 
 // Accepts only plausible EU4 tags before they reach SQL (the value is also escaped).
 const TAG_RE = /^[A-Z0-9-]{3}$/;
@@ -59,7 +141,7 @@ const n = (v) => Number(v) || 0;
 
 export async function render(container, params) {
   const tag = String(params.id ?? '');
-  if (!TAG_RE.test(tag)) throw new Error('Pays introuvable');
+  if (!TAG_RE.test(tag)) throw new Error(t('notFound'));
 
   const [c, monarchs, heirs, wars, provinces] = await Promise.all([
     loadCountry(tag),
@@ -68,7 +150,7 @@ export async function render(container, params) {
     countryWars(tag),
     ownedProvinces(tag),
   ]);
-  if (!c) throw new Error('Pays introuvable');
+  if (!c) throw new Error(t('notFound'));
 
   const name = c.name || tag;
   document.title = `${name} — Chronique`;
@@ -82,35 +164,35 @@ export async function render(container, params) {
     ? h(
         'p',
         { class: 'muted' },
-        'Page commune : ',
+        t('commonPage'),
         stateLink(stateTag, name),
-        ` — ce royaume a aussi existé dans ${GAME_INFO.ck3.label}.`,
+        t('alsoExisted', { game: GAME_INFO.ck3.label }),
       )
     : null;
 
   const infoRows = [
-    ['Adjectif', c.adjective],
-    ['Tag', c.tag],
-    ['Capitale', c.capital != null ? provinceLink(c.capital, c.capital_name) : null],
-    ['Gouvernement', c.government],
-    ['Rang de gouvernement', c.government_rank],
-    ['Culture', c.culture],
-    ['Religion', c.religion],
-    ['Groupe technologique', c.technology_group],
-    ['Villes', c.num_of_cities != null ? num(c.num_of_cities) : null],
-    ['Statut', c.is_player ? 'Pays du joueur' : null],
+    [t('adjective'), c.adjective],
+    [t('tag'), c.tag],
+    [t('capital'), c.capital != null ? provinceLink(c.capital, c.capital_name) : null],
+    [t('government'), c.government],
+    [t('governmentRank'), c.government_rank],
+    [t('culture'), c.culture],
+    [t('religion'), c.religion],
+    [t('technologyGroup'), c.technology_group],
+    [t('cities'), c.num_of_cities != null ? num(c.num_of_cities) : null],
+    [t('status'), c.is_player ? t('playerCountry') : null],
   ];
 
   const lead = h(
     'p',
     null,
     h('b', null, name),
-    c.is_player ? ' est le pays dirigé par le joueur.' : ' est un pays de la partie.',
+    c.is_player ? t('isPlayer') : t('isOther'),
   );
 
   const warsBody = wars.length
     ? wikitable(
-        ['Guerre', 'Camp', 'Entrée', 'Sortie', 'Pertes', 'Issue'],
+        [t('headWar'), t('headSide'), t('headEntry'), t('headExit'), t('headLosses'), t('headOutcome')],
         wars.map((w) => [
           warLink(w.id, w.name),
           label(SIDE_LABEL, w.side),
@@ -120,13 +202,13 @@ export async function render(container, params) {
           outcomeText(w.outcome) ?? '—',
         ]),
       )
-    : muted('Aucune guerre.');
+    : muted(t('noWars'));
 
   const provincesBody = provinces.length
     ? [
-        muted(`${provinces.length} province(s) possédée(s).`),
+        muted(t('ownedCount', { count: provinces.length })),
         wikitable(
-          ['Province', 'Développement', 'Impôts', 'Production', 'Main-d’œuvre'],
+          [t('headProvince'), t('headDevelopment'), t('headTaxes'), t('headProduction'), t('headManpower')],
           provinces.map((p) => [
             provinceLink(p.id, p.name),
             num(n(p.base_tax) + n(p.base_production) + n(p.base_manpower)),
@@ -136,7 +218,7 @@ export async function render(container, params) {
           ]),
         ),
       ]
-    : muted('Aucune province.');
+    : muted(t('noProvinces'));
 
   container.append(
     article(
@@ -144,23 +226,23 @@ export async function render(container, params) {
       {
         tagline: TAGLINE,
         infobox: infobox(name, infoRows, {
-          subtitle: 'Pays',
+          subtitle: t('country'),
           image: flag(c.tag, { size: 96, mapColor: c.map_color }) ?? colorSwatch(c.map_color, true),
         }),
         lead: commonLine ? h('div', null, lead, commonLine) : lead,
       },
       section(
-        'Souverains',
-        monarchs.length ? monarchsTable(monarchs, dynastyLinks) : muted('Aucun souverain connu.'),
+        t('sovereigns'),
+        monarchs.length ? monarchsTable(monarchs, dynastyLinks) : muted(t('noSovereigns')),
       ),
       section(
-        'Héritiers et consorts',
-        heirs.length ? relativesTable(heirs) : muted('Aucun héritier ou consort connu.'),
+        t('heirsAndConsorts'),
+        heirs.length ? relativesTable(heirs) : muted(t('noHeirs')),
       ),
       economy,
       diplomacy,
-      section('Guerres', warsBody),
-      section('Provinces', provincesBody),
+      section(t('wars'), warsBody),
+      section(t('provinces'), provincesBody),
     ),
   );
 }

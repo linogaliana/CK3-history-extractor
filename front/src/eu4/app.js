@@ -2,6 +2,34 @@
 // Table names are unprefixed here; main.js adds the eu4_ prefix when it registers them.
 import { query } from '../core/db.js';
 import { h, ckDate } from '../core/ui.js';
+import { makeT } from '../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    footer: 'Cette page a été générée à partir d’une sauvegarde d’Europa Universalis IV.',
+    gameDate: 'Partie au {date}',
+    portal: 'Portail EU4',
+    chronicle: 'Chronique',
+    countries: 'Pays',
+    wars: 'Guerres',
+    diplomacy: 'Diplomatie',
+    rankings: 'Classements',
+    politicalMap: 'Carte politique',
+    diplomaticMap: 'Carte diplomatique',
+  },
+  en: {
+    footer: 'This page was generated from a save file of Europa Universalis IV.',
+    gameDate: 'Game date: {date}',
+    portal: 'EU4 portal',
+    chronicle: 'Chronique',
+    countries: 'Countries',
+    wars: 'Wars',
+    diplomacy: 'Diplomacy',
+    rankings: 'Rankings',
+    politicalMap: 'Political map',
+    diplomaticMap: 'Diplomatic map',
+  },
+});
 
 export const TABLES = [
   'meta',
@@ -21,7 +49,7 @@ export const TABLES = [
 
 export const OPTIONAL_TABLES = new Set(['diplomacy', 'country_relations', 'country_economy', 'ledger']);
 
-export const FOOTER_TEXT = 'Cette page a été générée à partir d’une sauvegarde d’Europa Universalis IV.';
+export const FOOTER_TEXT = t('footer');
 
 // Maps path segments after 'eu4' (already decoded) to a view module and its params, or null.
 // The empty list is the EU4 portal.
@@ -75,7 +103,7 @@ export function sidebarSections() {
   query('SELECT "date" AS game_date FROM eu4_meta LIMIT 1')
     .then((rows) => {
       if (rows.length > 0 && rows[0].game_date) {
-        date.textContent = `Partie au ${ckDate(rows[0].game_date)}`;
+        date.textContent = t('gameDate', { date: ckDate(rows[0].game_date) });
       }
     })
     .catch((err) => console.error(err));
@@ -84,14 +112,14 @@ export function sidebarSections() {
     h(
       'ul',
       { class: 'sidebar-links' },
-      navLink('Portail EU4', '#/eu4'),
-      navLink('Chronique', '#/eu4/chronique'),
-      navLink('Pays', '#/eu4/countries'),
-      navLink('Guerres', '#/guerres?jeu=eu4'),
-      navLink('Diplomatie', '#/eu4/diplomatie'),
-      navLink('Classements', '#/eu4/classements'),
-      navLink('Carte politique', '#/eu4/map'),
-      navLink('Carte diplomatique', '#/eu4/map?mode=diplomatie'),
+      navLink(t('portal'), '#/eu4'),
+      navLink(t('chronicle'), '#/eu4/chronique'),
+      navLink(t('countries'), '#/eu4/countries'),
+      navLink(t('wars'), '#/guerres?jeu=eu4'),
+      navLink(t('diplomacy'), '#/eu4/diplomatie'),
+      navLink(t('rankings'), '#/eu4/classements'),
+      navLink(t('politicalMap'), '#/eu4/map'),
+      navLink(t('diplomaticMap'), '#/eu4/map?mode=diplomatie'),
     ),
     date,
   ];
