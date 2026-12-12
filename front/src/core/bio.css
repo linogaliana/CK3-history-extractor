@@ -1,0 +1,68 @@
+/* Biography section of character pages (bio.js). */
+.bio-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.3em;
+  margin-bottom: 0.6em;
+}
+
+.bio-lang {
+  font-size: 0.8em;
+  padding: 0.15em 0.6em;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #f8f9fa;
+  color: #202122;
+  cursor: pointer;
+}
+
+.bio-lang.is-active {
+  background: #eaecf0;
+  font-weight: bold;
+}
+
+/* Wikipedia-style ambox: orange left bar on a light background. */
+.bio-controversy {
+  margin: 0.8em 0;
+  padding: 0.5em 0.9em;
+  border: 1px solid #a2a9b1;
+  border-left: 10px solid #f28500;
+  background: #fef6e7;
+}
+
+.bio-text p {
+  margin: 0.5em 0;
+}
+
+.bio-footer {
+  margin-top: 1em;
+  font-size: 0.8em;
+}
+
+.bio-button {
+  padding: 0.3em 0.8em;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #f8f9fa;
+  color: #202122;
+  cursor: pointer;
+}
+
+.bio-button:hover:not(:disabled) {
+  background: #eaecf0;
+}
+
+.bio-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.bio-button-small {
+  margin-left: 0.4em;
+  padding: 0.1em 0.5em;
+  font-size: 0.9em;
+}
+
+.bio-notice {
+  color: #72777d;
+}

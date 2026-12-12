@@ -47,6 +47,10 @@ use parquet_export::write_table;
 /// A submodule that reads the house definitions (names and prefixes) from the game files.
 mod game_files;
 
+/// A submodule that maps the default title names of the save to the names in the extraction language.
+mod title_names;
+use title_names::TitleNames;
+
 /// The name of the file to dump the game state to.
 const DUMP_FILE: &str = "game_state.json";
 
@@ -185,6 +189,11 @@ fn main() {
     game_state.link_vassals_to_lieges();
     //prepare things for rendering
     game_state.localize(&mut localizer);
+    // default title names of the save are stored in the language the player used, so they are translated again
+    if !include_paths.is_empty() {
+        let title_names = TitleNames::load(&include_paths, args.language);
+        game_state.retranslate_titles(&title_names);
+    }
     if args.json_only || args.parquet.is_some() {
         for player in players.iter_mut() {
             player.localize(&mut localizer);

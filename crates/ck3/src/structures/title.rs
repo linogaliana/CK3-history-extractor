@@ -11,6 +11,7 @@ use super::{
         },
         jinja_env::TITLE_TEMPLATE_NAME,
         parser::{GameId, GameObjectMap, GameState, GameString, SaveFileObject, SaveFileValue},
+        title_names::TitleNames,
         types::{OneOrMany, Wrapper, WrapperMut},
     },
     get_save_color, rgb_hex, serialize_array, Character, Culture, DerivedRef, DummyInit, Faith,
@@ -241,6 +242,18 @@ impl Title {
     /// Sets the default colour (`#rrggbb`) of the title from the game files, used when the save has no colour
     pub fn set_default_color(&mut self, hex: String) {
         self.default_color = Some(hex);
+    }
+
+    /// Replaces a default name from the save with the default name in the extraction language.
+    /// A renamed title keeps the name from the save.
+    pub fn retranslate_name(&mut self, names: &TitleNames) {
+        let new_name = match (self.key.as_ref(), self.name.as_ref()) {
+            (Some(key), Some(name)) => names.retranslate(key.as_str(), name.as_str()),
+            _ => None,
+        };
+        if let Some(new_name) = new_name {
+            self.name = Some(GameString::wrap(new_name));
+        }
     }
 }
 

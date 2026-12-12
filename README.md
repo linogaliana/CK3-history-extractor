@@ -21,6 +21,10 @@ Chronique is a local launcher that runs everything from one window: it reads you
 
 Steam installs and save folders are detected automatically. Both can be changed from the Sauvegardes page, and you can switch between campaigns there.
 
+Each save is extracted twice, once with French and once with English names, into `campagnes\<nom>\data\fr\` and `data\en\`, which roughly doubles the extraction time. The site has a FR/EN switch in its header.
+
+AI-generated biographies are stored in `campagnes/<nom>/data/bios/` and exported with the site.
+
 Only text saves are supported. Ironman (binary) saves are refused with an explanation: convert the save as described in [De-iron-manning your save file](#de-iron-manning-your-save-file), or play a non-ironman game.
 
 ### Publishing a static copy

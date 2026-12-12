@@ -8,7 +8,7 @@ use super::steam::{get_ck3_path, SteamError, CK3_PATH};
 const CK3_EXTENSION: &str = "ck3";
 
 /// The languages supported by the game.
-const LANGUAGES: [&'static str; 7] = [
+pub const LANGUAGES: [&'static str; 7] = [
     "english",
     "french",
     "german",

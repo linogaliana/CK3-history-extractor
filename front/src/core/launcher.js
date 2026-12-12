@@ -1,6 +1,13 @@
 // Client for the local launcher API (chronique.exe), relative to the page: api/status, api/saves, ...
 // When the site is served statically (published, npm run dev) the API is absent and every call fails.
 
+import { makeT } from './i18n.js';
+
+const t = makeT({
+  fr: { httpError: ({ status }) => `Erreur ${status}` },
+  en: { httpError: ({ status }) => `Error ${status}` },
+});
+
 let launcher = false;
 
 // True when the launcher answered fetchLauncherStatus(). Only meaningful after that call has run.
@@ -39,7 +46,7 @@ async function request(path, body) {
     data = null;
   }
   if (!response.ok) {
-    throw new Error(data?.error ?? `Erreur ${response.status}`);
+    throw new Error(data?.error ?? t('httpError', { status: response.status }));
   }
   return data;
 }
@@ -71,4 +78,9 @@ export function saveSettings(patch) {
 // Resolves to { job }, the job being null when none was ever started.
 export function getJob() {
   return request('job');
+}
+
+// POST of a JSON body to any endpoint (path relative to api/), for feature modules that own their endpoint.
+export function postApi(path, body) {
+  return request(path, body);
 }
