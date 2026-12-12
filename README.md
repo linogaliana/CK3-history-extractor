@@ -5,6 +5,9 @@
 [![Rust Documentation](https://img.shields.io/badge/GitHub_Pages-Documentation-blue)](https://tca166.github.io/CK3-history-extractor/ck3_history_extractor)
 [![Tests](https://github.com/TCA166/CK3-history-extractor/actions/workflows/rust.yml/badge.svg)](https://github.com/TCA166/CK3-history-extractor/actions/workflows/rust.yml)
 
+> [!NOTE]
+> **Work in progress.** Chronique is under active development: features, pages and file formats still change often, and you may run into bugs. Please report bugs and share ideas in the [issues](https://github.com/linogaliana/CK3-history-extractor/issues/new/choose).
+
 Chronique turns your **Crusader Kings III** and **Europa Universalis IV** save files into a wiki-style encyclopedia of your playthrough. You get your line of rulers, the characters, dynasties, titles, wars and maps, all linked together and readable in your browser.
 
 When both games are present, Chronique merges them into one encyclopedia. A CK3 kingdom and the EU4 country of the same name share a page, so a dynasty's story can run from 1066 to 1821.
