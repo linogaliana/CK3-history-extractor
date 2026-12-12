@@ -419,10 +419,10 @@ function leadParagraphs(rulers, reign, currentYear, firstYear) {
   return paragraphs;
 }
 
-function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, topTitleId) {
+function lineageSection(rulers, metaYear, dynasty, houseCoaId, cache, topTitleId) {
   const last = rulers[rulers.length - 1];
   const first = rulers[0];
-  const dynastyName = last.house?.name || player.name;
+  const dynastyName = last.house?.name || 'la dynastie jouée';
   const firstYear = ckYear(first.reign_start);
   const currentYear = metaYear ?? ckYear(last.reign_start);
   const count = rulers.length;
@@ -466,7 +466,7 @@ export async function render(root) {
 
   const [meta, players] = await Promise.all([
     query('SELECT current_year FROM meta LIMIT 1'),
-    query('SELECT id, name FROM players ORDER BY id'),
+    query('SELECT id FROM players ORDER BY id'),
   ]);
   const metaYear = meta.length > 0 && meta[0].current_year != null ? Number(meta[0].current_year) : null;
 
@@ -511,7 +511,7 @@ export async function render(root) {
     const houseCoaId = parentRows[0]?.coat_of_arms_id ?? null;
 
     const topTitleId = await topTitleOf(last.id);
-    sections.push(lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, topTitleId));
+    sections.push(lineageSection(rulers, metaYear, dynasty, houseCoaId, cache, topTitleId));
   }
 
   const body = sections.length > 0 ? sections : emptyArticle();
