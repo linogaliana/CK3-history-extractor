@@ -81,9 +81,19 @@ export const PROVIDERS = {
   openai: { label: 'OpenAI', url: 'https://api.openai.com/v1', format: 'openai' },
   anthropic: { label: 'Anthropic', url: 'https://api.anthropic.com/v1', format: 'anthropic' },
   mistral: { label: 'Mistral', url: 'https://api.mistral.ai/v1', format: 'openai' },
-  sspcloud: { label: 'SSPCloud LLM', url: 'https://llm.lab.sspcloud.fr/api', format: 'openai' },
+  sspcloud: { label: 'SSPCloud LLM', url: 'https://llm.lab.sspcloud.fr/api', format: 'openai', defaultModel: 'qwen4-35b-moe' },
   custom: { label: t('customProvider'), url: '', format: 'openai' },
 };
+
+// Model to preselect for a provider when the saved one is not in the list, or undefined.
+function providerDefaultModel(provider, models) {
+  const wanted = PROVIDERS[provider]?.defaultModel;
+  if (!wanted) return undefined;
+  return models.find((id) => {
+    const lower = id.toLowerCase();
+    return lower === wanted || lower.endsWith(`/${wanted}`);
+  });
+}
 
 function defaultSettings() {
   return { provider: 'openai', url: PROVIDERS.openai.url, model: '', token: '' };
@@ -405,7 +415,9 @@ export function llmSettingsPanel() {
   }
 
   function showModels(models) {
-    const preferred = models.includes(savedModel) ? savedModel : models[0];
+    const preferred = models.includes(savedModel)
+      ? savedModel
+      : (providerDefaultModel(currentSettings().provider, models) ?? models[0]);
     modelSelect.replaceChildren(
       ...models.map((id) => h('option', { value: id, selected: id === preferred }, id)),
     );
