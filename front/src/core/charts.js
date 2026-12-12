@@ -1,5 +1,6 @@
-// Hand-drawn SVG line charts (no chart library). Series colours come from the caller;
-// all text uses the site's text colours. Built with createElementNS and textContent only.
+// Hand-drawn SVG line charts (no chart library), in the manner of Observable Plot: every series is drawn
+// faintly, the part of each line up to the pointer's year is highlighted, and the values at that year are
+// labelled next to a vertical rule. Built with createElementNS and textContent only; no data reaches innerHTML.
 import './charts.css';
 import { h } from './ui.js';
 
@@ -9,11 +10,15 @@ export const CATEGORICAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const VIEW_WIDTH = 640;
 const DEFAULT_HEIGHT = 240;
+const PAD = { top: 22, right: 12, bottom: 26, left: 52 }; // top leaves room for the pointer's year
 const GRID_COLOUR = '#eaecf0';
+const BASELINE_COLOUR = '#c8ccd1';
 const AXIS_TEXT = '#54595d';
 const TEXT = '#202122';
-const CROSSHAIR = '#a2a9b1';
-const END_LABEL_GAP = 14; // minimum vertical distance between two direct end labels, in viewBox units
+const RULE_COLOUR = '#a2a9b1';
+const BASE_OPACITY = 0.25;
+const LABEL_GAP = 14; // minimum vertical distance between two value labels, in viewBox units
+const LABEL_OFFSET = 6; // horizontal distance between the rule and a value label
 const LONG_SERIES = 20; // above this many years, the data table shows every 10 years plus the last year
 
 function defaultFormat(v) {
@@ -55,6 +60,13 @@ function segmentsOf(points) {
   return segments;
 }
 
+// SVG path data through points that carry pixel coordinates (px, py). A lone point becomes a dot.
+function pathOf(pts) {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M${pts[0].px.toFixed(1)} ${pts[0].py.toFixed(1)} h0.01`;
+  return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.px.toFixed(1)} ${p.py.toFixed(1)}`).join(' ');
+}
+
 // A step of 1, 2 or 5 times a power of ten giving about `count` intervals over `range` (range > 0).
 function niceStep(range, count) {
   const raw = range / count;
@@ -88,10 +100,30 @@ function valueTicks(min, max) {
   return ticks;
 }
 
+// Vertical centres for value labels, given their anchor y values in ascending order. Each label is pushed
+// down until it is LABEL_GAP below the previous one; if the last one falls below `hi`, the list is pushed
+// back up from the bottom. Labels stay between `lo` and `hi` whenever there is room for them.
+function spreadLabels(ys, lo, hi) {
+  const out = [...ys];
+  let previous = lo - LABEL_GAP;
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Math.max(out[i], previous + LABEL_GAP);
+    previous = out[i];
+  }
+  if (out.length > 0 && out[out.length - 1] > hi) {
+    out[out.length - 1] = hi;
+    for (let i = out.length - 2; i >= 0; i -= 1) {
+      out[i] = Math.min(out[i], out[i + 1] - LABEL_GAP);
+    }
+  }
+  return out;
+}
+
 /**
  * Line chart of one or more yearly series.
  * series: [{ key, label, color, points: [{ x: year, y: value }] }]
  * Returns a <figure> node. Missing years break the line; the y axis starts at 0 when no value is negative.
+ * Hovering or touching the plot moves a vertical rule to the nearest year; the lines are highlighted up to it.
  */
 export function lineChart({ series, yLabel, format, height } = {}) {
   const fmt = format ?? defaultFormat;
@@ -112,35 +144,38 @@ export function lineChart({ series, yLabel, format, height } = {}) {
   const values = list.flatMap((s) => s.points.map((p) => p.y));
   let yMin = Math.min(...values);
   let yMax = Math.max(...values);
-  if (yMin >= 0) yMin = 0;
+  if (yMin >= 0) {
+    yMin = 0;
+  } else {
+    const margin = (yMax - yMin) * 0.05;
+    yMin -= margin;
+    yMax += margin;
+  }
   if (yMin === yMax) yMax = yMin + (Math.abs(yMin) || 1);
   const yTicks = valueTicks(yMin, yMax);
   const yLow = yTicks[0];
   const yHigh = yTicks[yTicks.length - 1];
   const ySpan = yHigh - yLow || 1;
 
-  const showLegend = list.length >= 2;
-  const showEndLabels = list.length >= 2 && list.length <= 4;
-  const pad = { top: 10, right: showEndLabels ? 130 : 12, bottom: 26, left: 52 };
-  const innerWidth = VIEW_WIDTH - pad.left - pad.right;
-  const innerHeight = chartHeight - pad.top - pad.bottom;
-  const sx = (x) => pad.left + ((x - xMin) / xSpan) * innerWidth;
-  const sy = (v) => pad.top + (1 - (v - yLow) / ySpan) * innerHeight;
+  const innerWidth = VIEW_WIDTH - PAD.left - PAD.right;
+  const innerHeight = chartHeight - PAD.top - PAD.bottom;
+  const plotTop = PAD.top;
+  const plotBottom = PAD.top + innerHeight;
+  const plotRight = VIEW_WIDTH - PAD.right;
+  const sx = (x) => PAD.left + ((x - xMin) / xSpan) * innerWidth;
+  const sy = (v) => PAD.top + (1 - (v - yLow) / ySpan) * innerHeight;
 
   if (yLabel) figure.append(h('div', { class: 'chart-ylabel' }, yLabel));
-  if (showLegend) {
+  if (list.length >= 2) {
     figure.append(
       h(
         'ul',
         { class: 'chart-legend' },
-        list.map((s) =>
-          h(
-            'li',
-            null,
-            h('span', { class: 'chart-swatch', style: `background-color: ${s.color}` }),
-            s.label,
-          ),
-        ),
+        list.map((s) => {
+          const bullet = h('span', { class: 'chart-legend-bullet' }, '●');
+          bullet.style.color = s.color;
+          return h('li', null, bullet, h('span', { class: 'chart-legend-label' }, s.label));
+        }),
       ),
     );
   }
@@ -152,99 +187,162 @@ export function lineChart({ series, yLabel, format, height } = {}) {
     'aria-label': `Graphique : ${list.map((s) => s.label).join(', ')}`,
   });
 
-  // Recessive grid and axis labels.
+  // Recessive grid, y and year tick labels, and a light baseline at the bottom of the plot.
   const axes = svgEl('g', { class: 'chart-axes' });
   for (const v of yTicks) {
     const y = sy(v);
     axes.append(
-      svgEl('line', {
-        x1: pad.left,
-        x2: VIEW_WIDTH - pad.right,
-        y1: y,
-        y2: y,
-        stroke: GRID_COLOUR,
-        'stroke-width': 1,
-      }),
-    );
-    axes.append(
-      svgEl('text', { x: pad.left - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: AXIS_TEXT }, fmt(v)),
+      svgEl('line', { x1: PAD.left, x2: plotRight, y1: y, y2: y, stroke: GRID_COLOUR, 'stroke-width': 1 }),
+      svgEl('text', { x: PAD.left - 6, y: y + 4, 'text-anchor': 'end', 'font-size': 11, fill: AXIS_TEXT }, fmt(v)),
     );
   }
+  axes.append(
+    svgEl('line', {
+      x1: PAD.left,
+      x2: plotRight,
+      y1: plotBottom,
+      y2: plotBottom,
+      stroke: BASELINE_COLOUR,
+      'stroke-width': 1,
+    }),
+  );
   for (const year of yearTicks(xMin, xMax)) {
     axes.append(
       svgEl(
         'text',
-        { x: sx(year), y: chartHeight - pad.bottom + 16, 'text-anchor': 'middle', 'font-size': 11, fill: AXIS_TEXT },
+        { x: sx(year), y: chartHeight - PAD.bottom + 16, 'text-anchor': 'middle', 'font-size': 11, fill: AXIS_TEXT },
         String(year),
       ),
     );
   }
 
-  // 2px lines with round joins; a gap in the years breaks the line.
-  const lines = svgEl('g', {
-    class: 'chart-lines',
+  // Base layer: every series in full, thin and faint. A gap in the years breaks the line.
+  const base = svgEl('g', { class: 'chart-base', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  // Highlight layer: from each series' first point up to the pointer's year, thick and opaque.
+  const highlight = svgEl('g', {
+    class: 'chart-highlight',
     fill: 'none',
-    'stroke-width': 2,
-    'stroke-linejoin': 'round',
+    'stroke-width': 3,
     'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
   });
+  const tracks = [];
   for (const s of list) {
     for (const seg of segmentsOf(s.points)) {
-      const d = seg.map((p, i) => `${i === 0 ? 'M' : 'L'}${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`).join(' ');
-      // A lone year is drawn as a dot (round caps on a zero-length segment).
-      lines.append(svgEl('path', { d: seg.length === 1 ? `${d} h0.01` : d, stroke: s.color }));
+      const pts = seg.map((p) => ({ x: p.x, px: sx(p.x), py: sy(p.y) }));
+      base.append(svgEl('path', { d: pathOf(pts), stroke: s.color, 'stroke-width': 1, opacity: BASE_OPACITY }));
+      const el = svgEl('path', { stroke: s.color, opacity: 1 });
+      highlight.append(el);
+      tracks.push({ pts, el });
     }
   }
-
-  // Direct labels at the end of each line, nudged apart vertically.
-  const endLabels = svgEl('g', { class: 'chart-end-labels' });
-  if (showEndLabels) {
-    const ends = list
-      .map((s) => {
-        const last = s.points[s.points.length - 1];
-        return { label: s.label, x: sx(last.x), y: sy(last.y) };
-      })
-      .sort((a, b) => a.y - b.y);
-    let previous = -Infinity;
-    for (const end of ends) {
-      end.y = Math.max(end.y, previous + END_LABEL_GAP);
-      previous = end.y;
-      endLabels.append(svgEl('text', { x: end.x + 6, y: end.y + 4, 'font-size': 12, fill: TEXT }, end.label));
-    }
+  for (const s of list) {
+    const first = s.points[0];
+    highlight.append(svgEl('circle', { cx: sx(first.x), cy: sy(first.y), r: 3, fill: s.color }));
   }
 
-  // Hover: crosshair, one dot per series, and a tooltip. The overlay captures pointer and touch input.
-  const crosshair = svgEl('line', {
-    class: 'chart-crosshair',
-    y1: pad.top,
-    y2: chartHeight - pad.bottom,
-    stroke: CROSSHAIR,
-    'stroke-width': 1,
-    visibility: 'hidden',
-  });
-  const dots = list.map((s) =>
-    svgEl('circle', { r: 4, fill: s.color, stroke: '#fff', 'stroke-width': 1.5, visibility: 'hidden' }),
-  );
+  // Pointer layer: vertical rule, year caret and year text above the plot.
+  const pointer = svgEl('g', { class: 'chart-pointer', visibility: 'hidden' });
+  const rule = svgEl('line', { y1: plotTop, y2: plotBottom, stroke: RULE_COLOUR, 'stroke-width': 1 });
+  const caret = svgEl('polygon', { fill: '#000' });
+  const yearText = svgEl('text', { 'text-anchor': 'middle', 'font-size': 12, fill: TEXT });
+  pointer.append(rule, caret, yearText);
+  const labels = svgEl('g', { class: 'chart-labels' });
+
+  // Transparent plot-area rectangle on top: it receives the pointer and touch input.
   const overlay = svgEl('rect', {
     class: 'chart-overlay',
-    x: pad.left,
-    y: pad.top,
+    x: PAD.left,
+    y: plotTop,
     width: innerWidth,
     height: innerHeight,
     fill: 'transparent',
   });
-  svg.append(axes, lines, endLabels, crosshair, ...dots, overlay);
+  svg.append(axes, base, highlight, pointer, labels, overlay);
 
-  const tooltip = h('div', { class: 'chart-tooltip', hidden: true });
-  const plot = h('div', { class: 'chart-plot' }, svg, tooltip);
+  // Pointer year: null at rest, when the last year of the data is treated as the pointer year for the lines.
+  let pointerYear = null;
 
-  // Raw year under the pointer, in data units.
-  const yearAtPointer = (event) => {
-    const rect = svg.getBoundingClientRect();
-    const viewX = ((event.clientX - rect.left) / rect.width) * VIEW_WIDTH;
-    return xMin + ((viewX - pad.left) / innerWidth) * xSpan;
+  // Labels for every series with a value at `year`: a dot on the exact point, and the text beside the rule.
+  const drawLabels = (year) => {
+    const entries = list
+      .filter((s) => s.byYear.has(year))
+      .map((s) => {
+        const value = s.byYear.get(year);
+        return { s, value, x: sx(year), y: sy(value) };
+      })
+      .sort((a, b) => a.y - b.y);
+    const centres = spreadLabels(
+      entries.map((e) => e.y),
+      plotTop + 8,
+      plotBottom - 8,
+    );
+
+    const texts = [];
+    const nodes = [];
+    entries.forEach((e, i) => {
+      nodes.push(
+        svgEl('circle', { cx: e.x, cy: e.y, r: 4, fill: e.s.color, stroke: '#fff', 'stroke-width': 1.5 }),
+      );
+      const text = svgEl(
+        'text',
+        {
+          x: e.x + LABEL_OFFSET,
+          y: centres[i] + 4,
+          'text-anchor': 'start',
+          'font-size': 12,
+          'font-weight': 'bold',
+          fill: e.s.color,
+          stroke: '#fff',
+          'stroke-width': 3,
+          'paint-order': 'stroke',
+          'stroke-linejoin': 'round',
+        },
+        list.length === 1 ? fmt(e.value) : `${e.s.label} | ${fmt(e.value)}`,
+      );
+      nodes.push(text);
+      texts.push({ text, x: e.x });
+    });
+    labels.replaceChildren(...nodes);
+
+    // Flip the labels to the left of the rule when they would overflow the right edge.
+    for (const { text, x } of texts) {
+      const width = text.getComputedTextLength();
+      if (x + LABEL_OFFSET + width > plotRight) {
+        text.setAttribute('text-anchor', 'end');
+        text.setAttribute('x', x - LABEL_OFFSET);
+      }
+    }
   };
 
+  const render = () => {
+    const cutoff = pointerYear ?? xMax;
+    for (const t of tracks) {
+      t.el.setAttribute('d', pathOf(t.pts.filter((p) => p.x <= cutoff)));
+    }
+    if (pointerYear === null) {
+      pointer.setAttribute('visibility', 'hidden');
+      labels.replaceChildren();
+      return;
+    }
+    const x = sx(pointerYear);
+    rule.setAttribute('x1', x);
+    rule.setAttribute('x2', x);
+    caret.setAttribute('points', `${x - 5},${plotTop - 6} ${x + 5},${plotTop - 6} ${x},${plotTop}`);
+    yearText.setAttribute('x', x);
+    yearText.setAttribute('y', plotTop - 9);
+    yearText.textContent = String(pointerYear);
+    pointer.setAttribute('visibility', 'visible');
+    drawLabels(pointerYear);
+  };
+
+  const setPointerYear = (year) => {
+    if (year === pointerYear) return;
+    pointerYear = year;
+    render();
+  };
+
+  // Nearest year (of the data) to a raw year, in data units.
   const nearestYear = (raw) => {
     let best = years[0];
     for (const year of years) {
@@ -253,64 +351,27 @@ export function lineChart({ series, yLabel, format, height } = {}) {
     return best;
   };
 
-  const hide = () => {
-    crosshair.setAttribute('visibility', 'hidden');
-    dots.forEach((dot) => dot.setAttribute('visibility', 'hidden'));
-    tooltip.hidden = true;
+  // Year under the pointer. Uses the screen matrix so that the scaled (responsive) svg still maps correctly.
+  const yearAtPointer = (event) => {
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const local = point.matrixTransform(ctm.inverse());
+    const raw = xMin + ((local.x - PAD.left) / innerWidth) * xSpan;
+    return nearestYear(Math.min(xMax, Math.max(xMin, raw)));
   };
 
-  const showYear = (year) => {
-    const x = sx(year);
-    crosshair.setAttribute('x1', x);
-    crosshair.setAttribute('x2', x);
-    crosshair.setAttribute('visibility', 'visible');
-
-    const rows = list.map((s, i) => {
-      const dot = dots[i];
-      if (!s.byYear.has(year)) {
-        dot.setAttribute('visibility', 'hidden');
-        return { label: s.label, color: s.color, value: null };
-      }
-      const value = s.byYear.get(year);
-      dot.setAttribute('cx', x);
-      dot.setAttribute('cy', sy(value));
-      dot.setAttribute('visibility', 'visible');
-      return { label: s.label, color: s.color, value };
-    });
-    // Highest value first; series without a value at this year go last.
-    rows.sort((a, b) => {
-      if (a.value === null || b.value === null) return (a.value === null) - (b.value === null);
-      return b.value - a.value;
-    });
-
-    tooltip.replaceChildren(
-      h('div', { class: 'chart-tooltip-year' }, String(year)),
-      rows.map((r) =>
-        h(
-          'div',
-          { class: 'chart-tooltip-row' },
-          h('span', { class: 'chart-swatch', style: `background-color: ${r.color}` }),
-          h('span', null, `${r.label} : `),
-          h('b', null, r.value === null ? '—' : fmt(r.value)),
-        ),
-      ),
-    );
-    tooltip.hidden = false;
-
-    // Keep the tooltip inside the plot: right of the crosshair, or left of it near the right edge.
-    const anchor = x * (svg.getBoundingClientRect().width / VIEW_WIDTH);
-    const tooltipWidth = tooltip.offsetWidth;
-    let left = anchor + 12;
-    if (left + tooltipWidth > plot.clientWidth) left = anchor - tooltipWidth - 12;
-    tooltip.style.left = `${Math.max(0, left)}px`;
-  };
-
-  const onPointer = (event) => showYear(nearestYear(yearAtPointer(event)));
+  const onPointer = (event) => setPointerYear(yearAtPointer(event));
   overlay.addEventListener('pointermove', onPointer);
   overlay.addEventListener('pointerdown', onPointer);
-  svg.addEventListener('pointerleave', hide);
-  svg.addEventListener('pointercancel', hide);
+  svg.addEventListener('pointerleave', () => setPointerYear(null));
+  svg.addEventListener('pointercancel', () => setPointerYear(null));
 
+  render();
+
+  const plot = h('div', { class: 'chart-plot' }, svg);
   figure.append(plot);
 
   // Same numbers as a table, hidden until opened.

@@ -19,7 +19,7 @@
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3em 1em;
+  gap: 0.2em 1em;
   margin: 0 0 0.4em;
   padding: 0;
   font-size: 0.875em;
@@ -27,22 +27,16 @@
 }
 
 .chart-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
+  display: inline;
 }
 
-.chart-swatch {
-  display: inline-block;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+.chart-legend-bullet {
+  margin-right: 0.3em;
+  line-height: 1;
 }
 
 .chart-plot {
   position: relative;
-  touch-action: pan-y;
 }
 
 .chart-svg {
@@ -50,41 +44,14 @@
   width: 100%;
   height: auto;
   overflow: visible;
+  /* The chart handles pointer and touch input itself: no panning or text selection over it. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .chart-overlay {
   cursor: crosshair;
-}
-
-.chart-tooltip {
-  position: absolute;
-  top: 8px;
-  left: 0;
-  z-index: 1;
-  pointer-events: none;
-  padding: 0.35em 0.55em;
-  background: #fff;
-  border: 1px solid #a2a9b1;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
-  font-size: 0.8em;
-  line-height: 1.4;
-  color: #202122;
-  white-space: nowrap;
-}
-
-.chart-tooltip[hidden] {
-  display: none;
-}
-
-.chart-tooltip-year {
-  font-weight: bold;
-  margin-bottom: 0.15em;
-}
-
-.chart-tooltip-row {
-  display: flex;
-  align-items: center;
-  gap: 0.35em;
 }
 
 .chart-data {
