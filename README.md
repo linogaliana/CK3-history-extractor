@@ -35,4 +35,6 @@ The extractors are written in Rust (`crates/`), and the site is plain JavaScript
 
 ## Credits and license
 
-Based on [CK3-history-extractor](https://github.com/TCA166/CK3-history-extractor) by TCA166. MIT license, see [license.txt](license.txt).
+Based on [CK3-history-extractor](https://github.com/TCA166/CK3-history-extractor) by TCA166, released under the MIT license (notice kept in [license-upstream-MIT.txt](license-upstream-MIT.txt)).
+
+Chronique is released under the [PolyForm Noncommercial 1.0.0](license.txt) license: you may use, modify and share it for any noncommercial purpose. Commercial use is not permitted without the author's agreement.
