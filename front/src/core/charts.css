@@ -1,0 +1,175 @@
+/* ==========================================================================
+   Charts (core/charts.js) and the small components built next to them
+   ========================================================================== */
+
+/* ---------- Line chart ---------- */
+
+.chart {
+  margin: 0.6em 0 1em;
+  max-width: 100%;
+}
+
+.chart-ylabel {
+  font-size: 0.85em;
+  color: #54595d;
+  margin-bottom: 0.2em;
+}
+
+.chart-legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2em 1em;
+  margin: 0 0 0.4em;
+  padding: 0;
+  font-size: 0.875em;
+  color: #202122;
+}
+
+.chart-legend li {
+  display: inline;
+}
+
+.chart-legend-bullet {
+  margin-right: 0.3em;
+  line-height: 1;
+}
+
+.chart-plot {
+  position: relative;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  /* The chart handles pointer and touch input itself: no panning or text selection over it. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chart-overlay {
+  cursor: crosshair;
+}
+
+.chart-data {
+  margin-top: 0.3em;
+  font-size: 0.875em;
+}
+
+.chart-data > summary {
+  cursor: pointer;
+  color: #3366cc;
+}
+
+.chart-table {
+  margin: 0.5em 0;
+}
+
+.chart-table th[scope='row'] {
+  text-align: left;
+  font-weight: normal;
+}
+
+.chart-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small multiples: one chart per statistic, in a responsive grid */
+
+.chart-multiples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: 0.6em 1.2em;
+}
+
+.chart-multiples .chart {
+  margin-top: 0.2em;
+}
+
+.chart-title {
+  margin: 0.4em 0 0;
+  font-weight: bold;
+  color: #202122;
+}
+
+/* ---------- Horizontal bar list ---------- */
+
+.hbars {
+  display: grid;
+  grid-template-columns: 8rem 1fr 6rem;
+  align-items: center;
+  gap: 0.3em 0.6em;
+  font-size: 0.9em;
+}
+
+.hbars-label {
+  color: #202122;
+}
+
+.hbars-track {
+  display: block;
+  height: 0.9em;
+  background: #eaecf0;
+}
+
+.hbars-fill {
+  display: block;
+  height: 100%;
+  background: #257de0;
+}
+
+.hbars-value {
+  text-align: right;
+  color: #202122;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Rankings page ---------- */
+
+.rankings-select {
+  font: inherit;
+  padding: 0.25em 0.4em;
+}
+
+.rankings-chart {
+  margin-top: 0.5em;
+}
+
+.sort-button {
+  font: inherit;
+  font-weight: bold;
+  color: #202122;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sort-button:hover {
+  text-decoration: underline;
+}
+
+.rankings-more {
+  font: inherit;
+  margin: 0.5em 0 1em;
+  padding: 0.35em 0.8em;
+  color: #202122;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.rankings-more:hover {
+  background: #eaecf0;
+}
+
+@media (max-width: 720px) {
+  .hbars {
+    grid-template-columns: 6rem 1fr 5rem;
+  }
+}

@@ -1,6 +1,22 @@
 import './style.css';
-import { query } from './core/db.js';
-import { h, loading, errorBox, ckDate } from './core/ui.js';
+import { configureTables } from './core/db.js';
+import { h, loading, errorBox } from './core/ui.js';
+import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
+import { gameBadges } from './core/badge.js';
+
+// One module per game. Each exports TABLES and OPTIONAL_TABLES (plain names), resolveRoute, sidebarSections and FOOTER_TEXT.
+// prefix is added to the DuckDB table names so both games can share one database (CK3 tables keep plain names).
+// Each game's Parquet files live in data/<key>/ and its game.json says {"game": "<key>"}.
+const GAMES = {
+  ck3: { prefix: '', load: () => import('./ck3/app.js') },
+  eu4: { prefix: 'eu4_', load: () => import('./eu4/app.js') },
+};
+
+// Both games: the pages that merge a CK3 realm/dynasty with an EU4 country/dynasty.
+const BOTH_GAMES = ['ck3', 'eu4'];
+
+// Loaded game modules, key -> module, for the games found at startup.
+const modules = new Map();
 
 function safeDecode(s) {
   try {
@@ -10,58 +26,103 @@ function safeDecode(s) {
   }
 }
 
-// Map route keys (#/map/<key>) and the map mode each one shows.
-const MAP_PAGES = {
-  duches: 'duches',
-  royaumes: 'royaumes',
-  empires: 'empires',
-  cultures: 'cultures',
-  religions: 'fois',
-  evolution: 'evolution',
-};
-
-// Maps the current hash to a view module and its params, or null for unknown routes.
-function resolveRoute(hash) {
+// Splits the current hash into decoded path segments and the raw query string.
+function splitHash(hash) {
   const raw = hash.replace(/^#/, '');
   const qIndex = raw.indexOf('?');
   const path = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
   const search = qIndex >= 0 ? raw.slice(qIndex + 1) : '';
   const segs = path.split('/').filter(Boolean).map(safeDecode);
-  const [kind, id] = segs;
+  return { segs, search };
+}
 
-  if (segs.length === 0) {
-    return { load: () => import('./ck3/views/lineage.js'), params: {} };
+// Reads the "game" field of a game.json file. Returns null when the file is missing or unreadable.
+// In Vite dev mode a missing file answers with index.html (status 200), so a parse error means "no file".
+async function readGameKey(url) {
+  try {
+    const response = await fetch(new URL(url, window.location.href).href);
+    if (!response.ok) return null;
+    const data = await response.json();
+    return typeof data?.game === 'string' ? data.game : null;
+  } catch {
+    return null;
   }
-  if (kind === 'character' && segs.length === 2) {
-    return { load: () => import('./ck3/views/character.js'), params: { id } };
+}
+
+// Finds the games whose folder data/<key>/ holds a matching game.json: Map key -> base path of its files.
+// Falls back to the legacy layout (tables directly in data/) when none is found.
+async function discoverGames() {
+  const keys = Object.keys(GAMES);
+  const keyPerGame = await Promise.all(keys.map((key) => readGameKey(`data/${key}/game.json`)));
+  const found = new Map();
+  keys.forEach((key, i) => {
+    if (keyPerGame[i] === key) found.set(key, `data/${key}/`);
+  });
+  if (found.size > 0) return found;
+
+  // Legacy layout: data/game.json says eu4 for the old EU4 datasets; anything else (or no file) means CK3.
+  const legacyGame = (await readGameKey('data/game.json')) === 'eu4' ? 'eu4' : 'ck3';
+  return new Map([[legacyGame, 'data/']]);
+}
+
+// Loads every available game module and registers its tables with the database layer.
+async function loadGames() {
+  const found = await discoverGames();
+  setAvailableGames([...found.keys()]);
+
+  const entries = [];
+  for (const key of availableGames()) {
+    const mod = await GAMES[key].load();
+    modules.set(key, mod);
+    const base = found.get(key);
+    for (const table of mod.TABLES) {
+      entries.push({
+        name: GAMES[key].prefix + table,
+        url: `${base}${table}.parquet`,
+        optional: mod.OPTIONAL_TABLES.has(table),
+      });
+    }
   }
-  if (kind === 'title' && segs.length === 2) {
-    return { load: () => import('./ck3/views/title.js'), params: { id } };
+  configureTables(entries);
+}
+
+// Maps the decoded hash segments and the raw query string to a route { load, params, games }, or null.
+function dispatch(segs, search) {
+  const [kind] = segs;
+  const n = segs.length;
+  const everyGame = availableGames();
+
+  if (n === 0) {
+    return { load: () => import('./core/home.js'), params: {}, games: everyGame };
   }
-  if (kind === 'dynasty' && segs.length === 2) {
-    return { load: () => import('./ck3/views/dynasty.js'), params: { id } };
-  }
-  if (kind === 'dynasty' && segs.length === 3 && segs[2] === 'tree') {
-    return { load: () => import('./ck3/views/dynastyTree.js'), params: { id } };
-  }
-  if (kind === 'house' && segs.length === 2) {
-    return { load: () => import('./ck3/views/house.js'), params: { id } };
-  }
-  if (kind === 'map' && segs.length === 1) {
-    return { load: () => import('./ck3/views/map.js'), params: { mode: 'politique' } };
-  }
-  // Map pages: route key to map mode (religions is the 'fois' mode).
-  if (kind === 'map' && segs.length === 2 && Object.prototype.hasOwnProperty.call(MAP_PAGES, id)) {
-    return { load: () => import('./ck3/views/map.js'), params: { mode: MAP_PAGES[id] } };
-  }
-  if (kind === 'chronicle' && segs.length === 1) {
-    return { load: () => import('./ck3/views/chronicle.js'), params: {} };
-  }
-  if (kind === 'search' && segs.length === 1) {
+  if (kind === 'search' && n === 1) {
     const q = new URLSearchParams(search).get('q') ?? '';
-    return { load: () => import('./core/search.js'), params: { q } };
+    return { load: () => import('./core/search.js'), params: { q }, games: everyGame };
   }
-  return null;
+  if (kind === 'guerres' && n === 1) {
+    return { load: () => import('./core/views/wars.js'), params: { search }, games: everyGame };
+  }
+  if (kind === 'ck3' && segs[1] === 'guerre' && n === 3) {
+    if (!hasGame('ck3')) return null;
+    return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
+  }
+  if (kind === 'etats' && n === 1) {
+    return { load: () => import('./core/views/commons.js'), params: {}, games: BOTH_GAMES };
+  }
+  if (kind === 'etat' && n === 2) {
+    return { load: () => import('./core/views/state.js'), params: { id: segs[1] }, games: BOTH_GAMES };
+  }
+  if (kind === 'dynastie' && n === 2) {
+    return { load: () => import('./core/views/mergedDynasty.js'), params: { id: segs[1] }, games: BOTH_GAMES };
+  }
+  if (kind === 'eu4') {
+    if (!hasGame('eu4')) return null;
+    const route = modules.get('eu4').resolveRoute(segs.slice(1), search);
+    return route ? { ...route, games: route.games ?? ['eu4'] } : null;
+  }
+  if (!hasGame('ck3')) return null;
+  const route = modules.get('ck3').resolveRoute(segs, search);
+  return route ? { ...route, games: route.games ?? ['ck3'] } : null;
 }
 
 let navigationToken = 0;
@@ -71,7 +132,8 @@ async function renderRoute() {
   const view = document.getElementById('view');
   window.scrollTo(0, 0);
 
-  const route = resolveRoute(window.location.hash);
+  const { segs, search } = splitHash(window.location.hash);
+  const route = dispatch(segs, search);
   if (!route) {
     view.replaceChildren(errorBox(new Error('Page introuvable')));
     return;
@@ -80,10 +142,16 @@ async function renderRoute() {
   view.replaceChildren(loading());
   try {
     const mod = await route.load();
-    const container = h('div');
-    await mod.render(container, route.params);
+    const root = h('div');
+    await mod.render(root, route.params);
     if (token !== navigationToken) return; // a newer navigation started meanwhile
-    view.replaceChildren(container);
+
+    // Medallion(s) of the game(s) feeding the page, at the right of its title. A view may override them.
+    const games = root.dataset.games ? root.dataset.games.split(/\s+/).filter(Boolean) : route.games;
+    const title = root.querySelector('.firstHeading');
+    if (title) title.appendChild(gameBadges(games));
+
+    view.replaceChildren(root);
   } catch (err) {
     if (token !== navigationToken) return;
     console.error(err);
@@ -136,63 +204,29 @@ function buildHeader() {
   );
 }
 
+// Sidebar: the common section first, then one section per available game.
 function buildSidebar() {
-  const date = h('div', { class: 'sidebar-date' }, '…');
+  const games = availableGames();
+  const commonLinks = [
+    h('li', null, h('a', { href: '#/' }, 'Accueil')),
+  ];
+  if (games.length === BOTH_GAMES.length) {
+    commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
+  }
+  commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, 'Guerres')));
+  commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
 
-  // Loaded lazily: the page must not wait for DuckDB to be ready.
-  query('SELECT "current_date" AS date FROM meta LIMIT 1')
-    .then((rows) => {
-      if (rows.length > 0 && rows[0].date) {
-        date.textContent = `Au ${ckDate(rows[0].date)}`;
-      }
-    })
-    .catch((err) => console.error(err));
-
-  // Dynasty of the first player's last ruler; the link stays hidden when it cannot be found.
-  const treeItem = h('li', { hidden: true }, h('a', { href: '#/' }, 'Arbre de la dynastie'));
-  query(
-    `SELECT h.parent.id AS dynasty_id
-     FROM lineage l
-     JOIN characters c ON c.id = l.character_id
-     JOIN houses h ON h.id = c.house.id
-     WHERE l.player_id = (
-       SELECT p.id FROM players p WHERE p.id IN (SELECT player_id FROM lineage) ORDER BY p.id LIMIT 1
-     )
-     ORDER BY l.position DESC
-     LIMIT 1`,
-  )
-    .then((rows) => {
-      const dynastyId = rows[0]?.dynasty_id;
-      if (dynastyId == null) return;
-      treeItem.querySelector('a').setAttribute('href', `#/dynasty/${dynastyId}/tree`);
-      treeItem.hidden = false;
-    })
-    .catch((err) => console.error(err));
-
-  return h(
-    'aside',
-    { class: 'sidebar' },
-    h('h2', { class: 'sidebar-heading' }, 'Navigation'),
-    h(
-      'ul',
-      { class: 'sidebar-links' },
-      h('li', null, h('a', { href: '#/' }, 'Lignée des souverains')),
-      treeItem,
-      h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
-      h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')),
-    ),
-    h('h2', { class: 'sidebar-heading' }, 'Cartes'),
-    h(
-      'ul',
-      { class: 'sidebar-links' },
-      h('li', null, h('a', { href: '#/map' }, 'Carte politique')),
-      h('li', null, h('a', { href: '#/map/cultures' }, 'Carte culturelle')),
-      h('li', null, h('a', { href: '#/map/religions' }, 'Carte religieuse')),
-      h('li', null, h('a', { href: '#/map/evolution' }, 'Évolution de la carte')),
-    ),
-    h('h2', { class: 'sidebar-heading' }, 'Partie'),
-    date,
-  );
+  const children = [
+    h('h2', { class: 'sidebar-heading' }, 'Chronique'),
+    h('ul', { class: 'sidebar-links' }, commonLinks),
+  ];
+  for (const key of games) {
+    children.push(
+      h('h2', { class: 'sidebar-heading' }, gameBadges([key]), GAME_INFO[key].label),
+      ...modules.get(key).sidebarSections(),
+    );
+  }
+  return h('aside', { class: 'sidebar' }, children);
 }
 
 function buildLayout() {
@@ -201,7 +235,9 @@ function buildLayout() {
   const footer = h(
     'footer',
     { class: 'site-footer' },
-    'Cette page a été générée à partir d’une sauvegarde de Crusader Kings III. Le contenu est disponible selon les caprices de vos ancêtres.',
+    availableGames()
+      .map((key) => modules.get(key).FOOTER_TEXT)
+      .join(' '),
   );
   app.replaceChildren(
     buildHeader(),
@@ -210,6 +246,17 @@ function buildLayout() {
   );
 }
 
-buildLayout();
-window.addEventListener('hashchange', renderRoute);
-renderRoute();
+async function start() {
+  try {
+    await loadGames();
+  } catch (err) {
+    console.error(err);
+    document.getElementById('app').replaceChildren(errorBox(err));
+    return;
+  }
+  buildLayout();
+  window.addEventListener('hashchange', renderRoute);
+  renderRoute();
+}
+
+start();

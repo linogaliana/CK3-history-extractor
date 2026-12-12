@@ -8,6 +8,7 @@ use super::{
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
     game_object::{GameId, GameObjectMap, GameString},
+    wars::{ActiveWarBattleRow, ActiveWarParticipantRow, ActiveWarRow, ActiveWars},
 };
 
 use serde::Serialize;
@@ -72,6 +73,8 @@ pub struct GameState {
     current_year: Option<u32>,
     /// The date from which data should be considered
     offset_date: Option<u32>,
+    /// The start year of the game from the bookmark date
+    start_year: Option<u32>,
     /// A coat of arms id->coat of arms JSON document, exported as its own table and not part of the JSON extract
     #[serde(skip)]
     coats_of_arms: HashMap<GameId, Value>,
@@ -84,6 +87,15 @@ pub struct GameState {
     /// Barony key->province id read from the game files, exported as provinces.parquet
     #[serde(skip)]
     barony_provinces: HashMap<String, GameId>,
+    /// One row per active war, exported as active_wars.parquet
+    #[serde(skip)]
+    active_wars: Vec<ActiveWarRow>,
+    /// One row per participant of an active war, exported as active_war_participants.parquet
+    #[serde(skip)]
+    active_war_participants: Vec<ActiveWarParticipantRow>,
+    /// One row per battle of an active war, exported as active_war_battles.parquet
+    #[serde(skip)]
+    active_war_battles: Vec<ActiveWarBattleRow>,
 }
 
 impl GameState {
@@ -103,11 +115,22 @@ impl GameState {
             current_date: None,
             current_year: None,
             offset_date: None,
+            start_year: None,
             coats_of_arms: HashMap::default(),
             house_names: HashMap::default(),
             province_holdings: HashMap::default(),
             barony_provinces: HashMap::default(),
+            active_wars: Vec::new(),
+            active_war_participants: Vec::new(),
+            active_war_battles: Vec::new(),
         }
+    }
+
+    /// Adds the active wars read from the save's wars section
+    pub fn add_active_wars(&mut self, wars: ActiveWars) {
+        self.active_wars.extend(wars.wars);
+        self.active_war_participants.extend(wars.participants);
+        self.active_war_battles.extend(wars.battles);
     }
 
     /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
@@ -181,6 +204,11 @@ impl GameState {
     /// Set the number of years that has passed since game start
     pub fn set_offset_date(&mut self, date: GameString) {
         self.offset_date = Some(date.split_once('.').unwrap().0.parse().unwrap());
+    }
+
+    /// Set the start year from the bookmark date (e.g. `1066.9.15`), left unset if the year is malformed
+    pub fn set_start_date(&mut self, date: &str) {
+        self.start_year = date.split('.').next().and_then(|year| year.parse().ok());
     }
 
     /// Get the current date
@@ -430,6 +458,27 @@ impl GameState {
             &dir.join("artifacts.parquet"),
             rows_from_map(self.artifacts.iter()),
         )?;
+        let active_wars = self
+            .active_wars
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("active_wars.parquet"), active_wars)?;
+        let active_war_participants = self
+            .active_war_participants
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(
+            &dir.join("active_war_participants.parquet"),
+            active_war_participants,
+        )?;
+        let active_war_battles = self
+            .active_war_battles
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("active_war_battles.parquet"), active_war_battles)?;
         // one row per province known from the save or from the game files, barony_id is the title whose key is the barony key
         let title_ids: HashMap<String, GameId> = self
             .titles
@@ -483,6 +532,7 @@ impl GameState {
             "current_date": self.get_current_date(),
             "current_year": self.current_year,
             "offset_date": self.offset_date,
+            "start_year": self.start_year,
         })];
         write_table(&dir.join("meta.parquet"), meta)?;
         Ok(())

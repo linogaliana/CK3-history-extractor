@@ -1,0 +1,202 @@
+/* ==========================================================================
+   Chronique — main page (core/home.js)
+   ========================================================================== */
+
+/* Two columns; wide blocks and the table of contents span both. */
+.home-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 1.25em;
+  align-items: start;
+}
+
+.home-body > .home-wide,
+.home-body > .toc {
+  grid-column: 1 / -1;
+}
+
+.home-body > .wiki-section {
+  min-width: 0;
+}
+
+.home-body > .wiki-section > h2 {
+  font-size: 1.35em;
+}
+
+.home-intro {
+  font-size: 1.05em;
+  margin: 0.4em 0 0.8em;
+}
+
+.home-empty {
+  margin: 0.3em 0;
+  font-size: 0.9em;
+}
+
+/* ---------- Frise ---------- */
+
+.home-frise {
+  position: relative;
+  font-size: 0.85em;
+  margin: 0.4em 0 0.6em;
+}
+
+.home-frise-row {
+  position: relative;
+  height: 2.1em;
+  margin-bottom: 0.25em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  overflow: hidden;
+}
+
+.home-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 0.35em;
+  line-height: 2.1em;
+  font-size: 0.9em;
+  color: #fff;
+  text-decoration: none;
+  border-right: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+a.home-seg:hover {
+  text-decoration: underline;
+  filter: brightness(1.12);
+}
+
+/* CK3 segments in red tones, EU4 segments in blue tones. */
+.home-seg-ck3.home-seg-alt-0 {
+  background: #a2232f;
+}
+
+.home-seg-ck3.home-seg-alt-1 {
+  background: #c4474f;
+}
+
+.home-seg-eu4.home-seg-alt-0 {
+  background: #2b5ea8;
+}
+
+.home-seg-eu4.home-seg-alt-1 {
+  background: #4f80c9;
+}
+
+.home-seg-gap {
+  color: #54595d;
+  background: repeating-linear-gradient(135deg, #eaecf0 0 5px, #ffffff 5px 10px);
+}
+
+.home-axis {
+  position: relative;
+  height: 1.5em;
+  margin-top: 0.2em;
+}
+
+.home-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: #54595d;
+  font-size: 0.85em;
+}
+
+.home-legend {
+  margin: 0.2em 0 0;
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+.home-legend > span {
+  margin-right: 1.2em;
+}
+
+.home-legend > span::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.35em;
+  vertical-align: -0.1em;
+  border: 1px solid #a2a9b1;
+}
+
+.home-legend-ck3::before {
+  background: #a2232f;
+}
+
+.home-legend-eu4::before {
+  background: #2b5ea8;
+}
+
+.home-legend-gap::before {
+  background: repeating-linear-gradient(135deg, #eaecf0 0 3px, #ffffff 3px 6px);
+}
+
+/* ---------- Lists ---------- */
+
+.home-facts,
+.home-events,
+.home-facts-list {
+  margin: 0.3em 0;
+  padding-left: 1.2em;
+}
+
+.home-facts li,
+.home-events li,
+.home-facts-list li {
+  margin: 0.35em 0;
+}
+
+.home-facts-list {
+  list-style: disc;
+}
+
+/* ---------- Portals ---------- */
+
+.home-portals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15em, 1fr));
+  gap: 1em;
+}
+
+.home-card {
+  min-width: 0;
+  padding: 0.7em 0.9em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+}
+
+.home-portal-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+
+.home-portal-head h3 {
+  margin: 0.4em 0 0.2em;
+}
+
+.home-stats,
+.home-links {
+  list-style: none;
+  margin: 0.3em 0;
+  padding: 0;
+}
+
+.home-links li {
+  margin: 0.2em 0;
+}
+
+@media (max-width: 800px) {
+  .home-body {
+    grid-template-columns: 1fr;
+  }
+}

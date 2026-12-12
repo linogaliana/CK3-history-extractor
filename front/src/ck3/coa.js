@@ -297,13 +297,102 @@ function shieldPath(size) {
   return p;
 }
 
-async function paint(canvas, coaId, size) {
-  const rows = await query(`SELECT coa FROM coats_of_arms WHERE id = ${sqlId(coaId)}`);
-  const raw = rows[0]?.coa;
-  if (!raw) return false;
-  const coa = JSON.parse(raw);
-  if (!coa || typeof coa !== 'object') return false;
+// Batched loader: the keys asked for in the same microtask go to one fetchMany(keys) call, whose
+// Map gives the value per key (missing keys resolve to null). Values are cached forever; a failed
+// batch is forgotten so that a later request retries it.
+function batchedLoader(fetchMany) {
+  const cache = new Map();
+  let batch = null;
+  const flush = (current) => {
+    fetchMany([...current.keys()]).then(
+      (values) => {
+        for (const [key, waiter] of current) waiter.resolve(values.get(key) ?? null);
+      },
+      (err) => {
+        for (const [key, waiter] of current) {
+          cache.delete(key);
+          waiter.reject(err);
+        }
+      },
+    );
+  };
+  return (key) => {
+    if (!cache.has(key)) {
+      cache.set(
+        key,
+        new Promise((resolve, reject) => {
+          if (!batch) {
+            const current = new Map();
+            batch = current;
+            queueMicrotask(() => {
+              batch = null;
+              flush(current);
+            });
+          }
+          batch.set(key, { resolve, reject });
+        }),
+      );
+    }
+    return cache.get(key);
+  };
+}
 
+// Database id as a canonical string key, or null when it is not a usable id.
+function idKey(id) {
+  if (id === null || id === undefined || id === '') return null;
+  const n = Number(id);
+  return Number.isSafeInteger(n) ? String(n) : null;
+}
+
+const inList = (keys) => keys.map((k) => sqlId(k)).join(', ');
+
+// Raw coa JSON per coats_of_arms id, one IN query per batch.
+const loadCoaRow = batchedLoader(async (keys) => {
+  const rows = await query(`SELECT id, coa FROM coats_of_arms WHERE id IN (${inList(keys)})`);
+  return new Map(rows.map((row) => [String(row.id), row.coa ?? null]));
+});
+
+// Parsed coat of arms of a coats_of_arms id, or null when there is none.
+async function coaData(coaId) {
+  const key = idKey(coaId);
+  if (key === null) return null;
+  const raw = await loadCoaRow(key);
+  if (!raw) return null;
+  const coa = JSON.parse(raw);
+  return coa && typeof coa === 'object' ? coa : null;
+}
+
+// Coat of arms id (coats_of_arms.id) of a title, a house or a dynasty, by one IN query per batch.
+function coaIdLoader(table) {
+  return batchedLoader(async (keys) => {
+    const rows = await query(`SELECT id, coat_of_arms_id FROM ${table} WHERE id IN (${inList(keys)})`);
+    return new Map(rows.map((row) => [String(row.id), row.coat_of_arms_id ?? null]));
+  });
+}
+
+const loadTitleCoaId = coaIdLoader('titles');
+const loadHouseCoaId = coaIdLoader('houses');
+const loadDynastyCoaId = coaIdLoader('dynasties');
+
+// A character's arms are those of its house: characters.house is a struct, so its id is read in SQL.
+const loadCharacterHouseId = batchedLoader(async (keys) => {
+  const rows = await query(`SELECT id, house.id AS house_id FROM characters WHERE id IN (${inList(keys)})`);
+  return new Map(rows.map((row) => [String(row.id), row.house_id ?? null]));
+});
+
+// Coat of arms id of a (kind, id) pair, or null. Each kind has its own batched loader.
+const COA_SOURCES = {
+  title: (key) => loadTitleCoaId(key),
+  house: (key) => loadHouseCoaId(key),
+  dynasty: (key) => loadDynastyCoaId(key),
+  character: async (key) => {
+    const houseKey = idKey(await loadCharacterHouseId(key));
+    return houseKey === null ? null : loadHouseCoaId(houseKey);
+  },
+};
+
+// Draws the shield of a parsed coat into the canvas (size px square, 1px outline).
+async function drawShield(canvas, coa, size) {
   const [colors, textures] = await Promise.all([loadColors(), loadTextures(coa)]);
   const ctx = canvas.getContext('2d');
   const shield = shieldPath(size);
@@ -317,6 +406,12 @@ async function paint(canvas, coaId, size) {
   ctx.strokeStyle = OUTLINE;
   ctx.stroke(shield);
   return true;
+}
+
+async function paint(canvas, coaId, size) {
+  const coa = await coaData(coaId);
+  if (!coa) return false;
+  return drawShield(canvas, coa, size);
 }
 
 /**
@@ -340,4 +435,59 @@ export function coatOfArms(coaId, { size = 160 } = {}) {
       drop();
     });
   return wrap;
+}
+
+// Shared observer for the small icons: each one is painted once, when it comes near the viewport.
+const startWhenVisible = new WeakMap();
+const iconObserver =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const start = startWhenVisible.get(entry.target);
+            iconObserver.unobserve(entry.target);
+            startWhenVisible.delete(entry.target);
+            start?.();
+          }
+        },
+        { rootMargin: '200px' },
+      )
+    : null;
+
+/**
+ * Small coat of arms of a (kind, id) pair: kind is 'title', 'house', 'dynasty' or 'character' (a character
+ * shows its house's arms). Returns the inline span at once and paints it later. Returns null for a null id
+ * or an unknown kind. If nothing can be drawn, the span is removed; the surrounding row is left alone.
+ */
+export function coaIcon(kind, id, { size = 18 } = {}) {
+  const resolve = COA_SOURCES[kind];
+  const key = idKey(id);
+  if (!resolve || key === null) return null;
+  const canvas = h('canvas', {
+    width: size,
+    height: size,
+    style: `width: ${size}px; height: ${size}px`,
+    'aria-hidden': 'true',
+  });
+  const icon = h('span', { class: 'coa-icon' }, canvas);
+  const start = () => {
+    resolve(key)
+      .then((coaId) => coaData(coaId))
+      .then((coa) => {
+        if (!coa) icon.remove();
+        else return drawShield(canvas, coa, size);
+      })
+      .catch((err) => {
+        console.warn('Blason non affiché :', err?.message ?? err);
+        icon.remove();
+      });
+  };
+  if (iconObserver) {
+    startWhenVisible.set(icon, start);
+    iconObserver.observe(icon);
+  } else {
+    start();
+  }
+  return icon;
 }

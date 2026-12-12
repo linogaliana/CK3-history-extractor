@@ -128,8 +128,17 @@ fn main() {
     localizer.resolve();
     //initialize the save file
     let save = SaveFile::open(args.filename.as_str()).unwrap();
+    // the bookmark date is the game's start date, a top level scalar that the section iterator skips
+    let bookmark_date = save
+        .top_level_scalars()
+        .into_iter()
+        .find(|(key, _)| key == "bookmark_date")
+        .map(|(_, value)| value);
     // this is sort of like the first round of filtering where we store the objects we care about
     let mut game_state: GameState = GameState::new();
+    if let Some(date) = bookmark_date {
+        game_state.set_start_date(&date);
+    }
     // houses have no name in the save, so their definitions come from the game files
     // iterated in the same order as the localization, so higher priority paths override
     for path in include_paths.iter().rev() {
@@ -212,6 +221,8 @@ fn main() {
                 .collect();
             // an empty table writes no file, so nothing is written when no game path is known
             write_table(&dir.join("colors.parquet"), color_rows).unwrap();
+            // Tells the front-end which game the tables belong to.
+            fs::write(dir.join("game.json"), serde_json::json!({"game": "ck3"}).to_string()).unwrap();
         }
         return;
     }

@@ -1,0 +1,249 @@
+/* ---------- Carte politique EU4 ---------- */
+
+.eu4-map-wrap {
+  margin: 0.5em 0 1em;
+}
+
+.eu4-map-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: 0.5em;
+}
+
+.eu4-map-range {
+  flex: 1 1 240px;
+}
+
+.eu4-map-year {
+  min-width: 4em;
+  font-weight: bold;
+}
+
+.eu4-map-viewport {
+  position: relative;
+  aspect-ratio: 2 / 1;
+  max-height: 75vh;
+  min-height: 320px;
+  overflow: hidden;
+  background: #2b4a5e;
+  border: 1px solid #c8ccd1;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.eu4-map-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.eu4-map-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  transform-origin: 0 0;
+}
+
+/* Hover outline of the country: stacked over the map canvas, transparent except the border, never takes the pointer. */
+.eu4-map-overlay {
+  pointer-events: none;
+}
+
+.eu4-map-tooltip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 0.2em 0.5em;
+  font-size: 0.9em;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #a2a9b1;
+}
+
+.eu4-map-tooltip.is-hidden {
+  display: none;
+}
+
+.eu4-map-tip-relation {
+  color: #202122;
+}
+
+.eu4-map-tip-sub {
+  font-size: 0.85em;
+  color: #72777d;
+}
+
+.eu4-map-caption {
+  margin: 0.4em 0;
+  font-size: 0.85em;
+  color: #54595d;
+}
+
+.eu4-map-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.3em 0.8em;
+}
+
+.eu4-map-swatch {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border: 1px solid #72777d;
+  vertical-align: -0.15em;
+}
+
+.eu4-map-command {
+  padding: 0.5em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  overflow-x: auto;
+}
+
+/* ---------- Modes (politique / diplomatie) ---------- */
+
+.eu4-map-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: 0.5em;
+}
+
+.eu4-map-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.eu4-map-segmented[hidden] {
+  display: none;
+}
+
+.eu4-map-segmented button {
+  padding: 0.3em 0.8em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  color: #202122;
+  cursor: pointer;
+}
+
+.eu4-map-segmented button + button {
+  margin-left: -1px;
+}
+
+.eu4-map-segmented button.is-active {
+  background: #257de0;
+  border-color: #257de0;
+  color: #fff;
+}
+
+.eu4-map-panel {
+  margin: 0.5em 0;
+  padding: 0.5em 0.7em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+}
+
+.eu4-map-panel[hidden] {
+  display: none;
+}
+
+.eu4-map-panel p {
+  margin: 0.2em 0;
+}
+
+/* ---------- Guided hint (diplomatic mode, nothing selected) ---------- */
+
+.eu4-map-stage {
+  position: relative;
+}
+
+.eu4-map-guide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  max-width: min(90%, 360px);
+  padding: 0.7em 1em 0.9em;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #a2a9b1;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+.eu4-map-guide[hidden] {
+  display: none;
+}
+
+.eu4-map-guide-text {
+  margin: 0;
+  font-weight: bold;
+  color: #202122;
+}
+
+.eu4-map-guide-button {
+  pointer-events: auto;
+  margin-top: 0.6em;
+  padding: 0.3em 0.8em;
+  background: #257de0;
+  border: 1px solid #257de0;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.eu4-map-guide-button[hidden] {
+  display: none;
+}
+
+.eu4-map-guide-arrow {
+  display: block;
+  width: 0;
+  height: 0;
+  margin: 0.6em auto 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 16px solid #257de0;
+  animation: eu4-map-guide-bounce 1.2s ease-in-out infinite;
+}
+
+@keyframes eu4-map-guide-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eu4-map-guide-arrow {
+    animation: none;
+  }
+}
+
+/* Panel hint under the map: highlighted with a leading arrow pointing up at the map. */
+.eu4-map-select-hint {
+  padding-left: 0.4em;
+  border-left: 3px solid #257de0;
+  color: #202122;
+}
+
+.eu4-map-select-hint::before {
+  content: '\2191';
+  display: inline-block;
+  margin-right: 0.4em;
+  font-weight: bold;
+  color: #257de0;
+}

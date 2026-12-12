@@ -50,7 +50,26 @@ export function h(tag, attrs, ...children) {
 
 const KIND_PATH = { character: 'character', title: 'title', dynasty: 'dynasty', house: 'house' };
 
-export function link(kind, ref) {
+// Kinds that may get an icon (the CK3 coats of arms) from the decorator below.
+const DECORATED_KINDS = new Set(['character', 'title', 'dynasty', 'house']);
+
+// Optional icon source, registered by the game module that owns the kind (ck3/app.js), so core never imports it.
+// fn(kind, id) returns a node to show before the link, or null.
+let linkDecorator = null;
+
+export function setLinkDecorator(fn) {
+  linkDecorator = typeof fn === 'function' ? fn : null;
+}
+
+// Icon node for (kind, id) from the registered decorator, or null when there is none.
+export function linkDecoration(kind, id) {
+  if (!linkDecorator || !DECORATED_KINDS.has(kind)) return null;
+  if (id === null || id === undefined || id === '') return null;
+  return linkDecorator(kind, id) ?? null;
+}
+
+// Link without any icon.
+export function plainLink(kind, ref) {
   if (!ref || ref.id === null || ref.id === undefined) {
     return h('span', { class: 'muted' }, '—');
   }
@@ -60,6 +79,14 @@ export function link(kind, ref) {
   }
   const path = KIND_PATH[kind] ?? kind;
   return h('a', { class: `ref ref-${kind}`, href: `#/${path}/${ref.id}` }, name);
+}
+
+// Link with its icon, when the kind has one: icon then link, in an inline-flex span.
+export function link(kind, ref) {
+  const anchor = plainLink(kind, ref);
+  if (!ref || ref.id === null || ref.id === undefined || !DECORATED_KINDS.has(kind)) return anchor;
+  const icon = linkDecoration(kind, ref.id);
+  return icon ? h('span', { class: 'ref-with-coa' }, icon, anchor) : anchor;
 }
 
 export function ckDate(s) {
@@ -255,7 +282,7 @@ export function article(title, opts, ...sections) {
     'article',
     { class: 'wiki-article' },
     h('h1', { class: 'firstHeading' }, title),
-    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique CK3.'),
+    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique.'),
     h(
       'div',
       { class: 'wiki-body' },

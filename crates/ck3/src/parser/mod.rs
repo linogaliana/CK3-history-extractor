@@ -6,6 +6,9 @@ pub use paradox_core::parser::*;
 mod game_state;
 pub use game_state::GameState;
 
+/// A submodule that reads the active wars of the `wars` section into flat row tables.
+mod wars;
+
 use super::{
     structures::{FromGameObject, Player},
     types::{HashMap, Wrapper, WrapperMut},
@@ -257,6 +260,10 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
                     }
                 }
             }
+        }
+        "wars" => {
+            let r = i.parse().unwrap();
+            game_state.add_active_wars(wars::parse_active_wars(r.as_map()));
         }
         _ => {
             i.skip();

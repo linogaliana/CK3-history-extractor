@@ -3,6 +3,8 @@ import { query, sqlId } from '../../core/db.js';
 import { h, link, ckDate, parseJson, article, section, subsection, infobox, wikitable } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { locatorMap } from '../locator.js';
+import { stateForCk3Title, stateLink } from '../../core/world.js';
+import { commonLine, communeLine } from '../common.js';
 
 const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
@@ -169,7 +171,13 @@ export async function render(root, params) {
   if (!t) throw new Error('Titre introuvable');
   document.title = `${t.name} — Chronique`;
 
-  const [chain, vassals] = await Promise.all([loadAncestors(t), loadVassals(t)]);
+  const [chain, vassals, commune] = await Promise.all([
+    loadAncestors(t),
+    loadVassals(t),
+    commonLine(stateForCk3Title(t.id), (tag) =>
+      communeLine(stateLink(tag, t.name), 'ce royaume se poursuit dans Europa Universalis IV.'),
+    ),
+  ]);
   const entries = holderEntries(t.history);
   const current = entries.length ? entries[entries.length - 1] : null;
   const created = entries.find((e) => String(e.event).toLowerCase() === 'created');
@@ -205,7 +213,7 @@ export async function render(root, params) {
           image: coatOfArms(t.coat_of_arms_id, { size: 160 }),
           map: locatorMap(t.id),
         }),
-        lead: hierarchy ? [hierarchy, leadNode] : leadNode,
+        lead: [hierarchy, commune, leadNode],
       },
       holdersSection(entries),
       historySection(entries),

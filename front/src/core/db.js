@@ -9,32 +9,21 @@ const MANUAL_BUNDLES = {
   eh: { mainModule: duckdb_wasm_eh, mainWorker: eh_worker },
 };
 
-const TABLES = [
-  'characters',
-  'titles',
-  'dynasties',
-  'houses',
-  'faiths',
-  'cultures',
-  'memories',
-  'artifacts',
-  'traits',
-  'meta',
-  'players',
-  'lineage',
-  'coats_of_arms',
-  'colors',
-  'provinces',
-];
-
-// Tables that may be missing (extractor run without coats of arms or map data): only their features are lost.
-const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors', 'provinces']);
+// Set by configureTables() before the first query: [{ name, url, optional }].
+// name is the DuckDB table/view name, url the Parquet path relative to the page.
+let ENTRIES = [];
 
 const DATA_HINT =
-  "Données introuvables. Lancez l'extracteur avec --parquet front/public/data " +
-  '(ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data --no-interaction), puis rechargez la page.';
+  "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
+  'avec --parquet front/public/data/ck3 (Crusader Kings III) ou --parquet front/public/data/eu4 (Europa Universalis IV), ' +
+  'ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction, puis rechargez la page.';
 
 let connectionPromise = null;
+
+// Sets the tables to register. Must be called before the first query.
+export function configureTables(entries) {
+  ENTRIES = entries.map(({ name, url, optional }) => ({ name, url, optional: Boolean(optional) }));
+}
 
 async function openDatabase() {
   const bundle = await duckdb.selectBundle(MANUAL_BUNDLES);
@@ -46,21 +35,21 @@ async function openDatabase() {
 
 async function setup() {
   const db = await openDatabase();
-  for (const name of TABLES) {
-    const url = new URL(`data/${name}.parquet`, window.location.href).href;
+  for (const { name, url, optional } of ENTRIES) {
+    const href = new URL(url, window.location.href).href;
     try {
-      await db.registerFileURL(`${name}.parquet`, url, duckdb.DuckDBDataProtocol.HTTP, false);
+      await db.registerFileURL(`${name}.parquet`, href, duckdb.DuckDBDataProtocol.HTTP, false);
     } catch (err) {
-      if (!OPTIONAL_TABLES.has(name)) throw err;
+      if (!optional) throw err;
       console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
     }
   }
   const conn = await db.connect();
-  for (const name of TABLES) {
+  for (const { name, optional } of ENTRIES) {
     try {
       await conn.query(`CREATE VIEW ${name} AS SELECT * FROM read_parquet('${name}.parquet')`);
     } catch (err) {
-      if (!OPTIONAL_TABLES.has(name)) throw err;
+      if (!optional) throw err;
       console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
     }
   }
