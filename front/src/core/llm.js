@@ -2,18 +2,67 @@
 // so the access token stays in this browser's localStorage and the provider must accept browser calls (CORS).
 import './llm.css';
 import { h, section, errorBox } from './ui.js';
+import { makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    corsError:
+      'Appel impossible : le fournisseur refuse peut-être les appels depuis le navigateur (CORS), ou l\'adresse est incorrecte.',
+    customProvider: 'Personnalisé (compatible OpenAI)',
+    providerError: ({ status, detail }) =>
+      detail ? `Erreur ${status} du fournisseur IA : ${detail}` : `Erreur ${status} du fournisseur IA.`,
+    unexpectedResponse: 'Réponse inattendue du fournisseur IA.',
+    enterUrl: 'Indiquez l\'adresse du fournisseur.',
+    emptyResponse: 'Réponse vide du fournisseur IA.',
+    aiBios: 'Biographies IA',
+    aiHelp:
+      'Les biographies des personnages sont rédigées par un modèle d’IA. La Chronique appelle directement ' +
+      'le fournisseur depuis ce navigateur : le jeton d’accès n’est conservé que dans ce navigateur, ' +
+      'et certains fournisseurs refusent les appels venant d’un navigateur.',
+    provider: 'Fournisseur',
+    apiUrl: 'Adresse de l’API',
+    accessToken: 'Jeton d’accès',
+    model: 'Modèle',
+    modelName: 'Nom du modèle',
+    loadModels: 'Charger les modèles',
+    modelsLoaded: ({ count }) => `${count} modèle(s) chargé(s).`,
+    save: 'Enregistrer',
+    saved: 'Enregistré.',
+  },
+  en: {
+    corsError:
+      'Call failed: the provider may refuse calls made from the browser (CORS), or the address is incorrect.',
+    customProvider: 'Custom (OpenAI-compatible)',
+    providerError: ({ status, detail }) =>
+      detail ? `AI provider error ${status}: ${detail}` : `AI provider error ${status}.`,
+    unexpectedResponse: 'Unexpected response from the AI provider.',
+    enterUrl: 'Enter the address of the provider.',
+    emptyResponse: 'Empty response from the AI provider.',
+    aiBios: 'AI biographies',
+    aiHelp:
+      'Character biographies are written by an AI model. Chronique calls the provider directly from this browser: ' +
+      'the access token is only kept in this browser, and some providers refuse calls made from a browser.',
+    provider: 'Provider',
+    apiUrl: 'API address',
+    accessToken: 'Access token',
+    model: 'Model',
+    modelName: 'Model name',
+    loadModels: 'Load models',
+    modelsLoaded: ({ count }) => `${count} model(s) loaded.`,
+    save: 'Save',
+    saved: 'Saved.',
+  },
+});
 
 const STORAGE_KEY = 'chronique.llm';
 const ANTHROPIC_VERSION = '2023-06-01';
-const CORS_MESSAGE =
-  'Appel impossible : le fournisseur refuse peut-être les appels depuis le navigateur (CORS), ou l\'adresse est incorrecte.';
 
 export const PROVIDERS = {
   openai: { label: 'OpenAI', url: 'https://api.openai.com/v1', format: 'openai' },
   anthropic: { label: 'Anthropic', url: 'https://api.anthropic.com/v1', format: 'anthropic' },
   mistral: { label: 'Mistral', url: 'https://api.mistral.ai/v1', format: 'openai' },
   sspcloud: { label: 'SSPCloud LLM', url: 'https://llm.lab.sspcloud.fr/api', format: 'openai' },
-  custom: { label: 'Personnalisé (compatible OpenAI)', url: '', format: 'openai' },
+  custom: { label: t('customProvider'), url: '', format: 'openai' },
 };
 
 function defaultSettings() {
@@ -94,7 +143,7 @@ async function send(url, init) {
   try {
     response = await fetch(url, init);
   } catch (err) {
-    if (err instanceof TypeError) throw new Error(CORS_MESSAGE);
+    if (err instanceof TypeError) throw new Error(t('corsError'));
     throw err;
   }
 
@@ -105,20 +154,20 @@ async function send(url, init) {
     } catch {
       detail = '';
     }
-    throw new Error(`Erreur ${response.status} du fournisseur IA${detail ? ` : ${detail}` : '.'}`);
+    throw new Error(t('providerError', { status: response.status, detail }));
   }
 
   try {
     return await response.json();
   } catch {
-    throw new Error('Réponse inattendue du fournisseur IA.');
+    throw new Error(t('unexpectedResponse'));
   }
 }
 
 // Model ids of the provider, sorted.
 export async function listModels(settings) {
   const url = baseUrl(settings);
-  if (!url) throw new Error('Indiquez l\'adresse du fournisseur.');
+  if (!url) throw new Error(t('enterUrl'));
   // Anthropic pages its list (20 by default).
   const query = formatOf(settings) === 'anthropic' ? '?limit=1000' : '';
   const data = await send(`${url}/models${query}`, { method: 'GET', headers: authHeaders(settings) });
@@ -131,7 +180,7 @@ export async function listModels(settings) {
 // Sends one system + user prompt and returns the text of the answer.
 export async function complete(settings, { system, user, maxTokens = 8192 }) {
   const url = baseUrl(settings);
-  if (!url) throw new Error('Indiquez l\'adresse du fournisseur.');
+  if (!url) throw new Error(t('enterUrl'));
   const model = String(settings.model ?? '').trim();
   const headers = { ...authHeaders(settings), 'Content-Type': 'application/json' };
 
@@ -150,7 +199,7 @@ export async function complete(settings, { system, user, maxTokens = 8192 }) {
       .filter((item) => item?.type === 'text')
       .map((item) => item.text ?? '')
       .join('');
-    if (!text.trim()) throw new Error('Réponse vide du fournisseur IA.');
+    if (!text.trim()) throw new Error(t('emptyResponse'));
     return text;
   }
 
@@ -168,7 +217,7 @@ export async function complete(settings, { system, user, maxTokens = 8192 }) {
     }),
   });
   const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('Réponse vide du fournisseur IA.');
+  if (typeof text !== 'string' || !text.trim()) throw new Error(t('emptyResponse'));
   return text;
 }
 
@@ -203,7 +252,7 @@ export function llmSettingsPanel() {
     class: 'saves-input',
     list: 'llm-model-list',
     value: initial.model,
-    placeholder: 'Nom du modèle',
+    placeholder: t('modelName'),
   });
   const tokenInput = h('input', {
     type: 'password',
@@ -232,7 +281,7 @@ export function llmSettingsPanel() {
         try {
           const models = await listModels(currentSettings());
           modelList.replaceChildren(...models.map((id) => h('option', { value: id })));
-          message.replaceChildren(h('span', { class: 'muted' }, `${models.length} modèle(s) chargé(s).`));
+          message.replaceChildren(h('span', { class: 'muted' }, t('modelsLoaded', { count: models.length })));
         } catch (err) {
           message.replaceChildren(errorBox(err));
         } finally {
@@ -240,7 +289,7 @@ export function llmSettingsPanel() {
         }
       },
     },
-    'Charger les modèles',
+    t('loadModels'),
   );
 
   const saveButton = h(
@@ -252,36 +301,30 @@ export function llmSettingsPanel() {
         message.replaceChildren();
         try {
           saveLlmSettings(currentSettings());
-          message.replaceChildren(h('span', { class: 'llm-saved' }, 'Enregistré.'));
+          message.replaceChildren(h('span', { class: 'llm-saved' }, t('saved')));
         } catch (err) {
           message.replaceChildren(errorBox(err));
         }
       },
     },
-    'Enregistrer',
+    t('save'),
   );
 
   return section(
-    'Biographies IA',
-    h(
-      'p',
-      { class: 'muted saves-form-help' },
-      'Les biographies des personnages sont rédigées par un modèle d’IA. La Chronique appelle directement ' +
-        'le fournisseur depuis ce navigateur : le jeton d’accès n’est conservé que dans ce navigateur, ' +
-        'et certains fournisseurs refusent les appels venant d’un navigateur.',
-    ),
+    t('aiBios'),
+    h('p', { class: 'muted saves-form-help' }, t('aiHelp')),
     h(
       'label',
       { class: 'saves-field' },
-      h('span', null, 'Fournisseur'),
+      h('span', null, t('provider')),
       providerSelect,
     ),
-    h('label', { class: 'saves-field' }, h('span', null, 'Adresse de l’API'), urlInput),
-    h('label', { class: 'saves-field' }, h('span', null, 'Jeton d’accès'), tokenInput),
+    h('label', { class: 'saves-field' }, h('span', null, t('apiUrl')), urlInput),
+    h('label', { class: 'saves-field' }, h('span', null, t('accessToken')), tokenInput),
     h(
       'div',
       { class: 'saves-field' },
-      h('span', null, 'Modèle'),
+      h('span', null, t('model')),
       h('div', { class: 'llm-model-row' }, modelInput, loadButton),
       modelList,
     ),
