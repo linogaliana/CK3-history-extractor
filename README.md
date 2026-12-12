@@ -10,14 +10,56 @@ It goes through the lineage of every player in the save file and extracts data a
 It even renders cool graphs that depict your history.
 You can preview how you can expect the result to look like in your browser [here](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html)
 
+## Chronique launcher (recommended)
+
+Chronique is a local launcher that runs everything from one window: it reads your saves, extracts them and shows the encyclopedia in your browser. No Python and no command line are needed.
+
+1. Download `Chronique-<version>-windows-x64.zip` from the [latest release](https://github.com/TCA166/CK3-history-extractor/releases/latest) and unzip it anywhere.
+2. Double-click `chronique.exe`. Your browser opens on `http://127.0.0.1:8642/`.
+3. Go to the **Sauvegardes** page and pick a save file (CK3 or EU4). Chronique runs the extraction, then builds the coats of arms, the map and the flags from your game installation.
+4. Your data is stored in `Documents\Chronique\`: settings in `chronique.json`, one folder per campaign under `campagnes\`, and the images generated from the game under `assets\`. Close the Chronique window to stop it.
+
+Steam installs and save folders are detected automatically. Both can be changed from the Sauvegardes page, and you can switch between campaigns there.
+
+Only text saves are supported. Ironman (binary) saves are refused with an explanation: convert the save as described in [De-iron-manning your save file](#de-iron-manning-your-save-file), or play a non-ironman game.
+
+### Publishing a static copy
+
+`chronique.exe --export-site <dir>` writes a static copy of the site, with the active campaign's data and images, that you can upload to any static host (see [front/README.md](front/README.md)).
+
+> **Privacy:** the exported folder contains the data of your save (characters, dynasties, events). Publishing it makes that data public. Only publish it if you are comfortable with that.
+
+### Command line options
+
+```sh
+chronique [--port <n>] [--home <dir>] [--site <dir>] [--no-open] [--export-site <dir>]
+```
+
+- `--port <n>`: preferred port of the local server (default 8642; the following ports are tried if it is busy).
+- `--home <dir>`: data folder (default `Documents\Chronique`).
+- `--site <dir>`: web site folder to serve (default: the `site\` folder next to the executable).
+- `--no-open`: do not open the browser at startup.
+- `--export-site <dir>`: export the static site and the active campaign's data to `<dir>`, then exit.
+
+### Building the release package
+
+From the repository root:
+
+```sh
+python tools/package_release.py
+```
+
+This runs `npm ci` (if needed) and `npm run build` in `front/`, then `cargo build --release --workspace`. It writes `release/Chronique/` and `release/Chronique-<version>-<platform>.zip`. Options: `--skip-build` (package existing builds only), `--target-dir`, `--out` and `--cargo-toolchain` (for example `+stable-x86_64-pc-windows-msvc`). The personal folders `front/public/{data,coa,map,eu4map,eu4flags}` are never copied into the package. Pushing a `chronique-v*` tag runs the `Chronique release` workflow, which attaches the zip to a GitHub release.
+
 ## Repository layout
 
 - `crates/paradox_core/` - shared Paradox save-file parsing, localization and Parquet export, independent of any game.
 - `crates/ck3/` - the CK3 extractor binary (`ck3_history_extractor`), with its HTML templates in `crates/ck3/templates/`.
 - `crates/eu4/` - Europa Universalis IV extractor (`eu4_history_extractor`).
+- `crates/chronique/` - the Chronique launcher (`chronique`): local server, web site, save selection and extraction.
 - `front/src/core/` - generic front-end code (DuckDB access, UI helpers, search).
 - `front/src/ck3/` - CK3-specific front-end code and views.
-- `tools/` - build and publishing scripts (`tools/build_site.py`).
+- `tools/` - build and publishing scripts (`tools/build_site.py`, and `tools/package_release.py` for the Chronique release zip).
 - `tools/ck3/` - CK3 asset exporters (coats of arms, map).
 - `tools/eu4/` - EU4 map and flag exporters.
 
