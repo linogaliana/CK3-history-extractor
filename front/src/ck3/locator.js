@@ -134,42 +134,51 @@ function chainReaches(titles, start, key, target) {
   return false;
 }
 
+// Land provinces whose county's chain through `key` ('deFacto' or 'deJure') reaches the title. Null when none.
+function markChain(data, titleId, key) {
+  const { provIds, cls, county, titles } = data;
+  const hl = new Uint8Array(N);
+  const cache = new Map();
+  let n = 0;
+  for (const id of provIds) {
+    if (cls[id] === WATER) continue;
+    const c = county[id];
+    if (c < 0) continue;
+    let v = cache.get(c);
+    if (v === undefined) {
+      v = chainReaches(titles, c, key, titleId);
+      cache.set(c, v);
+    }
+    if (!v) continue;
+    hl[id] = 1;
+    n++;
+  }
+  return n ? hl : null;
+}
+
 // Provinces to highlight for a title. `controlled` is false when the de jure fallback was used.
 function highlight(data, titleId) {
   const t = data.titles.get(titleId);
   if (!t) return null;
-  const { provIds, cls, county, barony, titles } = data;
-  const hl = new Uint8Array(N);
-  const mark = (pred) => {
+  const { provIds, cls, county, barony } = data;
+
+  if (t.tier === 'County' || t.tier === 'Barony') {
+    const owner = t.tier === 'County' ? county : barony;
+    const hl = new Uint8Array(N);
     let n = 0;
     for (const id of provIds) {
-      if (cls[id] === WATER || !pred(id)) continue;
+      if (cls[id] === WATER || owner[id] !== titleId) continue;
       hl[id] = 1;
       n++;
     }
-    return n;
-  };
-
-  if (t.tier === 'County') return mark((id) => county[id] === titleId) ? { hl, controlled: true } : null;
-  if (t.tier === 'Barony') return mark((id) => barony[id] === titleId) ? { hl, controlled: true } : null;
+    return n ? { hl, controlled: true } : null;
+  }
 
   // Higher titles: the counties under it in the de facto chain, else in the de jure chain.
-  const matcher = (key) => {
-    const cache = new Map();
-    return (id) => {
-      const c = county[id];
-      if (c < 0) return false;
-      let v = cache.get(c);
-      if (v === undefined) {
-        v = chainReaches(titles, c, key, titleId);
-        cache.set(c, v);
-      }
-      return v;
-    };
-  };
-  if (mark(matcher('deFacto'))) return { hl, controlled: true };
-  hl.fill(0);
-  if (mark(matcher('deJure'))) return { hl, controlled: false };
+  const facto = markChain(data, titleId, 'deFacto');
+  if (facto) return { hl: facto, controlled: true };
+  const jure = markChain(data, titleId, 'deJure');
+  if (jure) return { hl: jure, controlled: false };
   return null;
 }
 
@@ -468,6 +477,59 @@ export async function linkedRealmMaps(specs, { width } = {}) {
   return prepared.map((p, i) =>
     p.box ? realmFigure(data, p, rect, { outW, outH, caption: specs[i].caption, sync }) : null,
   );
+}
+
+// Fill colour of each title tier on the titles map.
+export const TITLE_TIER_COLORS = {
+  Barony: '#7a1020',
+  County: '#c12838',
+  Duchy: '#e0707a',
+  Kingdom: '#efa9ae',
+  Empire: '#f6d3d5',
+};
+// Most local first: where titles overlap, the earlier tier is drawn.
+const TITLE_TIER_ORDER = ['Barony', 'County', 'Duchy', 'Kingdom', 'Empire'];
+
+// Map of the territories of several titles held by one character, one colour per rank (the most local rank wins
+// where they overlap). `titles` is [{ id, tier }]; `deJure` forces the de jure chain for titles above county
+// (used for dead characters, whose de facto realm today is not theirs). Resolves to { figure, tiers } where
+// tiers lists the ranks actually drawn (most local first), or to null when nothing can be drawn.
+export async function titlesMap(titles, { width, deJure = false } = {}) {
+  const data = await loadData();
+  if (!data) return null;
+
+  // Palette index 0 is uncoloured; tier i of TITLE_TIER_ORDER is index i + 1.
+  const palette = [null, ...TITLE_TIER_ORDER.map((tier) => parseHex(TITLE_TIER_COLORS[tier]))];
+  const index = new Map(TITLE_TIER_ORDER.map((tier, i) => [tier, i + 1]));
+  const drawn = new Set();
+  const grp = new Uint16Array(N);
+
+  // Least local tier first, so that the more local tiers overwrite.
+  const ordered = (titles ?? [])
+    .filter((t) => index.has(t?.tier))
+    .sort((a, b) => index.get(b.tier) - index.get(a.tier));
+  for (const { id, tier } of ordered) {
+    const titleId = Number(id);
+    const hl =
+      deJure && tier !== 'County' && tier !== 'Barony'
+        ? markChain(data, titleId, 'deJure')
+        : highlight(data, titleId)?.hl ?? null;
+    if (!hl) continue;
+    const k = index.get(tier);
+    for (const province of data.provIds) {
+      if (hl[province]) grp[province] = k;
+    }
+    drawn.add(tier);
+  }
+  if (!drawn.size) return null;
+
+  const box = regionBounds(data, grp, []);
+  if (!box) return null;
+  const rect = cropRect(box.x0, box.y0, box.x1, box.y1, data.W, data.H);
+  const outW = Math.max(1, Math.round(width ?? DEFAULT_WIDTH));
+  const outH = Math.round((outW * 3) / 4);
+  const figure = realmFigure(data, { grp, palette, placed: [] }, rect, { outW, outH, caption: null });
+  return { figure, tiers: TITLE_TIER_ORDER.filter((tier) => drawn.has(tier)) };
 }
 
 // Interactive maps: zoom (buttons, double-click, Ctrl + wheel), pan (drag), and an enlarged view in a modal.

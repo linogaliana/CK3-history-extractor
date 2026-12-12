@@ -14,6 +14,7 @@ import {
   wikitable,
 } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
+import { titlesMap, TITLE_TIER_COLORS } from '../locator.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
@@ -268,6 +269,7 @@ export async function render(root, params) {
     kills.length ? subsection('Victimes', personList(kills)) : null,
   );
 
+  const titlesMapSlot = sortedTitles.length ? h('div', { class: 'character-titles-map' }) : null;
   const titlesSec = sec(
     'Titres',
     sortedTitles.length
@@ -276,6 +278,7 @@ export async function render(root, params) {
           sortedTitles.map(({ ref, tier }) => [link('title', ref), TIER_FR[tier] || tier || '—']),
         )
       : null,
+    titlesMapSlot,
   );
 
   const familySec = sec(
@@ -336,4 +339,42 @@ export async function render(root, params) {
     ),
   );
   document.title = `${c.name} — Chronique`;
+
+  // The titles map loads on its own, after the page is shown.
+  if (titlesMapSlot) {
+    titlesMap(sortedTitles.map(({ ref, tier }) => ({ id: Number(ref.id), tier })), {
+      width: 480,
+      deJure: Boolean(c.dead),
+    })
+      .then((result) => {
+        if (!result) {
+          titlesMapSlot.remove();
+          return;
+        }
+        titlesMapSlot.append(
+          result.figure,
+          h(
+            'ul',
+            { class: 'character-map-legend' },
+            result.tiers.map((tier) =>
+              h(
+                'li',
+                null,
+                h('span', { class: 'character-swatch', style: `background:${TITLE_TIER_COLORS[tier]}` }),
+                TIER_FR[tier],
+              ),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'muted' },
+            c.dead ? 'Territoires de jure des titres détenus.' : 'Territoires contrôlés des titres détenus.',
+          ),
+        );
+      })
+      .catch((err) => {
+        titlesMapSlot.remove();
+        console.warn('Carte des titres omise :', err?.message ?? err);
+      });
+  }
 }

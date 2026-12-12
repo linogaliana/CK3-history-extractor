@@ -4,3 +4,30 @@
   font-style: italic;
   font-weight: normal;
 }
+
+.character-titles-map {
+  margin-top: 0.8em;
+}
+
+.character-map-legend {
+  list-style: none;
+  padding: 0;
+  margin: 0.4em 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1em;
+  font-size: 0.9em;
+}
+
+.character-map-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.character-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border: 1px solid #a2a9b1;
+}
