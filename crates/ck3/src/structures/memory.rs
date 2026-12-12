@@ -15,7 +15,18 @@ pub struct Memory {
     date: Option<GameString>,
     r#type: Option<GameString>,
     participants: Vec<(String, Shared<Character>)>,
+    /// province id of the battle, from `battle_location`
     location: Option<GameId>,
+    /// raw war casus belli key (e.g. `war_memory_cb_conquest`), from `war_cb`
+    war_cb: Option<GameString>,
+    /// character id of the attacker, from `war_attacker`
+    war_attacker: Option<GameId>,
+    /// character id of the claimant, from `war_claimant`
+    war_claimant: Option<GameId>,
+    /// character id of the ally, from `war_ally`
+    war_ally: Option<GameId>,
+    /// landed title id of the war, from `war_title`
+    war_title: Option<GameId>,
     depth: usize,
 }
 
@@ -35,47 +46,69 @@ fn get_participants(
     }
 }
 
-/// Gets the province where the battle of the memory took place, from the
-/// `battle_location` entry of `variables.data` when its type is `prov`.
-/// Returns None for any missing key or unexpected shape.
-fn get_location(base: &GameObjectMap) -> Option<GameId> {
-    let variables = match base.get("variables")? {
-        SaveFileValue::Object(SaveFileObject::Map(m)) => m,
-        _ => return None,
-    };
-    let entries = match variables.get("data")? {
-        SaveFileValue::Object(SaveFileObject::Array(a)) => a,
-        _ => return None,
+/// The fields of a memory that are read from its `variables.data` list.
+#[derive(Default)]
+struct MemoryVariables {
+    location: Option<GameId>,
+    war_cb: Option<GameString>,
+    war_attacker: Option<GameId>,
+    war_claimant: Option<GameId>,
+    war_ally: Option<GameId>,
+    war_title: Option<GameId>,
+}
+
+/// Reads the war and battle fields of a memory in one pass over `variables.data`.
+/// Each entry is `{ flag=<name> data={ type=<t> identity=<id> | flag="<string>" } }`, and an entry
+/// only counts when its `type` matches the expected shape (e.g. `prov` for `battle_location`).
+/// Missing keys or unexpected shapes leave the field as None.
+fn get_variables(base: &GameObjectMap) -> MemoryVariables {
+    let mut vars = MemoryVariables::default();
+    let entries = match base.get("variables") {
+        Some(SaveFileValue::Object(SaveFileObject::Map(variables))) => {
+            match variables.get("data") {
+                Some(SaveFileValue::Object(SaveFileObject::Array(a))) => a,
+                _ => return vars,
+            }
+        }
+        _ => return vars,
     };
     for entry in entries {
         let entry = match entry {
             SaveFileValue::Object(SaveFileObject::Map(m)) => m,
             _ => continue,
         };
-        let is_location = matches!(
-            entry.get("flag"),
-            Some(SaveFileValue::String(flag)) if flag.as_str() == "battle_location"
-        );
-        if !is_location {
-            continue;
-        }
-        let data = match entry.get("data")? {
-            SaveFileValue::Object(SaveFileObject::Map(m)) => m,
-            _ => return None,
+        let flag = match entry.get("flag") {
+            Some(SaveFileValue::String(flag)) => flag.as_str(),
+            _ => continue,
         };
-        let is_prov = matches!(
-            data.get("type"),
-            Some(SaveFileValue::String(tp)) if tp.as_str() == "prov"
-        );
-        if !is_prov {
-            return None;
-        }
-        return match data.get("identity")? {
-            SaveFileValue::String(id) => id.parse::<GameId>().ok(),
+        let data = match entry.get("data") {
+            Some(SaveFileValue::Object(SaveFileObject::Map(m))) => m,
+            _ => continue,
+        };
+        let tp = match data.get("type") {
+            Some(SaveFileValue::String(tp)) => tp.as_str(),
+            _ => continue,
+        };
+        let identity = match data.get("identity") {
+            Some(SaveFileValue::String(id)) => id.parse::<GameId>().ok(),
             _ => None,
         };
+        match (flag, tp) {
+            ("battle_location", "prov") => vars.location = identity,
+            ("war_cb", "flag") => {
+                vars.war_cb = match data.get("flag") {
+                    Some(SaveFileValue::String(s)) => Some(s.clone()),
+                    _ => None,
+                }
+            }
+            ("war_attacker", "char") => vars.war_attacker = identity,
+            ("war_claimant", "char") => vars.war_claimant = identity,
+            ("war_ally", "char") => vars.war_ally = identity,
+            ("war_title", "lt") => vars.war_title = identity,
+            _ => {}
+        }
     }
-    None
+    vars
 }
 
 impl DummyInit for Memory {
@@ -85,6 +118,11 @@ impl DummyInit for Memory {
             r#type: None,
             participants: Vec::new(),
             location: None,
+            war_cb: None,
+            war_attacker: None,
+            war_claimant: None,
+            war_ally: None,
+            war_title: None,
             id: id,
             depth: 0,
         }
@@ -96,7 +134,13 @@ impl DummyInit for Memory {
             self.r#type = Some(tp.as_string());
         }
         get_participants(&mut self.participants, &base, game_state);
-        self.location = get_location(base);
+        let vars = get_variables(base);
+        self.location = vars.location;
+        self.war_cb = vars.war_cb;
+        self.war_attacker = vars.war_attacker;
+        self.war_claimant = vars.war_claimant;
+        self.war_ally = vars.war_ally;
+        self.war_title = vars.war_title;
     }
 }
 
@@ -115,7 +159,7 @@ impl Serialize for Memory {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Memory", 4)?;
+        let mut state = serializer.serialize_struct("Memory", 9)?;
         state.serialize_field("date", &self.date)?;
         state.serialize_field("type", &self.r#type)?;
         // serialize the participants as an array of tuples
@@ -126,6 +170,12 @@ impl Serialize for Memory {
         state.serialize_field("participants", &participants)?;
         // province id of the battle, null when the memory has no battle location
         state.serialize_field("location", &self.location)?;
+        // war fields from the memory variables, null when the memory has no such entry
+        state.serialize_field("war_cb", &self.war_cb)?;
+        state.serialize_field("war_attacker", &self.war_attacker)?;
+        state.serialize_field("war_claimant", &self.war_claimant)?;
+        state.serialize_field("war_ally", &self.war_ally)?;
+        state.serialize_field("war_title", &self.war_title)?;
         state.end()
     }
 }
@@ -162,5 +212,54 @@ impl Memory {
         for part in self.participants.iter() {
             stack.push(RenderableType::Character(part.1.clone()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+    use crate::parser::GameObjectArray;
+
+    fn text(s: &str) -> SaveFileValue {
+        SaveFileValue::String(Rc::new(s.to_owned()))
+    }
+
+    /// Builds one `{ flag=<flag> data={ type=<tp> <key>=<value> } }` entry of `variables.data`
+    fn entry(flag: &str, tp: &str, key: &str, value: &str) -> SaveFileValue {
+        let mut data = GameObjectMap::new();
+        data.insert("type".to_owned(), text(tp));
+        data.insert(key.to_owned(), text(value));
+        let mut e = GameObjectMap::new();
+        e.insert("flag".to_owned(), text(flag));
+        e.insert("data".to_owned(), SaveFileValue::Object(SaveFileObject::Map(data)));
+        SaveFileValue::Object(SaveFileObject::Map(e))
+    }
+
+    #[test]
+    fn test_get_variables() {
+        let mut data = GameObjectArray::new();
+        data.push(entry("war_cb", "flag", "flag", "war_memory_cb_invasion"));
+        data.push(entry("war_attacker", "char", "identity", "100729636"));
+        data.push(entry("war_title", "lt", "identity", "5912"));
+        data.push(entry("battle_location", "prov", "identity", "8027"));
+        // a war_ally with an unexpected type must be ignored
+        data.push(entry("war_ally", "prov", "identity", "1"));
+        let mut variables = GameObjectMap::new();
+        variables.insert("data".to_owned(), SaveFileValue::Object(SaveFileObject::Array(data)));
+        let mut base = GameObjectMap::new();
+        base.insert("variables".to_owned(), SaveFileValue::Object(SaveFileObject::Map(variables)));
+
+        let vars = get_variables(&base);
+        assert_eq!(
+            vars.war_cb.as_ref().map(|s| s.as_str()),
+            Some("war_memory_cb_invasion")
+        );
+        assert_eq!(vars.war_attacker, Some(100729636));
+        assert_eq!(vars.war_title, Some(5912));
+        assert_eq!(vars.location, Some(8027));
+        assert_eq!(vars.war_claimant, None);
+        assert_eq!(vars.war_ally, None);
     }
 }
