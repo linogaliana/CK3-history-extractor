@@ -143,19 +143,34 @@ fn array_of<T: FromStr>(map: &GameObjectMap, key: &str) -> Vec<T> {
     }
 }
 
-/// Removes the localisation markup from a war name: the `ONCLICK:` and `TOOLTIP:` tokens, the
-/// `L;` and `E;` markers and every `!` run, then collapses the whitespace and trims.
+/// Removes the localisation markup from a war name. The save delimits it with U+0015: `\u{15}`
+/// followed by a token (`ONCLICK:…`, `TOOLTIP:…`, a style such as `L` or `high`, or `E;`) opens a
+/// span and `\u{15}!` closes one. Tokens and closers are dropped, then the whitespace is collapsed.
 pub fn clean_war_name(raw: &str) -> String {
-    // The save separates the markup with U+0015 control characters: they become spaces first.
-    raw.replace('\u{15}', " ")
-        .replace("L;", " ")
-        .replace("E;", " ")
-        .split_whitespace()
-        .filter(|token| !token.starts_with("ONCLICK:") && !token.starts_with("TOOLTIP:"))
-        .map(|token| token.replace('!', ""))
-        .filter(|token| !token.is_empty())
-        .collect::<Vec<String>>()
-        .join(" ")
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{15}' {
+            out.push(c);
+            continue;
+        }
+        if chars.peek() == Some(&'!') {
+            chars.next();
+            continue;
+        }
+        // Skip the token up to the next whitespace, or up to and including a ';'.
+        while let Some(&next) = chars.peek() {
+            if next.is_whitespace() {
+                break;
+            }
+            chars.next();
+            if next == ';' {
+                break;
+            }
+        }
+        out.push(' ');
+    }
+    out.split_whitespace().collect::<Vec<&str>>().join(" ")
 }
 
 /// Appends one participant row per entry of `<side>.participants`.
@@ -283,13 +298,12 @@ mod tests {
 
     #[test]
     fn test_clean_war_name() {
-        let raw = " Conquête comtale ONCLICK:TITLE,9879 TOOLTIP:LANDED_TITLE,9879 L; ndenyian!!! de ONCLICK:TITLE,9861 TOOLTIP:LANDED_TITLE,9861 L; Cheikat de Attié!!!";
-        assert_eq!(
-            clean_war_name(raw),
-            "Conquête comtale ndenyian de Cheikat de Attié"
-        );
         // As the save writes it: the markup is delimited by U+0015 characters.
         let raw = "\u{15} \u{15}TOOLTIP:GAME_CONCEPT,holy_war Guerre sainte\u{15}\u{15} pour \u{15}ONCLICK:TITLE,4183 \u{15}TOOLTIP:LANDED_TITLE,4183 \u{15} Cheikat de Sebur\u{15}\u{15}\u{15}";
         assert_eq!(clean_war_name(raw), "Guerre sainte pour Cheikat de Sebur");
+        let raw = "Guerre contre la tyrannie du \u{15}ONCLICK:CHARACTER,16984389 \u{15}TOOLTIP:CHARACTER,16984389 \u{15}L \u{15}high Duc\u{15}! \u{15}high Biejan II\u{15}!\u{15}!\u{15}!\u{15}!";
+        assert_eq!(clean_war_name(raw), "Guerre contre la tyrannie du Duc Biejan II");
+        let raw = " Conquête comtale \u{15}ONCLICK:TITLE,9879 \u{15}TOOLTIP:LANDED_TITLE,9879 \u{15}L; ndenyian\u{15}!\u{15}!\u{15}! de Attié";
+        assert_eq!(clean_war_name(raw), "Conquête comtale ndenyian de Attié");
     }
 }
