@@ -272,13 +272,13 @@ export async function render(root, params) {
   const titlesMapSlot = sortedTitles.length ? h('div', { class: 'character-titles-map' }) : null;
   const titlesSec = sec(
     'Titres',
+    titlesMapSlot,
     sortedTitles.length
       ? wikitable(
           ['Titre', 'Rang'],
           sortedTitles.map(({ ref, tier }) => [link('title', ref), TIER_FR[tier] || tier || '—']),
         )
       : null,
-    titlesMapSlot,
   );
 
   const familySec = sec(
