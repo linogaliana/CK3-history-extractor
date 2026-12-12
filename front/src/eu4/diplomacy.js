@@ -194,7 +194,8 @@ export async function relationsWith(tag) {
     const prefix = relationPrefix(row, outgoing);
     if (!prefix) continue;
     const list = labels.get(other) ?? [];
-    list.push(prefix);
+    // Rivalries are stored once per direction: one label each.
+    if (!list.includes(prefix)) list.push(prefix);
     labels.set(other, list);
   }
   return labels;
