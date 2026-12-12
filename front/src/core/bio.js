@@ -349,6 +349,7 @@ async function onGenerate(body, ctx, existing) {
     };
     await saveBio(ctx.game, ctx.kind, ctx.id, bio);
     renderBio(body, bio, ctx);
+    ctx.onGenerated?.();
   } catch (err) {
     fallback([errorBox(err)]);
   }
@@ -357,9 +358,10 @@ async function onGenerate(body, ctx, existing) {
 // The "Récit biographique" section of an entity page. Pass `bio` when the page already loaded it
 // (loadBio), so a missing bio outside the launcher gives null and the section never enters the table
 // of contents. Without `bio`, the section is returned at once, filled asynchronously, and removed when empty.
-export function bioSection({ game, kind, id, buildFacts, bio }) {
+// `onGenerated` is called once after a bio was generated and saved from this section.
+export function bioSection({ game, kind, id, buildFacts, bio, onGenerated }) {
   if (bio === null && !isLauncher()) return null;
-  const ctx = { game, kind, id, buildFacts };
+  const ctx = { game, kind, id, buildFacts, onGenerated };
   const body = h('div', { class: 'bio-body' }, loading());
   const node = section(t('bioTitle'), body);
   node.classList.add('bio-section');
