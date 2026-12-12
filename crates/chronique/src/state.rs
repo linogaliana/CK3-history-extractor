@@ -379,6 +379,9 @@ impl AppState {
                     "install_dir": install.as_ref().map(|p| p.display().to_string()),
                     "save_dir": save.as_ref().map(|p| p.display().to_string()),
                     "detected": install.is_some(),
+                    // Vrai quand le dossier a été choisi à la main (et non détecté automatiquement).
+                    "install_override": settings.games.get(game).install_dir.is_some(),
+                    "save_override": settings.games.get(game).save_dir.is_some(),
                     "assets_ready": self.assets_ready(game),
                 }),
             );

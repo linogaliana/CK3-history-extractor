@@ -52,7 +52,7 @@ const t = makeT({
     colGames: 'Jeux',
     active: 'Active',
     open: 'Ouvrir',
-    autoDetect: 'Détection automatique',
+    autoDetect: 'Introuvable',
     installFolder: 'Dossier d’installation',
     savesFolder: 'Dossier des sauvegardes',
     settings: 'Réglages',
@@ -116,7 +116,7 @@ const t = makeT({
     colGames: 'Games',
     active: 'Active',
     open: 'Open',
-    autoDetect: 'Automatic detection',
+    autoDetect: 'Not found',
     installFolder: 'Installation folder',
     savesFolder: 'Saves folder',
     settings: 'Settings',
@@ -524,7 +524,14 @@ function folderField(state, game, key, field, label, pickerTitle, error) {
   return h(
     'div',
     { class: 'saves-folder-field' },
-    h('div', { class: 'saves-field' }, h('span', null, label), button, reset),
+    h(
+      'div',
+      { class: 'saves-field' },
+      h('span', null, label),
+      button,
+      // Only a folder chosen by hand can be reset to automatic detection.
+      game[field === 'install_dir' ? 'install_override' : 'save_override'] ? reset : null,
+    ),
     hint,
   );
 }
