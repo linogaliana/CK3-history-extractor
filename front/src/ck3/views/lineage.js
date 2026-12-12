@@ -1,8 +1,137 @@
 import './lineage.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, link, ckDate, ckYear, article, section, infobox } from '../../core/ui.js';
+import { makeT, lang, fmtNum } from '../../core/i18n.js';
 import { coatOfArms } from '../coa.js';
 import { locatorMap } from '../locator.js';
+
+const t = makeT({
+  fr: {
+    'pageTitle': 'La lignée — Chronique',
+    'years.one': '1 an',
+    'years.many': '{n} ans',
+    'life.today': 'aujourd’hui',
+    'age': ({ dead, years }) => `(${dead ? 'à ' : ''}${years})`,
+    'table.no': 'N°',
+    'table.ruler': 'Souverain',
+    'table.reign': 'Règne',
+    'table.born': 'Naissance',
+    'table.died': 'Mort',
+    'table.relation': 'Lien avec le prédécesseur',
+    'table.house': 'Maison',
+    'table.founder': 'Fondateur de la lignée',
+    'table.noRelation': 'Sans lien direct',
+    'reign.since': 'depuis {start}',
+    'reign.range': '{start} – {end}',
+    'reign.shortSince': 'r. depuis {start}',
+    'reign.shortRange': 'r. {start}–{end}',
+    'relation.of': ({ elide }) => (elide ? ' d’' : ' de '),
+    'person.unlinked': 'lien non trouvé',
+    'lead.founder': 'La lignée est fondée par ',
+    'lead.founderReign': ({ year }) => `, qui règne à partir de ${year}.`,
+    'lead.current': ' Le souverain actuel est ',
+    'lead.onThrone': ({ start }) => `, sur le trône depuis ${start}.`,
+    'lead.size': ({ count, firstYear, currentYear, span }) =>
+      ` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear} à ${currentYear}, soit ${span}.`,
+    'lead.sizeOnly': ({ count }) => ` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}.`,
+    'lead.averageReign': ({ duration }) => `La durée moyenne d’un règne est de ${duration}.`,
+    'lead.longest': ' Le règne le plus long est celui de ',
+    'lead.longestDetail': ({ range, span, ongoing }) => `, ${range}, soit ${span}${ongoing ? ' (règne en cours)' : ''}.`,
+    'range.since': 'depuis {start}',
+    'range.between': 'de {start} à {end}',
+    'lead.otherHouse': ({ count }) =>
+      `${count > 1 ? `${count} souverains sont issus` : '1 souverain est issu'} d’une autre maison que celle du fondateur (`,
+    'lead.allSameHouse': ' Tous les souverains appartiennent à la maison ',
+    'title': ({ name, elide }) => `La lignée ${elide ? 'd’' : 'de '}${name}`,
+    'info.house': 'Maison',
+    'info.dynasty': 'Dynastie',
+    'info.firstRuler': 'Premier souverain',
+    'info.currentRuler': 'Souverain actuel',
+    'info.rulerCount': 'Nombre de souverains',
+    'info.period': 'Période',
+    'period': ({ start }) => `${start} – aujourd’hui`,
+    'info.subtitle': 'Lignée des souverains',
+    'section.rulers': 'Liste des souverains',
+    'section.tree': 'Arbre généalogique',
+    'empty.title': 'Lignée des souverains',
+    'empty.text': 'Aucune lignée trouvée dans les données.',
+  },
+  en: {
+    'pageTitle': 'The lineage — Chronicle',
+    'years.one': '1 year',
+    'years.many': '{n} years',
+    'life.today': 'today',
+    'age': ({ dead, years }) => `(${dead ? 'aged ' : ''}${years})`,
+    'table.no': 'No.',
+    'table.ruler': 'Ruler',
+    'table.reign': 'Reign',
+    'table.born': 'Born',
+    'table.died': 'Died',
+    'table.relation': 'Relation to predecessor',
+    'table.house': 'House',
+    'table.founder': 'Founder of the line',
+    'table.noRelation': 'No direct relation',
+    'reign.since': 'since {start}',
+    'reign.range': '{start} – {end}',
+    'reign.shortSince': 'reigned since {start}',
+    'reign.shortRange': 'reigned {start}–{end}',
+    'relation.of': () => ' of ',
+    'person.unlinked': 'link not found',
+    'lead.founder': 'The line was founded by ',
+    'lead.founderReign': ({ year }) => `, who reigned from ${year}.`,
+    'lead.current': ' The current ruler is ',
+    'lead.onThrone': ({ start }) => `, on the throne since ${start}.`,
+    'lead.size': ({ count, firstYear, currentYear, span }) =>
+      ` It has ${count} ${count > 1 ? 'rulers' : 'ruler'}, from ${firstYear} to ${currentYear}, a span of ${span}.`,
+    'lead.sizeOnly': ({ count }) => ` It has ${count} ${count > 1 ? 'rulers' : 'ruler'}.`,
+    'lead.averageReign': ({ duration }) => `The average reign lasted ${duration}.`,
+    'lead.longest': ' The longest reign was that of ',
+    'lead.longestDetail': ({ range, span, ongoing }) => `, ${range}, a span of ${span}${ongoing ? ' (ongoing)' : ''}.`,
+    'range.since': 'since {start}',
+    'range.between': 'from {start} to {end}',
+    'lead.otherHouse': ({ count }) =>
+      `${count > 1 ? `${count} rulers come from` : '1 ruler comes from'} a house other than the founder’s (`,
+    'lead.allSameHouse': ' All rulers belong to the house ',
+    'title': ({ name, elide }) => `The ${name} line`,
+    'info.house': 'House',
+    'info.dynasty': 'Dynasty',
+    'info.firstRuler': 'First ruler',
+    'info.currentRuler': 'Current ruler',
+    'info.rulerCount': 'Number of rulers',
+    'info.period': 'Period',
+    'period': ({ start }) => `${start} – present`,
+    'info.subtitle': 'Lineage of rulers',
+    'section.rulers': 'Rulers',
+    'section.tree': 'Family tree',
+    'empty.title': 'Lineage of rulers',
+    'empty.text': 'No lineage found in the data.',
+  },
+});
+
+// Relation labels per language: [masculine, feminine] of the ruler B relative to his or her predecessor A.
+const RELATIONS = {
+  fr: {
+    son: ['Fils', 'Fille'],
+    grandchild: ['Petit-fils', 'Petite-fille'],
+    greatGrandchild: ['Arrière-petit-fils', 'Arrière-petite-fille'],
+    sibling: ['Frère', 'Sœur'],
+    nephew: ['Neveu', 'Nièce'],
+    cousin: ['Cousin', 'Cousine'],
+    inLaw: ['Gendre', 'Belle-fille'],
+  },
+  en: {
+    son: ['Son', 'Daughter'],
+    grandchild: ['Grandson', 'Granddaughter'],
+    greatGrandchild: ['Great-grandson', 'Great-granddaughter'],
+    sibling: ['Brother', 'Sister'],
+    nephew: ['Nephew', 'Niece'],
+    cousin: ['Cousin', 'Cousin'],
+    inLaw: ['Son-in-law', 'Daughter-in-law'],
+  },
+};
+
+const MAX_GENERATIONS = 8;
+const BATCH_SIZE = 500;
 
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
 
@@ -21,23 +150,22 @@ async function topTitleOf(characterId) {
   return best === null ? null : Number(best.id);
 }
 
-const MAX_GENERATIONS = 8;
-const BATCH_SIZE = 500;
-
 const ROMAN = [
   ['M', 1000], ['CM', 900], ['D', 500], ['CD', 400], ['C', 100], ['XC', 90],
   ['L', 50], ['XL', 40], ['X', 10], ['IX', 9], ['V', 5], ['IV', 4], ['I', 1],
 ];
 
-const TABLE_HEADERS = [
-  'N°',
-  'Souverain',
-  'Règne',
-  'Naissance',
-  'Mort',
-  'Lien avec le prédécesseur',
-  'Maison',
-];
+function tableHeaders() {
+  return [
+    t('table.no'),
+    t('table.ruler'),
+    t('table.reign'),
+    t('table.born'),
+    t('table.died'),
+    t('table.relation'),
+    t('table.house'),
+  ];
+}
 
 function roman(n) {
   let rest = n;
@@ -61,12 +189,12 @@ function idsOf(refs) {
 }
 
 function years(n) {
-  return n === 1 ? '1 an' : `${n} ans`;
+  return t(n === 1 ? 'years.one' : 'years.many', { n });
 }
 
 function lifeSpan(person) {
   const birth = ckYear(person.birth) ?? '?';
-  const death = person.dead ? (ckYear(person.date) ?? '?') : 'aujourd’hui';
+  const death = person.dead ? (ckYear(person.date) ?? '?') : t('life.today');
   return `(${birth} – ${death})`;
 }
 
@@ -111,48 +239,42 @@ async function loadAncestry(rulerIds, cache) {
 
 /**
  * Relation of ruler `b` to his or her predecessor `a`.
- * Returns { label, person }: label is the gendered French term (or null), person is `a`.
+ * Returns { label, person }: label is the gendered term in the current language (or null), person is `a`.
  */
 export function relation(b, a, people) {
   const none = { label: null, person: null };
   if (!b || !a) return none;
 
   const female = Boolean(b.female);
-  const pick = (masculine, feminine) => (female ? feminine : masculine);
-  const done = (label) => ({ label, person: a });
+  const terms = RELATIONS[lang()];
+  const done = (key) => ({ label: terms[key][female ? 1 : 0], person: a });
 
   const parentsOf = (id) => idsOf(people.get(id)?.parents);
   const bParents = idsOf(b.parents);
   const aParents = idsOf(a.parents);
 
-  if (bParents.includes(a.id)) return done(pick('Fils', 'Fille'));
+  if (bParents.includes(a.id)) return done('son');
 
   const grandparents = bParents.flatMap(parentsOf);
-  if (grandparents.includes(a.id)) return done(pick('Petit-fils', 'Petite-fille'));
+  if (grandparents.includes(a.id)) return done('grandchild');
 
   const greatGrandparents = grandparents.flatMap(parentsOf);
-  if (greatGrandparents.includes(a.id)) {
-    return done(pick('Arrière-petit-fils', 'Arrière-petite-fille'));
-  }
+  if (greatGrandparents.includes(a.id)) return done('greatGrandchild');
 
-  if (bParents.some((p) => aParents.includes(p))) return done(pick('Frère', 'Sœur'));
+  if (bParents.some((p) => aParents.includes(p))) return done('sibling');
 
   // A parent of B is a sibling of A.
-  if (bParents.some((p) => parentsOf(p).some((x) => aParents.includes(x)))) {
-    return done(pick('Neveu', 'Nièce'));
-  }
+  if (bParents.some((p) => parentsOf(p).some((x) => aParents.includes(x)))) return done('nephew');
 
   // A parent of B and a parent of A are siblings.
   const cousin = bParents.some((p) => {
     const pp = parentsOf(p);
     return aParents.some((q) => parentsOf(q).some((x) => pp.includes(x)));
   });
-  if (cousin) return done(pick('Cousin', 'Cousine'));
+  if (cousin) return done('cousin');
 
   const spouseIds = [...idsOf(b.spouses), ...idsOf(b.former)];
-  if (spouseIds.some((s) => parentsOf(s).includes(a.id))) {
-    return done(pick('Gendre', 'Belle-fille'));
-  }
+  if (spouseIds.some((s) => parentsOf(s).includes(a.id))) return done('inLaw');
 
   return none;
 }
@@ -223,18 +345,18 @@ function reignInfo(rulers) {
 }
 
 function reignLabel(info) {
-  if (info.isLast) return `r. depuis ${info.start ?? '?'}`;
-  return `r. ${info.start ?? '?'}–${info.end ?? '?'}`;
+  if (info.isLast) return t('reign.shortSince', { start: info.start ?? '?' });
+  return t('reign.shortRange', { start: info.start ?? '?', end: info.end ?? '?' });
 }
 
 function relationCell(ruler, index, rulers, cache) {
-  if (index === 0) return 'Fondateur de la lignée';
+  if (index === 0) return t('table.founder');
   const { label, person } = relation(ruler, rulers[index - 1], cache);
-  if (!person) return h('span', { class: 'muted' }, 'Sans lien direct');
+  if (!person) return h('span', { class: 'muted' }, t('table.noRelation'));
   // French elision: "Fils d'Airleid", "Fille d'Íte"
   const name = person?.name ?? '';
   const elide = /^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(name.normalize('NFC'));
-  return [label, elide ? ' d’' : ' de ', link('character', person)];
+  return [label, t('relation.of', { elide }), link('character', person)];
 }
 
 function rulersTable(rulers, reign, currentYear, cache) {
@@ -244,8 +366,8 @@ function rulersTable(rulers, reign, currentYear, cache) {
     const duration = info.start !== null && end !== null ? end - info.start : null;
     const age = ageOf(ruler, currentYear);
     const reignText = info.isLast
-      ? `depuis ${info.start ?? '?'}`
-      : `${info.start ?? '?'} – ${info.end ?? '?'}`;
+      ? t('reign.since', { start: info.start ?? '?' })
+      : t('reign.range', { start: info.start ?? '?', end: info.end ?? '?' });
 
     return h(
       'tr',
@@ -269,7 +391,7 @@ function rulersTable(rulers, reign, currentYear, cache) {
         null,
         ruler.dead ? ckDate(ruler.date) : '—',
         age !== null
-          ? h('span', { class: 'sub' }, `(${ruler.dead ? 'à ' : ''}${years(age)})`)
+          ? h('span', { class: 'sub' }, t('age', { dead: Boolean(ruler.dead), years: years(age) }))
           : null,
       ),
       h('td', null, relationCell(ruler, index, rulers, cache)),
@@ -283,7 +405,7 @@ function rulersTable(rulers, reign, currentYear, cache) {
     h(
       'table',
       { class: 'wikitable' },
-      h('thead', null, h('tr', null, TABLE_HEADERS.map((t) => h('th', null, t)))),
+      h('thead', null, h('tr', null, tableHeaders().map((label) => h('th', null, label)))),
       h('tbody', null, rows),
     ),
   );
@@ -298,7 +420,7 @@ function personBox(node, person, info) {
     person.nick ? h('div', { class: 'person-nick' }, h('em', null, person.nick)) : null,
     h('div', { class: 'person-life' }, lifeSpan(person)),
     info ? h('div', { class: 'person-reign' }, reignLabel(info)) : null,
-    node.unlinked ? h('div', { class: 'person-note' }, 'lien non trouvé') : null,
+    node.unlinked ? h('div', { class: 'person-note' }, t('person.unlinked')) : null,
   );
 }
 
@@ -371,34 +493,39 @@ function leadParagraphs(rulers, reign, currentYear, firstYear) {
 
   // Paragraph 1: founder, current ruler, size and span.
   const p1 = [];
-  p1.push('La lignée est fondée par ', link('character', first));
-  p1.push(firstYear !== null ? `, qui règne à partir de ${firstYear}.` : '.');
+  p1.push(t('lead.founder'), link('character', first));
+  p1.push(firstYear !== null ? t('lead.founderReign', { year: firstYear }) : '.');
   if (count > 1) {
-    p1.push(' Le souverain actuel est ', link('character', last));
-    p1.push(lastInfo.start !== null ? `, sur le trône depuis ${lastInfo.start}.` : '.');
+    p1.push(t('lead.current'), link('character', last));
+    p1.push(lastInfo.start !== null ? t('lead.onThrone', { start: lastInfo.start }) : '.');
   }
   if (firstYear !== null && currentYear !== null && currentYear !== undefined) {
     p1.push(
-      ` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}, de ${firstYear} à ${currentYear}, soit ${years(currentYear - firstYear)}.`,
+      t('lead.size', {
+        count,
+        firstYear,
+        currentYear,
+        span: years(currentYear - firstYear),
+      }),
     );
   } else {
-    p1.push(` Elle compte ${count} ${count > 1 ? 'souverains' : 'souverain'}.`);
+    p1.push(t('lead.sizeOnly', { count }));
   }
 
   // Paragraph 2: reign lengths and houses.
   const p2 = [];
   if (known.length > 0) {
     const sum = known.reduce((acc, x) => acc + x.d, 0);
-    p2.push(`La durée moyenne d’un règne est de ${years(Math.round(sum / known.length))}.`);
+    p2.push(t('lead.averageReign', { duration: years(Math.round(sum / known.length)) }));
 
     let longest = known[0];
     for (const x of known) if (x.d > longest.d) longest = x;
     const range =
       longest.info.isLast
-        ? `depuis ${longest.info.start ?? '?'}`
-        : `de ${longest.info.start ?? '?'} à ${longest.info.end ?? '?'}`;
-    p2.push(' Le règne le plus long est celui de ', link('character', longest.ruler));
-    p2.push(`, ${range}, soit ${years(longest.d)}${longest.info.isLast ? ' (règne en cours)' : ''}.`);
+        ? t('range.since', { start: longest.info.start ?? '?' })
+        : t('range.between', { start: longest.info.start ?? '?', end: longest.info.end ?? '?' });
+    p2.push(t('lead.longest'), link('character', longest.ruler));
+    p2.push(t('lead.longestDetail', { range, span: years(longest.d), ongoing: longest.info.isLast }));
   }
 
   const founderHouse = first.house?.id != null ? first.house : null;
@@ -407,10 +534,9 @@ function leadParagraphs(rulers, reign, currentYear, firstYear) {
     const knownHouses = rulers.filter((r) => r.house?.id != null);
     const others = knownHouses.filter((r) => Number(r.house.id) !== founderHouseId).length;
     if (others > 0) {
-      const phrase = others > 1 ? `${others} souverains sont issus` : '1 souverain est issu';
-      p2.push(` ${phrase} d’une autre maison que celle du fondateur (`, link('house', founderHouse), ').');
+      p2.push(' ', t('lead.otherHouse', { count: others }), link('house', founderHouse), ').');
     } else if (knownHouses.length === count) {
-      p2.push(' Tous les souverains appartiennent à la maison ', link('house', founderHouse), '.');
+      p2.push(t('lead.allSameHouse'), link('house', founderHouse), '.');
     }
   }
 
@@ -430,39 +556,42 @@ function lineageSection(player, rulers, metaYear, dynasty, houseCoaId, cache, to
   const reign = reignInfo(rulers);
   const nodes = buildTree(rulers, cache);
 
-  const title = `La lignée ${/^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(dynastyName) ? 'd’' : 'de '}${dynastyName}`;
+  const title = t('title', {
+    name: dynastyName,
+    elide: /^[aeiouyhàáâäéèêëìíîïòóôöùúûüœæ]/i.test(dynastyName),
+  });
   const rows = [
-    ['Maison', last.house?.id != null ? link('house', last.house) : null],
-    ['Dynastie', dynasty && dynasty.id != null ? link('dynasty', dynasty) : null],
-    ['Premier souverain', link('character', first)],
-    ['Souverain actuel', link('character', last)],
-    ['Nombre de souverains', String(count)],
-    ['Période', `${firstYear ?? '?'} – aujourd’hui`],
+    [t('info.house'), last.house?.id != null ? link('house', last.house) : null],
+    [t('info.dynasty'), dynasty && dynasty.id != null ? link('dynasty', dynasty) : null],
+    [t('info.firstRuler'), link('character', first)],
+    [t('info.currentRuler'), link('character', last)],
+    [t('info.rulerCount'), fmtNum(count)],
+    [t('info.period'), t('period', { start: firstYear ?? '?' })],
   ];
 
   return article(
     title,
     {
       infobox: infobox(dynastyName, rows, {
-        subtitle: 'Lignée des souverains',
+        subtitle: t('info.subtitle'),
         image: coatOfArms(houseCoaId, { size: 160 }),
         map: locatorMap(topTitleId),
       }),
       lead: leadParagraphs(rulers, reign, currentYear, firstYear),
     },
-    clearedSection('Liste des souverains', rulersTable(rulers, reign, currentYear, cache)),
-    clearedSection('Arbre généalogique', familyTree(nodes, cache, reign)),
+    clearedSection(t('section.rulers'), rulersTable(rulers, reign, currentYear, cache)),
+    clearedSection(t('section.tree'), familyTree(nodes, cache, reign)),
   );
 }
 
 function emptyArticle() {
-  return article('Lignée des souverains', {
-    lead: h('p', { class: 'muted' }, 'Aucune lignée trouvée dans les données.'),
+  return article(t('empty.title'), {
+    lead: h('p', { class: 'muted' }, t('empty.text')),
   });
 }
 
 export async function render(root) {
-  document.title = 'La lignée — Chronique';
+  document.title = t('pageTitle');
 
   const [meta, players] = await Promise.all([
     query('SELECT current_year FROM meta LIMIT 1'),
