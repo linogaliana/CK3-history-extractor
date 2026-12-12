@@ -45,9 +45,16 @@ export const TABLES = [
   'country_relations',
   'country_economy',
   'ledger',
+  'war_peace_terms',
 ];
 
-export const OPTIONAL_TABLES = new Set(['diplomacy', 'country_relations', 'country_economy', 'ledger']);
+export const OPTIONAL_TABLES = new Set([
+  'diplomacy',
+  'country_relations',
+  'country_economy',
+  'ledger',
+  'war_peace_terms',
+]);
 
 export const FOOTER_TEXT = t('footer');
 
