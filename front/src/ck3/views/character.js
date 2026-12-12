@@ -15,6 +15,8 @@ import {
 } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { titlesMap, TITLE_TIER_COLORS } from '../locator.js';
+import { bioSection } from '../../core/bio.js';
+import { characterFacts } from '../characterFacts.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
@@ -319,6 +321,23 @@ export async function render(root, params) {
       : null,
   );
 
+  // What the AI biography is written from, built from the data loaded above.
+  const ctx = {
+    lineage,
+    currentYear,
+    age,
+    dynastyRef,
+    sortedTitles,
+    memoryList,
+    artifactList,
+  };
+  const aiSec = bioSection({
+    game: 'ck3',
+    kind: 'character',
+    id: Number(c.id),
+    buildFacts: () => characterFacts(c, ctx),
+  });
+
   root.append(
     article(
       heading,
@@ -329,6 +348,7 @@ export async function render(root, params) {
         }),
         lead: leadPara,
       },
+      aiSec,
       bioSec,
       titlesSec,
       familySec,
