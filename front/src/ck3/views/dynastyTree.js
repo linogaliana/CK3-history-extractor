@@ -1,7 +1,69 @@
 import './dynastyTree.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, link, ckYear, article, section, infobox } from '../../core/ui.js';
+import { makeT } from '../../core/i18n.js';
 import { coatOfArms } from '../coa.js';
+
+const t = makeT({
+  fr: {
+    'error.notFound': 'Dynastie introuvable',
+    'pageTitle': 'Arbre généalogique de la dynastie {name} — Chronique',
+    'article.title': 'Arbre généalogique de la dynastie {name}',
+    'life.bornIn': '(né en {year})',
+    'descendants.one': '1 descendant',
+    'descendants.many': '{n} descendants',
+    'ruler.title': 'Souverain n° {n}',
+    'card.house': ' maison {name}',
+    'toggle.collapse': 'Replier',
+    'toggle.expand': 'Déplier',
+    'toolbar.expandAll': 'Tout déplier',
+    'toolbar.collapseAll': 'Tout replier',
+    'toolbar.rulers': 'Lignée des souverains',
+    'founders.one': 'Fondateur : ',
+    'founders.many': 'Fondateurs : ',
+    'lead.prefix': 'Arbre généalogique de la ',
+    'lead.label': 'dynastie {name}',
+    'lead.summary': ({ members, generations }) =>
+      ` : ${members} ${members > 1 ? 'membres' : 'membre'}` +
+      (generations > 0 ? `, sur ${generations} ${generations > 1 ? 'générations' : 'génération'}.` : '.'),
+    'lead.back': 'Retour à la page de la dynastie',
+    'info.members': 'Membres',
+    'info.generations': 'Générations',
+    'info.rulers': 'Souverains joués',
+    'info.subtitle': 'Arbre généalogique',
+    'section.tree': 'Arbre',
+    'empty.members': 'Aucun membre connu pour cette dynastie.',
+  },
+  en: {
+    'error.notFound': 'Dynasty not found',
+    'pageTitle': 'Family tree of the {name} dynasty — Chronicle',
+    'article.title': 'Family tree of the {name} dynasty',
+    'life.bornIn': '(born {year})',
+    'descendants.one': '1 descendant',
+    'descendants.many': '{n} descendants',
+    'ruler.title': 'Ruler no. {n}',
+    'card.house': ' house of {name}',
+    'toggle.collapse': 'Collapse',
+    'toggle.expand': 'Expand',
+    'toolbar.expandAll': 'Expand all',
+    'toolbar.collapseAll': 'Collapse all',
+    'toolbar.rulers': 'Lineage of rulers',
+    'founders.one': 'Founder: ',
+    'founders.many': 'Founders: ',
+    'lead.prefix': 'Family tree of the ',
+    'lead.label': '{name} dynasty',
+    'lead.summary': ({ members, generations }) =>
+      `: ${members} ${members > 1 ? 'members' : 'member'}` +
+      (generations > 0 ? `, across ${generations} ${generations > 1 ? 'generations' : 'generation'}.` : '.'),
+    'lead.back': 'Back to the dynasty page',
+    'info.members': 'Members',
+    'info.generations': 'Generations',
+    'info.rulers': 'Rulers played',
+    'info.subtitle': 'Family tree',
+    'section.tree': 'Tree',
+    'empty.members': 'No known members for this dynasty.',
+  },
+});
 
 const ROMAN = [
   ['M', 1000], ['CM', 900], ['D', 500], ['CD', 400], ['C', 100], ['XC', 90],
@@ -48,11 +110,11 @@ function byBirth(a, b) {
 function lifeText(node) {
   const birth = ckYear(node.birth) ?? '?';
   if (node.dead) return `(${birth} – ${ckYear(node.date) ?? '?'})`;
-  return `(né en ${birth})`;
+  return t('life.bornIn', { year: birth });
 }
 
 function descendantsLabel(n) {
-  return n === 1 ? '1 descendant' : `${n} descendants`;
+  return t(n === 1 ? 'descendants.one' : 'descendants.many', { n });
 }
 
 /**
@@ -150,7 +212,7 @@ function personCard(node, parentHouseId) {
     'span',
     {
       class: isRuler ? 'dt-card dt-ruler' : 'dt-card',
-      title: isRuler ? `Souverain n° ${node.ruler}` : null,
+      title: isRuler ? t('ruler.title', { n: node.ruler }) : null,
     },
     isRuler ? h('span', { class: 'dt-crown', 'aria-hidden': 'true' }, '♛ ') : null,
     isRuler ? h('span', { class: 'dt-order' }, `${roman(node.ruler)} `) : null,
@@ -158,7 +220,7 @@ function personCard(node, parentHouseId) {
     node.nick ? h('span', null, ' ', h('em', { class: 'dt-nick' }, node.nick)) : null,
     ' ',
     h('span', { class: 'dt-life' }, lifeText(node)),
-    showHouse ? h('span', { class: 'dt-house' }, ` maison ${node.houseName}`) : null,
+    showHouse ? h('span', { class: 'dt-house' }, t('card.house', { name: node.houseName })) : null,
   );
 }
 
@@ -198,7 +260,7 @@ function renderNode(node, ctx, parentHouseId) {
     if (body) body.hidden = !open;
     li.classList.toggle('dt-open', open);
     toggle.textContent = open ? '▾' : '▸';
-    toggle.title = open ? 'Replier' : 'Déplier';
+    toggle.title = open ? t('toggle.collapse') : t('toggle.expand');
     toggle.setAttribute('aria-expanded', String(open));
     count.hidden = open;
   };
@@ -235,8 +297,8 @@ export async function render(root, params) {
   ]);
 
   const dynasty = dynasties[0];
-  if (!dynasty) throw new Error('Dynastie introuvable');
-  document.title = `Arbre généalogique de la dynastie ${dynasty.name} — Chronique`;
+  if (!dynasty) throw new Error(t('error.notFound'));
+  document.title = t('pageTitle', { name: dynasty.name });
 
   const memberMap = new Map(members.map((m) => [Number(m.id), m]));
 
@@ -265,9 +327,9 @@ export async function render(root, params) {
   const toolbar = h(
     'div',
     { class: 'dt-toolbar' },
-    button('Tout déplier', 'all'),
-    button('Tout replier', 'none'),
-    button('Lignée des souverains', 'default'),
+    button(t('toolbar.expandAll'), 'all'),
+    button(t('toolbar.collapseAll'), 'none'),
+    button(t('toolbar.rulers'), 'default'),
   );
   paint('default');
 
@@ -277,7 +339,7 @@ export async function render(root, params) {
       ? h(
           'span',
           null,
-          `Fondateur${founders.length > 1 ? 's' : ''} : `,
+          t(founders.length > 1 ? 'founders.many' : 'founders.one'),
           founders.flatMap((node, i) => (i === 0 ? [node] : [', ', node])),
         )
       : null;
@@ -288,36 +350,35 @@ export async function render(root, params) {
     h(
       'p',
       null,
-      'Arbre généalogique de la ',
-      h('b', null, `dynastie ${dynasty.name}`),
-      ` : ${memberCount} ${memberCount > 1 ? 'membres' : 'membre'}` +
-        (forest.maxDepth > 0 ? `, sur ${forest.maxDepth} ${forest.maxDepth > 1 ? 'générations' : 'génération'}.` : '.'),
+      t('lead.prefix'),
+      h('b', null, t('lead.label', { name: dynasty.name })),
+      t('lead.summary', { members: memberCount, generations: forest.maxDepth }),
     ),
     foundersNode ? h('p', null, foundersNode) : null,
-    h('p', null, h('a', { href: `#/dynasty/${dynasty.id}` }, 'Retour à la page de la dynastie')),
+    h('p', null, h('a', { href: `#/dynasty/${dynasty.id}` }, t('lead.back'))),
   );
 
   const infoRows = [
-    ['Membres', String(memberCount)],
-    ['Générations', forest.maxDepth > 0 ? String(forest.maxDepth) : null],
-    ['Souverains joués', rulerOrder.size > 0 ? String(rulerOrder.size) : null],
+    [t('info.members'), String(memberCount)],
+    [t('info.generations'), forest.maxDepth > 0 ? String(forest.maxDepth) : null],
+    [t('info.rulers'), rulerOrder.size > 0 ? String(rulerOrder.size) : null],
   ];
 
   root.append(
     article(
-      `Arbre généalogique de la dynastie ${dynasty.name}`,
+      t('article.title', { name: dynasty.name }),
       {
         infobox: infobox(dynasty.name, infoRows, {
-          subtitle: 'Arbre généalogique',
+          subtitle: t('info.subtitle'),
           image: coatOfArms(dynasty.coat_of_arms_id, { size: 160 }),
         }),
         lead: leadNode,
       },
       section(
-        'Arbre',
+        t('section.tree'),
         memberCount > 0
           ? [toolbar, treeBox]
-          : h('p', { class: 'muted' }, 'Aucun membre connu pour cette dynastie.'),
+          : h('p', { class: 'muted' }, t('empty.members')),
       ),
     ),
   );

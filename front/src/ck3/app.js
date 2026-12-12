@@ -2,7 +2,37 @@
 // main.js loads this module for data/ck3/ (or a legacy data/ folder whose game.json is absent or says "ck3").
 import { query } from '../core/db.js';
 import { h, ckDate, setLinkDecorator } from '../core/ui.js';
+import { makeT } from '../core/i18n.js';
 import { coaIcon } from './coa.js';
+
+const t = makeT({
+  fr: {
+    'footer': 'Cette page a été générée à partir d’une sauvegarde de Crusader Kings III. Le contenu est disponible selon les caprices de vos ancêtres.',
+    'sidebar.lineage': 'Lignée des souverains',
+    'sidebar.tree': 'Arbre de la dynastie',
+    'sidebar.chronicle': 'Chronique',
+    'sidebar.wars': 'Guerres',
+    'sidebar.maps': 'Cartes',
+    'sidebar.mapPolitical': 'Carte politique',
+    'sidebar.mapCultural': 'Carte culturelle',
+    'sidebar.mapReligious': 'Carte religieuse',
+    'sidebar.mapEvolution': 'Évolution de la carte',
+    'sidebar.session': ({ date }) => `Partie au ${date}`,
+  },
+  en: {
+    'footer': 'This page was generated from a Crusader Kings III save game. The content is available at the whim of your ancestors.',
+    'sidebar.lineage': 'Lineage of rulers',
+    'sidebar.tree': 'Dynasty tree',
+    'sidebar.chronicle': 'Chronicle',
+    'sidebar.wars': 'Wars',
+    'sidebar.maps': 'Maps',
+    'sidebar.mapPolitical': 'Political map',
+    'sidebar.mapCultural': 'Cultural map',
+    'sidebar.mapReligious': 'Religious map',
+    'sidebar.mapEvolution': 'Map evolution',
+    'sidebar.session': ({ date }) => `Game as of ${date}`,
+  },
+});
 
 // Small coats of arms next to CK3 names (core/ui.js link() and the search and wars pages call the decorator).
 setLinkDecorator((kind, id) => coaIcon(kind, id));
@@ -39,8 +69,7 @@ export const OPTIONAL_TABLES = new Set([
   'active_war_battles',
 ]);
 
-export const FOOTER_TEXT =
-  'Cette page a été générée à partir d’une sauvegarde de Crusader Kings III. Le contenu est disponible selon les caprices de vos ancêtres.';
+export const FOOTER_TEXT = t('footer');
 
 // Map route keys (#/map/<key>) and the map mode each one shows.
 const MAP_PAGES = {
@@ -96,13 +125,13 @@ export function sidebarSections() {
   query('SELECT "current_date" AS date FROM meta LIMIT 1')
     .then((rows) => {
       if (rows.length > 0 && rows[0].date) {
-        date.textContent = `Partie au ${ckDate(rows[0].date)}`;
+        date.textContent = t('sidebar.session', { date: ckDate(rows[0].date) });
       }
     })
     .catch((err) => console.error(err));
 
   // Dynasty of the first player's last ruler; the link stays hidden when it cannot be found.
-  const treeItem = h('li', { hidden: true }, h('a', { href: '#/dynasty' }, 'Arbre de la dynastie'));
+  const treeItem = h('li', { hidden: true }, h('a', { href: '#/dynasty' }, t('sidebar.tree')));
   query(
     `SELECT h.parent.id AS dynasty_id
      FROM lineage l
@@ -126,19 +155,19 @@ export function sidebarSections() {
     h(
       'ul',
       { class: 'sidebar-links' },
-      h('li', null, h('a', { href: '#/lineage' }, 'Lignée des souverains')),
+      h('li', null, h('a', { href: '#/lineage' }, t('sidebar.lineage'))),
       treeItem,
-      h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
-      h('li', null, h('a', { href: '#/guerres?jeu=ck3' }, 'Guerres')),
+      h('li', null, h('a', { href: '#/chronicle' }, t('sidebar.chronicle'))),
+      h('li', null, h('a', { href: '#/guerres?jeu=ck3' }, t('sidebar.wars'))),
     ),
-    h('h2', { class: 'sidebar-heading' }, 'Cartes'),
+    h('h2', { class: 'sidebar-heading' }, t('sidebar.maps')),
     h(
       'ul',
       { class: 'sidebar-links' },
-      h('li', null, h('a', { href: '#/map' }, 'Carte politique')),
-      h('li', null, h('a', { href: '#/map/cultures' }, 'Carte culturelle')),
-      h('li', null, h('a', { href: '#/map/religions' }, 'Carte religieuse')),
-      h('li', null, h('a', { href: '#/map/evolution' }, 'Évolution de la carte')),
+      h('li', null, h('a', { href: '#/map' }, t('sidebar.mapPolitical'))),
+      h('li', null, h('a', { href: '#/map/cultures' }, t('sidebar.mapCultural'))),
+      h('li', null, h('a', { href: '#/map/religions' }, t('sidebar.mapReligious'))),
+      h('li', null, h('a', { href: '#/map/evolution' }, t('sidebar.mapEvolution'))),
     ),
     date,
   ];
