@@ -1,51 +1,182 @@
-# CK3-history-extractor
+# Chronique: CK3 & EU4 history extractor
 
 [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/TCA166/CK3-history-extractor/total)](https://github.com/TCA166/CK3-history-extractor/releases/latest)
 [![Example](https://img.shields.io/badge/GitHub_Pages-Output_Example-fuchsia)](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html)
 [![Rust Documentation](https://img.shields.io/badge/GitHub_Pages-Documentation-blue)](https://tca166.github.io/CK3-history-extractor/ck3_history_extractor)
 [![Tests](https://github.com/TCA166/CK3-history-extractor/actions/workflows/rust.yml/badge.svg)](https://github.com/TCA166/CK3-history-extractor/actions/workflows/rust.yml)
 
-A program for generating a wikipedia of your CK3 playthrough.
-It goes through the lineage of every player in the save file and extracts data about every character, title, religion, culture, etc. it encounters.
-It even renders cool graphs that depict your history.
-You can preview how you can expect the result to look like in your browser [here](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html)
+Chronique turns your **Crusader Kings III** and **Europa Universalis IV** save files into a wiki-style encyclopedia of your playthrough. You get your line of rulers, the characters, dynasties, titles, wars and maps, all linked together and readable in your browser.
 
-## Chronique launcher (recommended)
+When both games are present, Chronique merges them into one encyclopedia. A CK3 kingdom and the EU4 country of the same name share a page, so a dynasty's story can run from 1066 to 1821.
 
-Chronique is a local launcher that runs everything from one window: it reads your saves, extracts them and shows the encyclopedia in your browser. No Python and no command line are needed.
+The project started as a fork of [TCA166/CK3-history-extractor](https://github.com/TCA166/CK3-history-extractor). Its Rust save parser now exports Parquet tables, and a static web site reads them in the browser with DuckDB-WASM.
 
-1. Download `Chronique-<version>-windows-x64.zip` from the [latest release](https://github.com/TCA166/CK3-history-extractor/releases/latest) and unzip it anywhere.
+![Home page of the encyclopedia](docs/screenshots/home.png)
+
+## Contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Quick start: the Chronique launcher](#quick-start-the-chronique-launcher)
+- [Save files](#save-files)
+- [Command-line extractors](#command-line-extractors)
+- [Mod support](#mod-support)
+- [Development](#development)
+- [Credits and license](#credits-and-license)
+
+## Screenshots
+
+The screenshots below show the French version of the site. A FR/EN switch in the header changes the language.
+
+| Line of rulers (CK3) | Dynasty chronicle (CK3) |
+| --- | --- |
+| ![Line of rulers with coat of arms, infobox and de jure map](docs/screenshots/lineage.png) | ![Timeline of reigns, realm size, titles, wars and battles](docs/screenshots/dynasty-chronicle.png) |
+| **Political map with a timeline slider (EU4)** | **War page with its battle map (EU4)** |
+| ![EU4 political map in 1821](docs/screenshots/eu4-map.png) | ![War page with infobox and battle map](docs/screenshots/eu4-war.png) |
+
+The shared pages link the two games. Here, France lists its rulers from both CK3 and EU4 in one table:
+
+![Shared page for France, with CK3 and EU4 rulers](docs/screenshots/shared-page.png)
+
+## Features
+
+**Crusader Kings III**
+
+- The line of rulers of the player's house, with their reigns, spouses and a family tree.
+- One page per character, house, dynasty and title, with coats of arms drawn from the game's own textures.
+- A dynasty chronicle: a timeline of reigns, realm size, titles gained and lost, wars and battles, and a map of each reign.
+- Political, cultural and religious maps, de jure maps, and the evolution of the map over time.
+- Wars with their participants and battles.
+
+**Europa Universalis IV**
+
+- A portal for the player's country, its rulers and its chronicle.
+- Pages for every country, province and war. Wars include a battle map and the clauses of the peace treaty.
+- A political map with a year slider and playback, and a diplomacy mode.
+- Diplomacy and rankings pages.
+
+**Both games**
+
+- Shared pages for states and dynasties that exist in both games, matched by name (see [front/README.md](front/README.md#6-wiki-combiné-ck3-et-eu4) for how to fix a match).
+- Search across the whole encyclopedia.
+- French and English names, with a FR/EN switch.
+- Optional AI-written character biographies. The browser calls the AI provider directly (OpenAI, Anthropic, Mistral, SSPCloud or any OpenAI-compatible address). The access token stays in your browser.
+- Player names are never shown on the site.
+
+## Quick start: the Chronique launcher
+
+Chronique is a local launcher that does everything from one window. It reads your saves, extracts them and shows the encyclopedia in your browser. You do not need Python or the command line.
+
+1. Download `Chronique-<version>-windows-x64.zip` from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it anywhere.
 2. Double-click `chronique.exe`. Your browser opens on `http://127.0.0.1:8642/`.
-3. Go to the **Settings** (Paramètres) page and pick a save file (CK3 or EU4). Chronique runs the extraction, then builds the coats of arms, the map and the flags from your game installation.
-4. Your data is stored in `Documents\Chronique\`: settings in `chronique.json`, one folder per campaign under `campagnes\`, and the images generated from the game under `assets\`. Close the Chronique window to stop it.
+3. Open the **Settings** page (Paramètres, the gear icon in the header) and pick a save file (CK3 or EU4). Chronique runs the extraction, then builds the coats of arms, the map and the flags from your game installation.
+4. Close the Chronique window to stop it.
 
-Steam installs and save folders are detected automatically. Both can be changed from the Settings page, and you can switch between campaigns there.
+Chronique detects Steam installs and save folders automatically. You can change both on the Settings page, with a native folder picker. You can also switch between campaigns there and set up the AI provider for biographies.
 
-Each save is extracted twice, once with French and once with English names, into `campagnes\<nom>\data\fr\` and `data\en\`, which roughly doubles the extraction time. The site has a FR/EN switch in its header.
+**Where your data goes.** Everything is stored in `Documents\Chronique\`:
 
-AI-generated biographies are stored in `campagnes/<nom>/data/bios/` and exported with the site.
+- `chronique.json`: the settings.
+- `campagnes\<name>\`: one folder per campaign. Each save is extracted twice, with French and English names, into `data\fr\` and `data\en\`, so extraction takes about twice as long. AI biographies are stored in `data\bios\`.
+- `assets\`: the images generated from your game installation.
 
-Only text saves are supported. Ironman (binary) saves are refused with an explanation: convert the save as described in [De-iron-manning your save file](#de-iron-manning-your-save-file), or play a non-ironman game.
+**Ironman saves.** Only text saves are supported. Chronique refuses Ironman (binary) saves and explains why. For CK3, convert the save as described in [De-ironmanning a CK3 save](#de-ironmanning-a-ck3-save). For EU4, play a non-Ironman game.
 
 ### Publishing a static copy
 
-`chronique.exe --export-site <dir>` writes a static copy of the site, with the active campaign's data and images, that you can upload to any static host (see [front/README.md](front/README.md)).
+`chronique.exe --export-site <dir>` writes a static copy of the site, with the active campaign's data and images. You can upload it to any static host that supports HTTP `Range` requests, such as GitHub Pages, Netlify or nginx (see [front/README.md](front/README.md)).
 
-> **Privacy:** the exported folder contains the data of your save (characters, dynasties, events). Publishing it makes that data public. Only publish it if you are comfortable with that.
+> **Privacy:** the exported folder contains the data of your save (characters, dynasties, events) and your AI biographies. Publishing it makes that data public.
 
-### Command line options
+### Launcher options
 
 ```sh
 chronique [--port <n>] [--home <dir>] [--site <dir>] [--no-open] [--export-site <dir>]
 ```
 
-- `--port <n>`: preferred port of the local server (default 8642; the following ports are tried if it is busy).
+- `--port <n>`: preferred port of the local server (default 8642). If it is busy, Chronique tries the next ports.
 - `--home <dir>`: data folder (default `Documents\Chronique`).
 - `--site <dir>`: web site folder to serve (default: the `site\` folder next to the executable).
 - `--no-open`: do not open the browser at startup.
 - `--export-site <dir>`: export the static site and the active campaign's data to `<dir>`, then exit.
 
-### Building the release package
+## Save files
+
+CK3 saves are in `%USERPROFILE%\Documents\Paradox Interactive\Crusader Kings III\save games\`, and EU4 saves are in `%USERPROFILE%\Documents\Paradox Interactive\Europa Universalis IV\save games\`. Chronique finds both folders on its own.
+
+Compressed saves are fine: the tools detect and decompress them. Binary (Ironman) saves are not. The tools stop with a message instead of failing.
+
+### De-ironmanning a CK3 save
+
+1. Back up your Ironman save file.
+2. Run the game in [debug mode](https://ck3.paradoxwikis.com/Console_commands#Enabling_debug_mode) (add `-debug_mode` to the launch options).
+3. Load the Ironman save and let the game run for a month, so that it saves the file in debug mode.
+4. The save in the save folder is now a text save.
+
+To check, open the file in a text editor. A text save shows readable text with no strange symbols.
+
+## Command-line extractors
+
+The launcher runs two command-line extractors, which you can also use on their own. Build them from source (see [Development](#development)) or take them from the release zip.
+
+### CK3: `ck3_history_extractor`
+
+```sh
+ck3_history_extractor <save file> [options]
+```
+
+With no arguments, it asks for the save file and the game path. The game path must point to the `game` subfolder of your Crusader Kings III install, for example `".../steamapps/common/Crusader Kings III/game"`.
+
+Main options:
+
+- `--parquet <dir>`: write the data as Parquet tables for the web site (one file per table, plus a `game.json` file). No HTML is rendered.
+- `--json-only`: write all the data to a single `ck3_extract.json` file, for other front ends. No HTML is rendered.
+- `--game-path <dir>`: load the game's localization and map, so that names and maps are accurate.
+- `--language <name>`: language of the localization files when a game path is given.
+- `--include <dirs>`: mod folders to read before the game path.
+- `--depth <n>`: how far from the players to extract. Played characters have depth 0, their relatives depth 1, and so on.
+- `--output <dir>`: where to write the output.
+- `--no-interaction`: do not open the output or wait for a key at the end.
+- `--help`: all options.
+
+Without `--parquet` or `--json-only`, the extractor writes the original static HTML wiki from the upstream project, with its graphs, family trees and maps (options `--internal`, `--no-vis` and `--dump` apply to it). The [examples](examples/) folder holds an archive of that output.
+
+### EU4: `eu4_history_extractor`
+
+```sh
+eu4_history_extractor <save file> --parquet <dir> --game-path "<EU4 install folder>" [--language english]
+```
+
+Names are in French by default. Use `--language english` for English names.
+
+## Mod support
+
+Modded CK3 saves should work. Some details may differ from the game when the mods are not loaded. Pass the mod folders with `--include` to fix that. Mods that change title naming or de jure drift in unusual ways may break the tool. If that happens, please open an issue.
+
+The paths given with `--include` and `--game-path` are searched in order for localization and a map definition. The first valid map definition found is used, and the game path is loaded last.
+
+## Development
+
+### Repository layout
+
+- `crates/paradox_core/`: shared save parsing, localization and Parquet export, independent of any game.
+- `crates/ck3/`: the CK3 extractor (`ck3_history_extractor`), with its HTML templates in `crates/ck3/templates/`.
+- `crates/eu4/`: the EU4 extractor (`eu4_history_extractor`).
+- `crates/chronique/`: the Chronique launcher (`chronique`): local server, settings page, save selection and extraction.
+- `front/`: the static web site (Vite and DuckDB-WASM). `front/src/core/` is shared, and `front/src/ck3/` and `front/src/eu4/` hold each game's views.
+- `tools/`: build and publishing scripts (`build_site.py`, `package_release.py`), and asset exporters for CK3 (coats of arms, map) and EU4 (map, flags).
+
+### Building
+
+On Windows, use the MSVC toolchain:
+
+```sh
+cargo +stable-x86_64-pc-windows-msvc build --release --workspace
+```
+
+To work on the web site without the launcher, export the data with the extractors, build the map and image assets, then run `npm run dev` in `front/`. See [front/README.md](front/README.md) for each step.
+
+### Release package
 
 From the repository root:
 
@@ -53,148 +184,16 @@ From the repository root:
 python tools/package_release.py
 ```
 
-This runs `npm ci` (if needed) and `npm run build` in `front/`, then `cargo build --release --workspace`. It writes `release/Chronique/` and `release/Chronique-<version>-<platform>.zip`. Options: `--skip-build` (package existing builds only), `--target-dir`, `--out` and `--cargo-toolchain` (for example `+stable-x86_64-pc-windows-msvc`). The personal folders `front/public/{data,coa,map,eu4map,eu4flags}` are never copied into the package. Pushing a `chronique-v*` tag runs the `Chronique release` workflow, which attaches the zip to a GitHub release.
+This runs `npm ci` (if needed) and `npm run build` in `front/`, then `cargo build --release --workspace`. It writes `release/Chronique/` and `release/Chronique-<version>-<platform>.zip`. Options: `--skip-build` (package existing builds only), `--target-dir`, `--out` and `--cargo-toolchain` (for example `+stable-x86_64-pc-windows-msvc`). The personal folders `front/public/{data,coa,map,eu4map,eu4flags}` are never copied into the package.
 
-## Repository layout
+Pushing a `v*` tag runs the `Chronique release` workflow, which attaches the zip to a GitHub release.
 
-- `crates/paradox_core/` - shared Paradox save-file parsing, localization and Parquet export, independent of any game.
-- `crates/ck3/` - the CK3 extractor binary (`ck3_history_extractor`), with its HTML templates in `crates/ck3/templates/`.
-- `crates/eu4/` - Europa Universalis IV extractor (`eu4_history_extractor`).
-- `crates/chronique/` - the Chronique launcher (`chronique`): local server, web site, save selection and extraction.
-- `front/src/core/` - generic front-end code (DuckDB access, UI helpers, search).
-- `front/src/ck3/` - CK3-specific front-end code and views.
-- `tools/` - build and publishing scripts (`tools/build_site.py`, and `tools/package_release.py` for the Chronique release zip).
-- `tools/ck3/` - CK3 asset exporters (coats of arms, map).
-- `tools/eu4/` - EU4 map and flag exporters.
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Web front-end
+## Credits and license
 
-The `front/` directory holds a static site that reads the extracted Parquet tables in the browser with DuckDB-WASM, one folder per game under `front/public/data/`.
-See [front/README.md](front/README.md) for how to export the data, build the map assets and run or publish the site.
+Chronique builds on [CK3-history-extractor](https://github.com/TCA166/CK3-history-extractor) by TCA166, who also wrote [CK2-history-extractor](https://github.com/TCA166/CK2-history-extractor).
 
-## Usage
+Found a bug or have an idea? Please [open an issue](https://github.com/linogaliana/CK3-history-extractor/issues).
 
-First you will need to decide what version of the program you want to use.
-There are three potential versions of the program:
-
-- **Release** - Every now and then I release a new GitHub release that has compiled binaries attached.
-    You can simply download those binaries and use them.
-    For those unfamiliar with GitHub **[go here](https://github.com/TCA166/CK3-history-extractor/releases/latest)** and this is the version you should honestly use.
-- **Dev** - You can also just compile the program from source on your machine of choice. If you have no clue how the rust compilation system works just try running:
-
-    ```sh
-    make dependencies
-    make cargo
-    cp target/release/ck3_history_extractor ./ck3_history_extractor
-    ```
-
-- **Legacy** - a Python based script developed way back with no support, but you can access it [here](https://github.com/TCA166/CK3-history-extractor/releases/tag/v1)
-
-After making your choice go find your save file in the format the program accepts.
-
-### Obtaining the save file
-
-In order to use any version of the program you are going to need a text based unzipped CK3 save file.
-You can find your save files in your documents directory in ```%USERPROFILE%\Documents\Paradox Interactive\Crusader Kings III\save games\```.
-If you are running the game with the default settings chances are the save file is compressed and if the save was for an iron-man run then the save file is saved in their internal binary format.
-You will need to convert the save file to the text format if that's the case.
-
-#### De-iron-manning your save file
-
-1. Backup your iron-man save file
-2. Run the game in [debug mode](https://ck3.paradoxwikis.com/Console_commands#Enabling_debug_mode) (add -debug_mode to launch options)
-3. Load the iron-man save file and let the game run for a month so that it saves the file in debug mode
-4. Congrats! your save file in the save file folder is now no longer binary encoded
-
-If you want to make sure that's actually the case, open the file in a text editor and see if you can see any gibberish or weird symbols.
-If the save file has no gibberish(non ASCII characters) that means that the save file is ready to go.
-
-The tools detect binary saves and stop with an explanatory message instead of failing obscurely; EU4 ironman saves are not supported, so play a non-ironman game to use them.
-
-#### Save file compression
-
-The save file *may* be compressed.
-This is no issue for the program however, it should automatically detect that and decompress the savefile.
-A problem however, might arise if the compressed save file was also then iron-man encoded.
-In such a case you will need to follow the steps laid out [in the previous section](#de-iron-manning-your-save-file).
-
-### Running the program
-
-You can run the program from the command line or just by double clicking it.
-If you ran it with no arguments it will ask you for the path to the file and for the path to the game.
-Within the console interface the program should automatically pre-enter the save file path and game path.
-You can modify this pre-entered path of course and on some systems this feature might not function.
-**It is very important that game path provided points to the ```/game``` subdirectory in your ```Crusader Kings III folder```**.
-Otherwise you will receive errors when providing the path.
-For users familiar with console environments here are details on that interface:
-
-```sh
-./ck3_history_extractor <save file path> <arg1> <arg2> ...
-```
-
-And here are the arguments that the utility accepts as of right now:
-
-1. ```--internal``` forces the utility to use the internal templates.
-2. ```--depth %d``` sets the maximum depth of the data to retrieve in the save file. The characters you played have depth=0, their relatives have depth=1 and so on.
-3. ```--game-path %s``` shows the program where to find your ck3 localization data so that the pages can be completely accurate. Assuming you have the game installed via Steam you can do the following ```--game-path "*YOUR STEAM PATH*/steamapps/common/Crusader Kings III/game"```.
-4. ```--no-vis``` disables all forms of visualization within the output
-5. ```--language``` toggles which localization files shall be used if the game path is provided
-6. ```--output %s``` changes where the output folder will be located
-7. ```--include %s``` provides the program with a list of mod directories that the program should retrieve data from. These have higher priority than the game path
-8. ```--dump``` makes the tool dump all the extracted data into a json file
-9. ```--no-interaction``` disables automatic output opening and exit prompt
-10. ```--json-only``` only parses the save file and writes the extracted data to a single JSON file named `ck3_extract.json`, placed in the `--output` directory or the current directory if no output path is given. No HTML is rendered, and no graphs, maps or browser windows are produced. The file has two top-level keys: `players` (the player objects) and `game_state` (the parsed game state). It is meant for external frontends.
-11. ```--parquet %s``` writes the extracted data as Parquet files into the given directory (created if missing), one file per entity table, for DuckDB / DuckDB-WASM frontends. Like `--json-only` it skips HTML rendering, and it can be combined with `--json-only` to write both. The files are `characters.parquet`, `titles.parquet`, `faiths.parquet`, `cultures.parquet`, `dynasties.parquet`, `memories.parquet`, `artifacts.parquet`, `traits.parquet`, `players.parquet`, `lineage.parquet`, `active_wars.parquet`, `active_war_participants.parquet`, `active_war_battles.parquet` and `meta.parquet`. Shallow references to other entities become `{id, name}` structs, and deeply nested fields are stored as JSON strings. The files can be queried directly with DuckDB / DuckDB-WASM, for example: `SELECT name, birth FROM 'characters.parquet' WHERE house.id = 5117`. A `game.json` file (`{"game":"ck3"}`) is written alongside them so the web front-end knows which game the folder belongs to.
-12. ```--help``` provides a detailed breakdown of the CLI interface
-
-## Mod support
-
-This program should work just fine on modded save files.
-Some specific aspects may be represented inaccurately to the in game state, but that can be alleviated with providing the tool with the paths to the mods using the ```include``` argument.
-Now naturally very invasive mods allowing for individual country de jure drift, or using weird non standard title naming schemes might break the tool.
-If that occurs please do let me know and I shall see what I can do.
-
-### Load order
-
-Internally all provides paths (those added via include and game-path) are handled in the same way.
-Iteratively these paths are searched for localization and a valid map definition, with the first path provided being searched almost last.
-Once a valid map definition is found this definition is used and is expected to be entirely valid.
-The game path is loaded last.
-
-## Output example
-
-You can find output examples in the [examples](examples/) directory.
-Just unzip the files contained within and witness the glory of my dynasty!
-Additionally I simply deployed the result to GitHub pages meaning you can preview the result [here](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html).
-
-## Other similar tools
-
-- [CK2-history-extractor](https://github.com/TCA166/CK2-history-extractor) is a tool like this for CK2
-
-## Problems
-
-If you encounter any problems please do let me know.
-The best way to do that is by creating a new issue on GitHub, this will let me track them better.
-This also applies to feature suggestions and general feedback.
-
-## Features
-
-- Each in game entity will get it's own HTML page with data and links to other related entities. Characters will link to their Faith, Culture etc...
-- Faith and Culture pages will display graphs showing the amount of deaths of their members through time, which allows for rough tracking of trends within your game
-- Dynasty pages will display family trees
-- Titles will display de facto maps of their extent if applicable and the game path is provided
-- A timeline page with a graphic will display the lifespans of empires and notable events like conquests and falls of notable cities
-- A timelapse gif will show the de jure growth of the importance of your line
-
-## Development status
-
-The tool has been rewritten using Rust.
-Currently I'm working on new features and bugfixes.
-Be sure to star this repository or watch it to get regular updates regarding the process.
-If you want to contribute feel free to do so!
-Plenty of things to be done, just read [this](./CONTRIBUTING.md).
-
-## License
-
-This work is licensed under the MIT license.
-The text of the license is fairly self explanatory, you can find it [here](./license.txt)
+This work is licensed under the MIT license. See [license.txt](license.txt).
