@@ -900,6 +900,119 @@ impl Renderable for Character {
     }
 }
 
+/// Resolves the markup that the game leaves in localized character text.
+/// - `[...Custom('FR_E')]` becomes "e" for a female character and "" otherwise.
+/// - `[...GetHerHis]`-style calls (`Get` followed by two capitalized words) become the first word
+///   for a female character and the second one otherwise, lowercased.
+/// - A single-quoted bare identifier `'key'` is localized when the localizer knows the key,
+///   otherwise its quotes are dropped.
+/// - Any other `[...]` call is removed.
+///
+/// Double spaces left behind are collapsed and the result is trimmed.
+fn resolve_character_text(text: &str, female: bool, localization: &mut Localizer) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find(|c: char| c == '[' || c == '\'') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos..];
+        if tail.starts_with('[') {
+            match tail.find(']') {
+                Some(end) => {
+                    out.push_str(&resolve_bracket_call(&tail[1..end], female));
+                    rest = &tail[end + 1..];
+                }
+                // Unclosed bracket: keep the remainder as it is.
+                None => {
+                    out.push_str(tail);
+                    rest = "";
+                }
+            }
+        } else {
+            // Only a closed quote around a bare identifier is a key reference.
+            match tail[1..].find('\'') {
+                Some(end) if is_bare_identifier(&tail[1..1 + end]) => {
+                    let key = &tail[1..1 + end];
+                    if localization.has(key) {
+                        out.push_str(localization.localize(key).as_str());
+                    } else {
+                        out.push_str(key);
+                    }
+                    rest = &tail[end + 2..];
+                }
+                _ => {
+                    // Not a key reference (e.g. an apostrophe): keep the quote and go on.
+                    out.push('\'');
+                    rest = &tail[1..];
+                }
+            }
+        }
+    }
+    out.push_str(rest);
+    collapse_spaces(&out)
+}
+
+/// Resolves the content of one `[...]` call (without the brackets) for the given sex.
+/// Calls that are not recognised resolve to an empty string.
+fn resolve_bracket_call(call: &str, female: bool) -> String {
+    // Spaces are optional inside the call, so compare without them.
+    let compact: String = call.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact.ends_with("Custom('FR_E')") {
+        return if female { "e".to_owned() } else { String::new() };
+    }
+    // The function name is the last dotted segment, without its arguments.
+    let name = call
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .split('(')
+        .next()
+        .unwrap_or("")
+        .trim();
+    if let Some(words) = name.strip_prefix("Get") {
+        if let Some((first, second)) = split_two_words(words) {
+            let word = if female { first } else { second };
+            return word.to_lowercase();
+        }
+    }
+    String::new()
+}
+
+/// Splits a name made of exactly two capitalized ASCII words (e.g. "HerHis") into its two words.
+fn split_two_words(name: &str) -> Option<(&str, &str)> {
+    let mut uppercase = name
+        .char_indices()
+        .filter(|(_, c)| c.is_ascii_uppercase())
+        .map(|(i, _)| i);
+    let first = uppercase.next()?;
+    let second = uppercase.next()?;
+    if first != 0
+        || uppercase.next().is_some()
+        || !name.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        return None;
+    }
+    Some((&name[..second], &name[second..]))
+}
+
+/// Returns true for a non-empty string made only of lowercase ASCII letters, digits and underscores.
+fn is_bare_identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Collapses runs of spaces into one space and trims the ends.
+fn collapse_spaces(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == ' ' && out.ends_with(' ') {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim().to_owned()
+}
+
 impl Localizable for Character {
     fn localize(&mut self, localization: &mut Localizer) {
         if self.name.is_none() {
@@ -911,7 +1024,9 @@ impl Localizable for Character {
             self.nick = Some(localization.localize(nick.as_str()));
         }
         if let Some(reason) = &self.reason {
-            self.reason = Some(localization.localize(reason.as_str()));
+            let localized = localization.localize(reason.as_str());
+            let resolved = resolve_character_text(localized.as_str(), self.female, localization);
+            self.reason = Some(GameString::wrap(resolved));
         }
         for t in self.traits.iter_mut() {
             *t = localization.localize(t.as_str());
@@ -997,5 +1112,90 @@ impl Cullable for Character {
 
     fn get_depth(&self) -> usize {
         self.depth
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a localizer from `key: "value"` pairs by writing a real `.yml` file into a
+    /// directory named after the test, so that parallel tests never share files.
+    fn localizer_with(test_name: &str, entries: &[(&str, &str)]) -> Localizer {
+        let dir = std::env::temp_dir().join(format!("ck3_resolve_text_{}", test_name));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut contents = String::from("l_english:\n");
+        for (key, value) in entries {
+            contents.push_str(&format!(" {}:0 \"{}\"\n", key, value));
+        }
+        std::fs::write(dir.join("test_l_english.yml"), contents).unwrap();
+        let mut localizer = Localizer::new();
+        localizer.add_from_path(dir.to_str().unwrap().to_string());
+        localizer
+    }
+
+    #[test]
+    fn custom_fr_e_follows_sex() {
+        let mut loc = Localizer::new();
+        let text = "est mort[CHARACTER.Custom('FR_E')] de vieillesse";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "est morte de vieillesse");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "est mort de vieillesse");
+
+        let text = "est décédé[CHARACTER.Custom('FR_E')] d’un arrêt du cœur";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "est décédée d’un arrêt du cœur");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "est décédé d’un arrêt du cœur");
+
+        let text = "s’est flagellé[CHARACTER.Custom('FR_E')] à mort";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "s’est flagellée à mort");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "s’est flagellé à mort");
+
+        // Optional spaces inside the call and a different prefix.
+        let text = "est mort[ ROOT.Char.Custom( 'FR_E' ) ] de vieillesse";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "est morte de vieillesse");
+    }
+
+    #[test]
+    fn get_two_words_follows_sex() {
+        let mut loc = Localizer::new();
+        let text = "died in [CHARACTER.GetHerHis] sleep";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "died in her sleep");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "died in his sleep");
+
+        let text = "flagellated [CHARACTER.GetHerselfHimself] to death";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "flagellated herself to death");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "flagellated himself to death");
+
+        let text = "drank [CHARACTER.GetHerselfHimself] to death";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "drank herself to death");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "drank himself to death");
+
+        let text = "died from [CHARACTER.GetHerHis] wounds";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "died from her wounds");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "died from his wounds");
+    }
+
+    #[test]
+    fn quoted_key_is_localized_only_when_known() {
+        let mut loc = localizer_with("quoted_key_known", &[("trait_smallpox", "Variole")]);
+        let text = "est mort[CHARACTER.Custom('FR_E')] de la 'smallpox'";
+        assert_eq!(resolve_character_text(text, true, &mut loc), "est morte de la Variole");
+        assert_eq!(resolve_character_text(text, false, &mut loc), "est mort de la Variole");
+
+        // Unknown keys lose their quotes and keep the identifier.
+        let mut empty = Localizer::new();
+        let text = "est mort[CHARACTER.Custom('FR_E')] du 'typhus'";
+        assert_eq!(resolve_character_text(text, false, &mut empty), "est mort du typhus");
+        let text = "est mort[CHARACTER.Custom('FR_E')] de 'ill'";
+        assert_eq!(resolve_character_text(text, true, &mut empty), "est morte de ill");
+        // The lookup must not insert a demangled fallback into the localizer.
+        assert!(!empty.has("typhus"));
+    }
+
+    #[test]
+    fn unknown_calls_are_removed_and_spaces_collapsed() {
+        let mut loc = Localizer::new();
+        assert_eq!(resolve_character_text("a [CHARACTER.Foo]  b ", true, &mut loc), "a b");
+        assert_eq!(resolve_character_text("[GetTrait(x).GetName()] died", true, &mut loc), "died");
+        assert_eq!(resolve_character_text("unclosed [CHARACTER", true, &mut loc), "unclosed [CHARACTER");
     }
 }
