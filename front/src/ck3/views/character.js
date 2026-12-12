@@ -13,19 +13,146 @@ import {
   infobox,
   wikitable,
 } from '../../core/ui.js';
+import { makeT, lang, fmtNum } from '../../core/i18n.js';
 import { coatOfArms } from '../coa.js';
 import { titlesMap, TITLE_TIER_COLORS } from '../locator.js';
+import { bioSection, loadBio } from '../../core/bio.js';
+import { characterFacts } from '../characterFacts.js';
 
-const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
+const t = makeT({
+  fr: {
+    'error.notFound': 'Personnage introuvable',
+    'pageTitle': '{name} — Chronique',
+    'nick': ' « {nick} »',
+    'lead.dates': ({ female, birth, death }) => {
+      const parts = [];
+      if (birth) parts.push(`${female ? 'née' : 'né'} le ${birth}`);
+      if (death) parts.push(`${female ? 'morte' : 'mort'} le ${death}`);
+      return parts.join(' et ');
+    },
+    'lead.member': ({ female }) => `est ${female ? 'une' : 'un'} membre de la maison `,
+    'lead.living': ({ female, year }) => `${female ? 'vivante' : 'vivant'} en ${year}`,
+    'info.biography': 'Biographie',
+    'info.birth': 'Naissance',
+    'info.death': 'Décès',
+    'info.deathAge': '{date} (à {age} ans)',
+    'info.causeOfDeath': 'Cause du décès',
+    'info.family': 'Famille',
+    'info.house': 'Maison',
+    'info.dynasty': 'Dynastie',
+    'info.parents': 'Parents',
+    'info.spouses': 'Conjoint(s)',
+    'info.children': 'Enfants',
+    'info.liege': 'Suzerain',
+    'info.beliefs': 'Croyances et culture',
+    'info.faith': 'Religion',
+    'info.culture': 'Culture',
+    'info.languages': 'Langues',
+    'info.situation': 'Situation',
+    'info.played': 'Personnage joué',
+    'info.yes': 'Oui',
+    'bio.cause': 'Cause du décès : {reason}.',
+    'bio.memories': 'Souvenirs',
+    'bio.victims': 'Victimes',
+    'memory.with': ', avec ',
+    'memory.role': '{role} : ',
+    'section.biography': 'Biographie',
+    'section.titles': 'Titres',
+    'section.family': 'Famille',
+    'section.skills': 'Compétences',
+    'section.traits': 'Traits',
+    'section.vassals': 'Vassaux',
+    'section.artifacts': 'Artefacts',
+    'family.parents': 'Parents',
+    'family.spouses': 'Conjoints',
+    'family.formerSpouses': 'Anciens conjoints',
+    'family.children': 'Enfants',
+    'table.title': 'Titre',
+    'table.rank': 'Rang',
+    'table.name': 'Nom',
+    'table.type': 'Type',
+    'table.rarity': 'Rareté',
+    'table.description': 'Description',
+    'vassals.more': '… et {count} autres',
+    'map.deJure': 'Territoires de jure des titres détenus.',
+    'map.controlled': 'Territoires contrôlés des titres détenus.',
+    'map.omitted': 'Carte des titres omise :',
+  },
+  en: {
+    'error.notFound': 'Character not found',
+    'pageTitle': '{name} — Chronicle',
+    'nick': ' “{nick}”',
+    'lead.dates': ({ birth, death }) => {
+      const parts = [];
+      if (birth) parts.push(`born ${birth}`);
+      if (death) parts.push(`died ${death}`);
+      return parts.join(' and ');
+    },
+    'lead.member': () => 'was a member of the house ',
+    'lead.living': ({ year }) => `alive in ${year}`,
+    'info.biography': 'Biography',
+    'info.birth': 'Born',
+    'info.death': 'Died',
+    'info.deathAge': '{date} (aged {age})',
+    'info.causeOfDeath': 'Cause of death',
+    'info.family': 'Family',
+    'info.house': 'House',
+    'info.dynasty': 'Dynasty',
+    'info.parents': 'Parents',
+    'info.spouses': 'Spouse(s)',
+    'info.children': 'Children',
+    'info.liege': 'Liege',
+    'info.beliefs': 'Faith and culture',
+    'info.faith': 'Faith',
+    'info.culture': 'Culture',
+    'info.languages': 'Languages',
+    'info.situation': 'Status',
+    'info.played': 'Played character',
+    'info.yes': 'Yes',
+    'bio.cause': 'Cause of death: {reason}.',
+    'bio.memories': 'Memories',
+    'bio.victims': 'Victims',
+    'memory.with': ', with ',
+    'memory.role': '{role}: ',
+    'section.biography': 'Biography',
+    'section.titles': 'Titles',
+    'section.family': 'Family',
+    'section.skills': 'Skills',
+    'section.traits': 'Traits',
+    'section.vassals': 'Vassals',
+    'section.artifacts': 'Artifacts',
+    'family.parents': 'Parents',
+    'family.spouses': 'Spouses',
+    'family.formerSpouses': 'Former spouses',
+    'family.children': 'Children',
+    'table.title': 'Title',
+    'table.rank': 'Rank',
+    'table.name': 'Name',
+    'table.type': 'Type',
+    'table.rarity': 'Rarity',
+    'table.description': 'Description',
+    'vassals.more': '… and {count} more',
+    'map.deJure': 'De jure territories of the titles held.',
+    'map.controlled': 'Controlled territories of the titles held.',
+    'map.omitted': 'Titles map omitted:',
+  },
+});
+
+// Labels per language; the keys are the save's own names (skills by position, tiers, resources).
+const SKILL_NAMES = {
+  fr: ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'],
+  en: ['Diplomacy', 'Martial', 'Stewardship', 'Intrigue', 'Learning', 'Prowess'],
+};
 const TIERS = ['Empire', 'Kingdom', 'Duchy', 'County', 'Barony'];
-const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie' };
-const RESOURCES = [
-  ['gold', 'Or'],
-  ['prestige', 'Prestige'],
-  ['piety', 'Piété'],
-  ['dread', 'Terreur'],
-  ['strength', 'Force militaire'],
-];
+const TIER_LABELS = {
+  fr: { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie' },
+  en: { Empire: 'Empire', Kingdom: 'Kingdom', Duchy: 'Duchy', County: 'County', Barony: 'Barony' },
+};
+const RESOURCES = ['gold', 'prestige', 'piety', 'dread', 'strength'];
+const RESOURCE_LABELS = {
+  fr: { gold: 'Or', prestige: 'Prestige', piety: 'Piété', dread: 'Terreur', strength: 'Force militaire' },
+  en: { gold: 'Gold', prestige: 'Prestige', piety: 'Piety', dread: 'Dread', strength: 'Military strength' },
+};
 const VASSAL_LIMIT = 30;
 
 // "Y.M.D" -> [Y, M, D] as numbers; missing or invalid parts count as 0.
@@ -46,6 +173,11 @@ function compareDates(a, b) {
 function tierRank(tier) {
   const i = TIERS.indexOf(tier);
   return i === -1 ? TIERS.length : i;
+}
+
+// Localised tier name; unknown tiers are shown as they are.
+function tierLabel(tier) {
+  return TIER_LABELS[lang()][tier] || tier || '—';
 }
 
 function refList(refs) {
@@ -95,9 +227,9 @@ function memoryItem(m) {
     m.type || '—',
     parts.length
       ? [
-          ', avec ',
+          t('memory.with'),
           parts.map((p, i) =>
-            h('span', null, i ? ', ' : '', p[0] ? `${p[0]} : ` : '', link('character', p[1] || null)),
+            h('span', null, i ? ', ' : '', p[0] ? t('memory.role', { role: p[0] }) : '', link('character', p[1] || null)),
           ),
         ]
       : null,
@@ -138,15 +270,15 @@ function artifactRow(a) {
 export async function render(root, params) {
   const rows = await query(`SELECT * FROM characters WHERE id = ${sqlId(params.id)}`);
   const c = rows[0];
-  if (!c) throw new Error('Personnage introuvable');
+  if (!c) throw new Error(t('error.notFound'));
 
   const titleRefs = refList(c.titles);
   const titleIds = titleRefs.map((r) => sqlId(r.id));
   const houseId = c.house && c.house.id != null ? sqlId(c.house.id) : null;
 
-  const [lineageRows, metaRows, tierRows, houseRows] = await Promise.all([
+  const [lineageRows, metaRows, tierRows, houseRows, storedBio] = await Promise.all([
     query(
-      `SELECT l.*, p.name AS player FROM lineage l JOIN players p ON p.id = l.player_id WHERE l.character_id = ${sqlId(c.id)}`,
+      `SELECT l.* FROM lineage l WHERE l.character_id = ${sqlId(c.id)}`,
     ),
     c.dead ? Promise.resolve([]) : query('SELECT current_year FROM meta'),
     titleIds.length
@@ -155,6 +287,7 @@ export async function render(root, params) {
     houseId
       ? query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${houseId}`)
       : Promise.resolve([]),
+    loadBio('ck3', 'character', Number(c.id)),
   ]);
 
   const lineage = lineageRows[0] || null;
@@ -169,8 +302,8 @@ export async function render(root, params) {
   // The house's parent is the dynasty.
   const dynastyRef = houseRows[0]?.parent && houseRows[0].parent.id != null ? houseRows[0].parent : null;
 
-  const tierById = new Map(tierRows.map((t) => [Number(t.id), t.tier || '']));
-  const coaByTitle = new Map(tierRows.map((t) => [Number(t.id), t.coat_of_arms_id ?? null]));
+  const tierById = new Map(tierRows.map((row) => [Number(row.id), row.tier || '']));
+  const coaByTitle = new Map(tierRows.map((row) => [Number(row.id), row.coat_of_arms_id ?? null]));
   const sortedTitles = titleRefs
     .map((r) => ({ ref: r, tier: tierById.get(Number(r.id)) || '' }))
     .sort((a, b) => tierRank(a.tier) - tierRank(b.tier));
@@ -183,22 +316,21 @@ export async function render(root, params) {
   const coaId = topTitleCoaId ?? houseCoaId;
 
   const name = c.name || '—';
-  const nick = c.nick ? ` « ${c.nick} »` : '';
+  const nick = c.nick ? t('nick', { nick: c.nick }) : '';
   const heading = c.nick ? [name, h('span', { class: 'character-nick' }, nick)] : name;
 
   // Lead paragraph.
   const female = Boolean(c.female);
-  const pick = (masculine, feminine) => (female ? feminine : masculine);
-  const birthTxt = c.birth ? `${pick('né', 'née')} le ${ckDate(c.birth)}` : null;
-  const deathTxt = c.dead && c.date ? `${pick('mort', 'morte')} le ${ckDate(c.date)}` : null;
-  const datesTxt = [birthTxt, deathTxt].filter(Boolean).join(' et ');
+  const birthDate = c.birth ? ckDate(c.birth) : null;
+  const deathDate = c.dead && c.date ? ckDate(c.date) : null;
+  const datesTxt = t('lead.dates', { female, birth: birthDate, death: deathDate });
   const descr =
     c.house && c.house.id != null
-      ? h('span', null, 'est ', pick('un', 'une'), ' membre de la maison ', link('house', c.house))
+      ? h('span', null, t('lead.member', { female }), link('house', c.house))
       : null;
   const titleNode = topTitle ? link('title', topTitle) : null;
   const livingTxt =
-    !c.dead && currentYear != null ? `${pick('vivant', 'vivante')} en ${currentYear}` : null;
+    !c.dead && currentYear != null ? t('lead.living', { female, year: currentYear }) : null;
   const clauses = [datesTxt || null, descr, titleNode, livingTxt].filter(Boolean);
   const leadPara = h(
     'p',
@@ -231,75 +363,76 @@ export async function render(root, params) {
 
   const resources = c.dead
     ? []
-    : RESOURCES.filter(([k]) => c[k] != null && Number.isFinite(Number(c[k]))).map(([k, label]) => [
-        label,
-        Math.round(Number(c[k])).toLocaleString('fr-FR'),
+    : RESOURCES.filter((k) => c[k] != null && Number.isFinite(Number(c[k]))).map((k) => [
+        RESOURCE_LABELS[lang()][k],
+        fmtNum(Math.round(Number(c[k]))),
       ]);
 
   const infoRows = [
-    { header: 'Biographie' },
-    c.birth ? ['Naissance', ckDate(c.birth)] : null,
+    { header: t('info.biography') },
+    c.birth ? [t('info.birth'), ckDate(c.birth)] : null,
     c.dead && c.date
-      ? ['Décès', age != null ? `${ckDate(c.date)} (à ${age} ans)` : ckDate(c.date)]
+      ? [t('info.death'), age != null ? t('info.deathAge', { date: ckDate(c.date), age }) : ckDate(c.date)]
       : null,
-    c.dead && c.reason ? ['Cause du décès', c.reason] : null,
-    { header: 'Famille' },
-    ['Maison', refOrNull('house', c.house)],
-    ['Dynastie', refOrNull('dynasty', dynastyRef)],
-    ['Parents', linkList('character', parents)],
-    ['Conjoint(s)', linkList('character', spouses)],
-    ['Enfants', children.length ? String(children.length) : null],
-    ['Suzerain', refOrNull('character', c.liege)],
-    { header: 'Croyances et culture' },
-    ['Religion', refOrNull('faith', c.faith)],
-    ['Culture', refOrNull('culture', c.culture)],
-    ['Langues', languages.length ? chips(languages) : null],
-    { header: 'Situation' },
+    c.dead && c.reason ? [t('info.causeOfDeath'), c.reason] : null,
+    { header: t('info.family') },
+    [t('info.house'), refOrNull('house', c.house)],
+    [t('info.dynasty'), refOrNull('dynasty', dynastyRef)],
+    [t('info.parents'), linkList('character', parents)],
+    [t('info.spouses'), linkList('character', spouses)],
+    [t('info.children'), children.length ? String(children.length) : null],
+    [t('info.liege'), refOrNull('character', c.liege)],
+    { header: t('info.beliefs') },
+    [t('info.faith'), refOrNull('faith', c.faith)],
+    [t('info.culture'), refOrNull('culture', c.culture)],
+    [t('info.languages'), languages.length ? chips(languages) : null],
+    { header: t('info.situation') },
     ...resources,
-    lineage ? ['Personnage joué', 'Oui'] : null,
+    lineage ? [t('info.played'), t('info.yes')] : null,
   ];
 
   // Sections.
   const bioSec = sec(
-    'Biographie',
-    c.dead && c.reason ? h('p', null, `Cause du décès : ${c.reason}.`) : null,
+    t('section.biography'),
+    c.dead && c.reason ? h('p', null, t('bio.cause', { reason: c.reason })) : null,
     memoryList.length
-      ? subsection('Souvenirs', h('ul', null, memoryList.map(memoryItem)))
+      ? subsection(t('bio.memories'), h('ul', null, memoryList.map(memoryItem)))
       : null,
-    kills.length ? subsection('Victimes', personList(kills)) : null,
+    kills.length ? subsection(t('bio.victims'), personList(kills)) : null,
   );
 
   const titlesMapSlot = sortedTitles.length ? h('div', { class: 'character-titles-map' }) : null;
   const titlesSec = sec(
-    'Titres',
+    t('section.titles'),
     titlesMapSlot,
     sortedTitles.length
       ? wikitable(
-          ['Titre', 'Rang'],
-          sortedTitles.map(({ ref, tier }) => [link('title', ref), TIER_FR[tier] || tier || '—']),
+          [t('table.title'), t('table.rank')],
+          sortedTitles.map(({ ref, tier }) => [link('title', ref), tierLabel(tier)]),
         )
       : null,
   );
 
   const familySec = sec(
-    'Famille',
-    parents.length ? subsection('Parents', personList(parents)) : null,
-    spouses.length ? subsection('Conjoints', personList(spouses)) : null,
-    former.length ? subsection('Anciens conjoints', personList(former)) : null,
-    children.length ? subsection('Enfants', personList(children)) : null,
+    t('section.family'),
+    parents.length ? subsection(t('family.parents'), personList(parents)) : null,
+    spouses.length ? subsection(t('family.spouses'), personList(spouses)) : null,
+    former.length ? subsection(t('family.formerSpouses'), personList(former)) : null,
+    children.length ? subsection(t('family.children'), personList(children)) : null,
   );
 
+  const skillNames = SKILL_NAMES[lang()];
   const skillsSec = sec(
-    'Compétences',
+    t('section.skills'),
     skills.length
-      ? wikitable(SKILLS, [SKILLS.map((_, i) => Number(skills[i] ?? 0) || 0)])
+      ? wikitable(skillNames, [skillNames.map((_, i) => Number(skills[i] ?? 0) || 0)])
       : null,
   );
 
-  const traitsSec = sec('Traits', traits.length ? chips(traits) : null);
+  const traitsSec = sec(t('section.traits'), traits.length ? chips(traits) : null);
 
   const vassalsSec = sec(
-    'Vassaux',
+    t('section.vassals'),
     vassals.length
       ? h(
           'ul',
@@ -308,16 +441,48 @@ export async function render(root, params) {
         )
       : null,
     vassals.length > VASSAL_LIMIT
-      ? h('p', { class: 'muted' }, `… et ${vassals.length - VASSAL_LIMIT} autres`)
+      ? h('p', { class: 'muted' }, t('vassals.more', { count: vassals.length - VASSAL_LIMIT }))
       : null,
   );
 
   const artifactsSec = sec(
-    'Artefacts',
+    t('section.artifacts'),
     artifactList.length
-      ? wikitable(['Nom', 'Type', 'Rareté', 'Description'], artifactList.map(artifactRow))
+      ? wikitable(
+          [t('table.name'), t('table.type'), t('table.rarity'), t('table.description')],
+          artifactList.map(artifactRow),
+        )
       : null,
   );
+
+  // What the AI biography is written from, built from the data loaded above.
+  const ctx = {
+    lineage,
+    currentYear,
+    age,
+    dynastyRef,
+    sortedTitles,
+    memoryList,
+    artifactList,
+  };
+  const aiSec = bioSection({
+    game: 'ck3',
+    kind: 'character',
+    id: Number(c.id),
+    buildFacts: () => characterFacts(c, ctx),
+    bio: storedBio,
+    onGenerated: () => {
+      // The older "Biographie" section is superseded by the new bio: drop it and its table-of-contents entry.
+      bioSec?.remove();
+      if (bioSec?.id) {
+        root.querySelector(`.toc a[href="#${bioSec.id}"]`)?.closest('li')?.remove();
+        // Renumber the remaining entries so the visible numbering has no gap.
+        root.querySelectorAll('.toc .tocnumber').forEach((node, index) => {
+          node.textContent = String(index + 1);
+        });
+      }
+    },
+  });
 
   root.append(
     article(
@@ -329,7 +494,8 @@ export async function render(root, params) {
         }),
         lead: leadPara,
       },
-      bioSec,
+      aiSec,
+      storedBio ? null : bioSec,
       titlesSec,
       familySec,
       skillsSec,
@@ -338,7 +504,7 @@ export async function render(root, params) {
       artifactsSec,
     ),
   );
-  document.title = `${c.name} — Chronique`;
+  document.title = t('pageTitle', { name: c.name });
 
   // The titles map loads on its own, after the page is shown.
   if (titlesMapSlot) {
@@ -361,20 +527,20 @@ export async function render(root, params) {
                 'li',
                 null,
                 h('span', { class: 'character-swatch', style: `background:${TITLE_TIER_COLORS[tier]}` }),
-                TIER_FR[tier],
+                tierLabel(tier),
               ),
             ),
           ),
           h(
             'p',
             { class: 'muted' },
-            c.dead ? 'Territoires de jure des titres détenus.' : 'Territoires contrôlés des titres détenus.',
+            c.dead ? t('map.deJure') : t('map.controlled'),
           ),
         );
       })
       .catch((err) => {
         titlesMapSlot.remove();
-        console.warn('Carte des titres omise :', err?.message ?? err);
+        console.warn(t('map.omitted'), err?.message ?? err);
       });
   }
 }

@@ -1,73 +1,194 @@
-// EU4 diplomacy: French labels, the relation queries shared by the country page, the diplomacy page
+// EU4 diplomacy: labels, the relation queries shared by the country page, the diplomacy page
 // and the diplomatic map mode, and the country page section. Tables are eu4_diplomacy,
 // eu4_country_relations and eu4_countries; they may be absent in older extractions (callers catch errors).
 import { query, sqlString } from '../core/db.js';
 import { h, ckDate, section, subsection, wikitable } from '../core/ui.js';
 import { countryWithFlag } from './links.js';
 import { num, muted } from './format.js';
+import { makeT, lang } from '../core/i18n.js';
 
-export const MISSING_DIPLOMACY = 'Données diplomatiques absentes : relancez l’extracteur EU4.';
+const t = makeT({
+  fr: {
+    missing: 'Données diplomatiques absentes : relancez l’extracteur EU4.',
+    casusBelli: 'Casus belli ({cb})',
+    allyOf: 'Allié de',
+    royalMarriageWith: 'Mariage royal avec',
+    rivalOf: 'Rival de',
+    subjectOf: '{kind} de',
+    overlordOf: 'Suzerain de',
+    guaranteedBy: 'Garanti par',
+    guarantorOf: 'Garant de',
+    militaryAccessWith: 'Accès militaire avec',
+    kindWith: '{kind} avec',
+    since: ' — depuis {date}',
+    groupAllies: 'Alliés',
+    groupMarriages: 'Mariages royaux',
+    groupOverlords: 'Suzerain',
+    groupSubjects: 'Sujets',
+    groupGuaranteed: 'Garanties données',
+    groupGuarantors: 'Garanti par',
+    groupRivals: 'Rivaux',
+    groupRivaled: 'Rivalisé par',
+    groupAccess: 'Accès militaires',
+    groupOther: 'Autres',
+    groupCbHeld: 'Casus belli détenus',
+    groupCbSuffered: 'Casus belli subis',
+    opinions: 'Opinions',
+    opinionsNote: 'Les cinq meilleures et les cinq pires opinions envers les autres pays.',
+    headCountry: 'Pays',
+    headOpinion: 'Opinion',
+    headAttitude: 'Attitude',
+    section: 'Diplomatie',
+  },
+  en: {
+    missing: 'Diplomatic data missing: rerun the EU4 extractor.',
+    casusBelli: 'Casus belli ({cb})',
+    allyOf: 'Ally of',
+    royalMarriageWith: 'Royal marriage with',
+    rivalOf: 'Rival of',
+    subjectOf: '{kind} of',
+    overlordOf: 'Overlord of',
+    guaranteedBy: 'Guaranteed by',
+    guarantorOf: 'Guarantor of',
+    militaryAccessWith: 'Military access with',
+    kindWith: '{kind} with',
+    since: ' — since {date}',
+    groupAllies: 'Allies',
+    groupMarriages: 'Royal marriages',
+    groupOverlords: 'Overlord',
+    groupSubjects: 'Subjects',
+    groupGuaranteed: 'Guarantees given',
+    groupGuarantors: 'Guaranteed by',
+    groupRivals: 'Rivals',
+    groupRivaled: 'Rivaled by',
+    groupAccess: 'Military access',
+    groupOther: 'Other',
+    groupCbHeld: 'Casus belli held',
+    groupCbSuffered: 'Casus belli suffered',
+    opinions: 'Opinions',
+    opinionsNote: 'The five best and the five worst opinions of other countries.',
+    headCountry: 'Country',
+    headOpinion: 'Opinion',
+    headAttitude: 'Attitude',
+    section: 'Diplomacy',
+  },
+});
+
+export const MISSING_DIPLOMACY = t('missing');
 
 export const KIND_LABEL = {
-  alliance: 'Alliance',
-  royal_marriage: 'Mariage royal',
-  dependency: 'Sujet',
-  guarantee: 'Garantie',
-  military_access: 'Accès militaire',
-  fleet_access: 'Accès naval',
-  war_reparations: 'Réparations de guerre',
-  transfer_trade_power: 'Transfert de puissance commerciale',
-  improve_relation: 'Amélioration des relations',
-  casus_belli: 'Casus belli',
-  annul_treaties: 'Annulation des traités',
-  warning: 'Avertissement',
-  concede_colonial_region: 'Concession de région coloniale',
-  rival: 'Rivalité',
-};
+  fr: {
+    alliance: 'Alliance',
+    royal_marriage: 'Mariage royal',
+    dependency: 'Sujet',
+    guarantee: 'Garantie',
+    military_access: 'Accès militaire',
+    fleet_access: 'Accès naval',
+    war_reparations: 'Réparations de guerre',
+    transfer_trade_power: 'Transfert de puissance commerciale',
+    improve_relation: 'Amélioration des relations',
+    casus_belli: 'Casus belli',
+    annul_treaties: 'Annulation des traités',
+    warning: 'Avertissement',
+    concede_colonial_region: 'Concession de région coloniale',
+    rival: 'Rivalité',
+  },
+  en: {
+    alliance: 'Alliance',
+    royal_marriage: 'Royal marriage',
+    dependency: 'Subject',
+    guarantee: 'Guarantee',
+    military_access: 'Military access',
+    fleet_access: 'Naval access',
+    war_reparations: 'War reparations',
+    transfer_trade_power: 'Transfer of trade power',
+    improve_relation: 'Improve relations',
+    casus_belli: 'Casus belli',
+    annul_treaties: 'Annulment of treaties',
+    warning: 'Warning',
+    concede_colonial_region: 'Concession of a colonial region',
+    rival: 'Rivalry',
+  },
+}[lang()];
 
 export const SUBJECT_TYPE_LABEL = {
-  vassal: 'Vassal',
-  client_vassal: 'Vassal client',
-  colony: 'Nation coloniale',
-  march: 'Marche',
-  tributary_state: 'État tributaire',
-  personal_union: 'Union personnelle',
-  daimyo_vassal: 'Daimyo',
-};
+  fr: {
+    vassal: 'Vassal',
+    client_vassal: 'Vassal client',
+    colony: 'Nation coloniale',
+    march: 'Marche',
+    tributary_state: 'État tributaire',
+    personal_union: 'Union personnelle',
+    daimyo_vassal: 'Daimyo',
+  },
+  en: {
+    vassal: 'Vassal',
+    client_vassal: 'Client vassal',
+    colony: 'Colonial nation',
+    march: 'March',
+    tributary_state: 'Tributary state',
+    personal_union: 'Personal union',
+    daimyo_vassal: 'Daimyo',
+  },
+}[lang()];
 
 // Attitudes are the save's attitude_* keys. The list is not exhaustive: unknown keys fall back to the raw key.
 export const ATTITUDE_LABEL = {
-  attitude_friendly: 'Amical',
-  attitude_hostile: 'Hostile',
-  attitude_rivalry: 'Rivalité',
-  attitude_neutral: 'Neutre',
-  attitude_threatened: 'Menacé',
-  attitude_threatening: 'Menaçant',
-  attitude_protective: 'Protecteur',
-  attitude_loyal: 'Loyal',
-  attitude_rebellious: 'Rebelle',
-  attitude_allied: 'Allié',
-  attitude_vassal: 'Vassal',
-  attitude_suzerain: 'Suzerain',
-  attitude_overlord: 'Suzerain',
-  attitude_conquering: 'Conquérant',
-  attitude_aggressive: 'Agressif',
-  attitude_defensive: 'Défensif',
-  attitude_domineering: 'Dominateur',
-  attitude_befriending: 'Conciliant',
-  attitude_equal: 'Égal',
-  attitude_cautious: 'Prudent',
-};
+  fr: {
+    attitude_friendly: 'Amical',
+    attitude_hostile: 'Hostile',
+    attitude_rivalry: 'Rivalité',
+    attitude_neutral: 'Neutre',
+    attitude_threatened: 'Menacé',
+    attitude_threatening: 'Menaçant',
+    attitude_protective: 'Protecteur',
+    attitude_loyal: 'Loyal',
+    attitude_rebellious: 'Rebelle',
+    attitude_allied: 'Allié',
+    attitude_vassal: 'Vassal',
+    attitude_suzerain: 'Suzerain',
+    attitude_overlord: 'Suzerain',
+    attitude_conquering: 'Conquérant',
+    attitude_aggressive: 'Agressif',
+    attitude_defensive: 'Défensif',
+    attitude_domineering: 'Dominateur',
+    attitude_befriending: 'Conciliant',
+    attitude_equal: 'Égal',
+    attitude_cautious: 'Prudent',
+  },
+  en: {
+    attitude_friendly: 'Friendly',
+    attitude_hostile: 'Hostile',
+    attitude_rivalry: 'Rivalry',
+    attitude_neutral: 'Neutral',
+    attitude_threatened: 'Threatened',
+    attitude_threatening: 'Threatening',
+    attitude_protective: 'Protective',
+    attitude_loyal: 'Loyal',
+    attitude_rebellious: 'Rebellious',
+    attitude_allied: 'Allied',
+    attitude_vassal: 'Vassal',
+    attitude_suzerain: 'Suzerain',
+    attitude_overlord: 'Suzerain',
+    attitude_conquering: 'Conquering',
+    attitude_aggressive: 'Aggressive',
+    attitude_defensive: 'Defensive',
+    attitude_domineering: 'Domineering',
+    attitude_befriending: 'Conciliatory',
+    attitude_equal: 'Equal',
+    attitude_cautious: 'Cautious',
+  },
+}[lang()];
 
 const has = (map, key) => Object.prototype.hasOwnProperty.call(map, key);
 
-// French name of a relation kind, without its details.
+// Name of a relation kind in the current language, without its details.
 export function kindName(kind) {
   if (kind === null || kind === undefined) return '—';
   return has(KIND_LABEL, kind) ? KIND_LABEL[kind] : String(kind);
 }
 
-// Full French label of one relation row: dependencies show the subject type, casus belli the CB type.
+// Full label of one relation row: dependencies show the subject type, casus belli the CB type.
 export function kindLabel(row) {
   if (row.kind === 'dependency') {
     if (row.subject_type_name) return row.subject_type_name;
@@ -78,7 +199,7 @@ export function kindLabel(row) {
   }
   if (row.kind === 'casus_belli') {
     const cb = row.cb_type_name || row.cb_type;
-    return cb ? `Casus belli (${cb})` : KIND_LABEL.casus_belli;
+    return cb ? t('casusBelli', { cb }) : KIND_LABEL.casus_belli;
   }
   return kindName(row.kind);
 }
@@ -103,8 +224,8 @@ export function loadAllRelations() {
 
 // Relations where the tag is either side, for the country page.
 function relationsOf(tag) {
-  const t = sqlString(tag);
-  return query(`${RELATION_SELECT} WHERE d."first" = ${t} OR d."second" = ${t}`);
+  const tagSql = sqlString(tag);
+  return query(`${RELATION_SELECT} WHERE d."first" = ${tagSql} OR d."second" = ${tagSql}`);
 }
 
 const CLASS_OF_KIND = { alliance: 'ally', royal_marriage: 'ally', dependency: 'subject', rival: 'rival' };
@@ -114,10 +235,10 @@ const CLASS_RANK = { ally: 3, subject: 2, rival: 1 };
 // subject, either direction) or 'rival' (either direction). A country with several links keeps the highest rank.
 // Returns Map tag -> class.
 export async function diplomaticClasses(tag) {
-  const t = sqlString(tag);
+  const tagSql = sqlString(tag);
   const rows = await query(
     `SELECT d.kind, d."first", d."second" FROM eu4_diplomacy d ` +
-      `WHERE (d."first" = ${t} OR d."second" = ${t}) ` +
+      `WHERE (d."first" = ${tagSql} OR d."second" = ${tagSql}) ` +
       `AND d.kind IN ('alliance', 'royal_marriage', 'dependency', 'rival')`,
   );
   const classes = new Map();
@@ -160,23 +281,23 @@ function signed(v) {
 function relationPrefix(row, outgoing) {
   switch (row.kind) {
     case 'alliance':
-      return 'Allié de';
+      return t('allyOf');
     case 'royal_marriage':
-      return 'Mariage royal avec';
+      return t('royalMarriageWith');
     case 'rival':
-      return 'Rival de';
+      return t('rivalOf');
     // dependency: first = overlord, second = subject. outgoing = the tag is the overlord.
     case 'dependency':
-      return outgoing ? `${kindLabel(row)} de` : 'Suzerain de';
+      return outgoing ? t('subjectOf', { kind: kindLabel(row) }) : t('overlordOf');
     // guarantee: first guarantees second.
     case 'guarantee':
-      return outgoing ? 'Garanti par' : 'Garant de';
+      return outgoing ? t('guaranteedBy') : t('guarantorOf');
     case 'military_access':
-      return 'Accès militaire avec';
+      return t('militaryAccessWith');
     case 'casus_belli':
       return null;
     default:
-      return `${kindName(row.kind)} avec`;
+      return t('kindWith', { kind: kindName(row.kind) });
   }
 }
 
@@ -205,7 +326,7 @@ export async function relationsWith(tag) {
 function item(row, other, detail) {
   const parts = [countryWithFlag(other.tag, other.name, other.mapColor)];
   if (detail) parts.push(` (${detail})`);
-  if (row.start_date) parts.push(` — depuis ${ckDate(row.start_date)}`);
+  if (row.start_date) parts.push(t('since', { date: ckDate(row.start_date) }));
   return h('li', null, parts);
 }
 
@@ -293,18 +414,18 @@ export async function diplomacySection(tag) {
     }
   };
 
-  addGroup('Alliés', groups.allies);
-  addGroup('Mariages royaux', groups.marriages);
-  addGroup('Suzerain', groups.overlords);
-  addGroup('Sujets', groups.subjects);
-  addGroup('Garanties données', groups.guaranteed);
-  addGroup('Garanti par', groups.guarantors);
-  addGroup('Rivaux', groups.rivals);
-  addGroup('Rivalisé par', groups.rivaled);
-  addGroup('Accès militaires', groups.access);
-  addGroup('Autres', groups.other);
-  addCollapsed('Casus belli détenus', groups.cbHeld);
-  addCollapsed('Casus belli subis', groups.cbSuffered);
+  addGroup(t('groupAllies'), groups.allies);
+  addGroup(t('groupMarriages'), groups.marriages);
+  addGroup(t('groupOverlords'), groups.overlords);
+  addGroup(t('groupSubjects'), groups.subjects);
+  addGroup(t('groupGuaranteed'), groups.guaranteed);
+  addGroup(t('groupGuarantors'), groups.guarantors);
+  addGroup(t('groupRivals'), groups.rivals);
+  addGroup(t('groupRivaled'), groups.rivaled);
+  addGroup(t('groupAccess'), groups.access);
+  addGroup(t('groupOther'), groups.other);
+  addCollapsed(t('groupCbHeld'), groups.cbHeld);
+  addCollapsed(t('groupCbSuffered'), groups.cbSuffered);
 
   // The 5 best opinions, then the 5 worst among the rest (worst first).
   const ranked = [...opinions]
@@ -320,14 +441,14 @@ export async function diplomacySection(tag) {
     ]);
     body.push(
       subsection(
-        'Opinions',
-        muted('Les cinq meilleures et les cinq pires opinions envers les autres pays.'),
-        wikitable(['Pays', 'Opinion', 'Attitude'], opinionRows),
+        t('opinions'),
+        muted(t('opinionsNote')),
+        wikitable([t('headCountry'), t('headOpinion'), t('headAttitude')], opinionRows),
       ),
     );
   }
 
   if (missing) body.push(muted(MISSING_DIPLOMACY));
   if (body.length === 0) return null;
-  return section('Diplomatie', body);
+  return section(t('section'), body);
 }

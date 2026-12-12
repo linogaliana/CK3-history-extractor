@@ -4,12 +4,176 @@ import { h, ckDate, ckYear, article, section } from './ui.js';
 import { hasGame, availableGames, GAME_INFO } from './games.js';
 import { gameBadges } from './badge.js';
 import { allStates, allDynasties } from './world.js';
+import { makeT, fmtNum, lang, locale } from './i18n.js';
 
-const MONTHS = [
-  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
-  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
-];
-const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie' };
+const t = makeT({
+  fr: {
+    noFrise: 'Frise indisponible : dates manquantes.',
+    infoUnavailable: 'Information indisponible pour le moment.',
+    introSpan: 'La chronique couvre les années {from} à {to}.',
+    ck3Part: ({ house, start, end, count, realm }) =>
+      `La partie Crusader Kings III court de ${start} à ${end} ` +
+      `et compte ${count} souverain${count > 1 ? 's' : ''} ${house ? `de la maison « ${house} »` : 'du joueur'}` +
+      (realm ? `, d’abord à la tête de « ${realm} »` : '') +
+      '.',
+    eu4Part: 'La partie Europa Universalis IV dirige « {country} » de {start} à {end}.',
+    gap: 'Une lacune de {years} ans, de {from} à {to}, sépare la fin de la partie CK3 du début de la partie EU4.',
+    overlap: 'Les deux parties se recouvrent de {from} à {to}.',
+    noGame: 'Aucune partie n’est chargée pour le moment.',
+    gapLabel: 'Lacune',
+    gapTitle: 'Lacune : {from} – {to}',
+    today: 'aujourd’hui',
+    monarchSpan: '{name} : {from} – {to}',
+    legendCk3: 'Souverains du joueur (CK3)',
+    legendEu4: 'Souverains du pays (EU4)',
+    kindCk3Ruler: 'Souverain du joueur (CK3)',
+    kindEu4Ruler: 'Souverain du joueur (EU4)',
+    kindCommonState: 'État commun',
+    factReign: 'Règne',
+    factHouse: 'Maison',
+    factRealm: 'Royaume',
+    factDynasty: 'Dynastie',
+    factCountry: 'Pays',
+    factRealmCk3: 'Royaume CK3',
+    factRank: 'Rang',
+    factLine: '{label} : {value}',
+    readArticle: 'Lire l’article',
+    noArticle: 'Aucun article disponible.',
+    longestReign: 'Le plus long règne d’un souverain du joueur : ',
+    yearsSpan: ' ({years} ans, de {from} à {to}).',
+    bloodiestBattle: 'La bataille la plus meurtrière de la partie EU4 : ',
+    unnamedBattle: 'bataille sans nom',
+    battleLoss: ' ({year}), avec {total} pertes.',
+    biggestWar: 'La guerre qui a réuni le plus de belligérants : ',
+    warFallback: 'Guerre {id}',
+    participants: ', avec {count} participants.',
+    biggestDynasty: 'La dynastie la plus nombreuse : ',
+    dynastyFallback: 'Dynastie {id}',
+    members: ', avec {count} membres.',
+    provinceFlips: 'La province qui a le plus changé de mains : ',
+    provinceFallback: 'Province {id}',
+    ownerChanges: ', avec {count} changements de propriétaire.',
+    oldestMonarch: 'Le souverain qui a vécu le plus longtemps : ',
+    diedAged: ' ({country}), mort à {age} ans.',
+    noFact: 'Aucun fait disponible.',
+    birthOf: 'Naissance de {name}',
+    deathOf: 'Mort de {name}',
+    battleEvent: 'Bataille : {name}',
+    warStart: 'Début de la guerre : {name}',
+    accession: 'Avènement de {name}',
+    ephemerisDay: 'Un {day} {month}',
+    noEventThatDay: 'Aucun événement ce jour-là ; le plus proche suivant est le {day} {month}.',
+    noDatedEvents: 'Aucun événement daté.',
+    playerLineage: 'Lignée du joueur',
+    chronicle: 'Chronique',
+    map: 'Carte',
+    eu4Home: 'Accueil EU4',
+    countries: 'Pays',
+    wars: 'Guerres',
+    statCharacters: 'Personnages',
+    statDynasties: 'Dynasties',
+    statTitles: 'Titres',
+    statCountries: 'Pays',
+    statWars: 'Guerres',
+    statBattles: 'Batailles',
+    statsUnavailable: 'Statistiques indisponibles.',
+    commonsCount: '{states} états et {dynasties} dynasties en commun.',
+    sharedPages: 'Pages communes',
+    sharedIndex: 'Index des pages communes',
+    homeTagline: 'Page d’accueil de la chronique',
+    timelineSection: 'Frise chronologique',
+    articleOfDay: 'Article du jour',
+    ephemeris: 'Éphéméride',
+    didYouKnow: 'Le saviez-vous ?',
+    portals: 'Portails',
+  },
+  en: {
+    noFrise: 'Timeline unavailable: dates missing.',
+    infoUnavailable: 'Information unavailable for now.',
+    introSpan: 'The chronicle covers the years {from} to {to}.',
+    ck3Part: ({ house, start, end, count, realm }) =>
+      `The Crusader Kings III part runs from ${start} to ${end} ` +
+      `and has ${count} ${count > 1 ? 'rulers' : 'ruler'} ${house ? `of the house “${house}”` : 'of the player'}` +
+      (realm ? `, first at the head of “${realm}”` : '') +
+      '.',
+    eu4Part: 'The Europa Universalis IV part rules “{country}” from {start} to {end}.',
+    gap: 'A gap of {years} years, from {from} to {to}, separates the end of the CK3 part from the start of the EU4 part.',
+    overlap: 'The two parts overlap from {from} to {to}.',
+    noGame: 'No game is loaded for now.',
+    gapLabel: 'Gap',
+    gapTitle: 'Gap: {from} – {to}',
+    today: 'today',
+    monarchSpan: '{name}: {from} – {to}',
+    legendCk3: 'Player rulers (CK3)',
+    legendEu4: 'Country rulers (EU4)',
+    kindCk3Ruler: 'Player ruler (CK3)',
+    kindEu4Ruler: 'Player ruler (EU4)',
+    kindCommonState: 'Shared state',
+    factReign: 'Reign',
+    factHouse: 'House',
+    factRealm: 'Realm',
+    factDynasty: 'Dynasty',
+    factCountry: 'Country',
+    factRealmCk3: 'CK3 realm',
+    factRank: 'Rank',
+    factLine: '{label}: {value}',
+    readArticle: 'Read the article',
+    noArticle: 'No article available.',
+    longestReign: 'Longest reign of a player ruler: ',
+    yearsSpan: ' ({years} years, from {from} to {to}).',
+    bloodiestBattle: 'Deadliest battle of the EU4 part: ',
+    unnamedBattle: 'unnamed battle',
+    battleLoss: ' ({year}), with {total} casualties.',
+    biggestWar: 'The war with the most belligerents: ',
+    warFallback: 'War {id}',
+    participants: ', with {count} participants.',
+    biggestDynasty: 'The largest dynasty: ',
+    dynastyFallback: 'Dynasty {id}',
+    members: ', with {count} members.',
+    provinceFlips: 'The province that changed hands most often: ',
+    provinceFallback: 'Province {id}',
+    ownerChanges: ', with {count} changes of owner.',
+    oldestMonarch: 'The ruler who lived the longest: ',
+    diedAged: ' ({country}), died aged {age}.',
+    noFact: 'No fact available.',
+    birthOf: 'Birth of {name}',
+    deathOf: 'Death of {name}',
+    battleEvent: 'Battle: {name}',
+    warStart: 'Start of war: {name}',
+    accession: 'Accession of {name}',
+    ephemerisDay: '{month} {day}',
+    noEventThatDay: 'No event on this day; the nearest following one is on {month} {day}.',
+    noDatedEvents: 'No dated event.',
+    playerLineage: 'Player lineage',
+    chronicle: 'Chronicle',
+    map: 'Map',
+    eu4Home: 'EU4 home',
+    countries: 'Countries',
+    wars: 'Wars',
+    statCharacters: 'Characters',
+    statDynasties: 'Dynasties',
+    statTitles: 'Titles',
+    statCountries: 'Countries',
+    statWars: 'Wars',
+    statBattles: 'Battles',
+    statsUnavailable: 'Statistics unavailable.',
+    commonsCount: '{states} states and {dynasties} dynasties in common.',
+    sharedPages: 'Shared pages',
+    sharedIndex: 'Index of shared pages',
+    homeTagline: 'Chronicle home page',
+    timelineSection: 'Timeline',
+    articleOfDay: 'Article of the day',
+    ephemeris: 'Ephemeris',
+    didYouKnow: 'Did you know?',
+    portals: 'Portals',
+  },
+});
+
+// Display label of a CK3 title tier in the current language.
+const TIER_LABEL = {
+  fr: { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie' },
+  en: { Empire: 'Empire', Kingdom: 'Kingdom', Duchy: 'Duchy', County: 'County', Barony: 'Barony' },
+};
 const TIER_RANK = { Empire: 0, Kingdom: 1, Duchy: 2, County: 3, Barony: 4 };
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const DAY_MS = 86400000;
@@ -33,6 +197,11 @@ function axisPos(s) {
   return p ? p.y + p.m / 12 + p.d / 365 : null;
 }
 
+// Month name of a date in the current language.
+function monthName(date) {
+  return date.toLocaleDateString(locale(), { month: 'long' });
+}
+
 function muted(text) {
   return h('p', { class: 'muted home-empty' }, text);
 }
@@ -47,12 +216,7 @@ function maybeLink(href, text) {
 }
 
 function fmt(n) {
-  return Number(n ?? 0).toLocaleString('fr-FR');
-}
-
-function joinNames(names) {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
+  return fmtNum(Number(n ?? 0));
 }
 
 function dayOfYear(date) {
@@ -73,7 +237,7 @@ async function settle(build) {
 // Runs a block builder; a failure only mutes that block.
 async function block(build) {
   const node = await settle(build);
-  return node ?? muted('Information indisponible pour le moment.');
+  return node ?? muted(t('infoUnavailable'));
 }
 
 // A titled block of the page. Its body is built by `build`, which always returns a node.
@@ -109,19 +273,18 @@ async function topTitlesOf(characterIds) {
   for (const [charId, refs] of heldBy) {
     let best = null;
     for (const titleId of refs) {
-      const t = byId.get(titleId);
-      if (t && (best === null || rank(t.tier) < rank(best.tier))) best = t;
+      const title = byId.get(titleId);
+      if (title && (best === null || rank(title.tier) < rank(best.tier))) best = title;
     }
     if (best) result.set(charId, { id: Number(best.id), name: best.name, tier: best.tier });
   }
   return result;
 }
 
-// CK3 data of the player: names, reigns (lineage) and realms.
+// CK3 data of the player: reigns (lineage) and realms.
 async function loadCk3Core() {
-  const [metaRows, players, lineage] = await Promise.all([
+  const [metaRows, lineage] = await Promise.all([
     query('SELECT "current_date" AS current_day FROM meta LIMIT 1'),
-    query('SELECT id, name FROM players ORDER BY id'),
     query(
       `SELECT l.position, l.character_id, l.date AS reign_start, c.name, c.house ` +
         `FROM lineage l LEFT JOIN characters c ON c.id = l.character_id ORDER BY l.position`,
@@ -138,7 +301,6 @@ async function loadCk3Core() {
   }));
   const realms = await settle(() => topTitlesOf(rulers.map((r) => r.characterId)));
   return {
-    players: players.map((p) => p.name).filter(Boolean),
     rulers,
     current,
     realms: realms ?? new Map(),
@@ -148,7 +310,7 @@ async function loadCk3Core() {
 // EU4 data of the player country: meta, and the sovereigns of its tag.
 async function loadEu4Core() {
   const [meta] = await query(
-    'SELECT player_name, player_tag, player_country_name, start_date, "date" AS game_date FROM eu4_meta LIMIT 1',
+    'SELECT player_tag, player_country_name, start_date, "date" AS game_date FROM eu4_meta LIMIT 1',
   );
   if (!meta) throw new Error('Métadonnées EU4 introuvables');
   const tag = meta.player_tag || null;
@@ -162,7 +324,6 @@ async function loadEu4Core() {
     .map((m) => ({ ...m, from: m.date, to: m.reign_end }))
     .sort((a, b) => (axisPos(a.from) ?? Infinity) - (axisPos(b.from) ?? Infinity));
   return {
-    playerName: meta.player_name || null,
     tag,
     country: meta.player_country_name || tag,
     start: meta.start_date,
@@ -181,40 +342,43 @@ function buildIntro(ck3, eu4) {
   const starts = [ck3Start, eu4Start].filter((y) => y !== null);
   const ends = [ck3End, eu4End].filter((y) => y !== null);
   if (starts.length && ends.length) {
-    sentences.push(`La chronique couvre les années ${Math.min(...starts)} à ${Math.max(...ends)}.`);
+    sentences.push(t('introSpan', { from: Math.min(...starts), to: Math.max(...ends) }));
   }
 
   if (ck3 && ck3Start !== null) {
-    const who = ck3.players.length ? joinNames(ck3.players) : 'le joueur';
-    const count = ck3.rulers.length;
+    // House of the last ruler (the first one when that is unknown), else the generic "of the player".
+    const house = ck3.rulers[ck3.rulers.length - 1].house ?? ck3.rulers[0].house;
     const realm = ck3.realms.get(ck3.rulers[0].characterId)?.name;
     sentences.push(
-      `La partie Crusader Kings III de ${who} court de ${ck3Start} à ${ck3End ?? '…'} ` +
-        `et compte ${count} souverain${count > 1 ? 's' : ''} du joueur` +
-        (realm ? `, d’abord à la tête de « ${realm} »` : '') +
-        '.',
+      t('ck3Part', {
+        house,
+        start: ck3Start,
+        end: ck3End ?? '…',
+        count: ck3.rulers.length,
+        realm,
+      }),
     );
   }
 
   if (eu4 && eu4Start !== null) {
     sentences.push(
-      `La partie Europa Universalis IV de ${eu4.playerName || 'le joueur'} dirige « ${eu4.country} » ` +
-        `de ${eu4Start} à ${eu4End ?? '…'}.`,
+      t('eu4Part', {
+        country: eu4.country,
+        start: eu4Start,
+        end: eu4End ?? '…',
+      }),
     );
   }
 
   if (ck3End !== null && eu4Start !== null) {
     if (eu4Start > ck3End) {
-      sentences.push(
-        `Une lacune de ${eu4Start - ck3End} ans, de ${ck3End} à ${eu4Start}, sépare la fin de la partie CK3 ` +
-          'du début de la partie EU4.',
-      );
+      sentences.push(t('gap', { years: eu4Start - ck3End, from: ck3End, to: eu4Start }));
     } else if (eu4Start < ck3End) {
-      sentences.push(`Les deux parties se recouvrent de ${eu4Start} à ${ck3End}.`);
+      sentences.push(t('overlap', { from: eu4Start, to: ck3End }));
     }
   }
 
-  if (sentences.length === 0) sentences.push('Aucune partie n’est chargée pour le moment.');
+  if (sentences.length === 0) sentences.push(t('noGame'));
   return h('p', { class: 'home-intro home-wide' }, sentences.join(' '));
 }
 
@@ -240,7 +404,7 @@ function buildFrise(ck3, eu4) {
   const lo = (ck3 && ck3.rulers.length ? axisPos(ck3.rulers[0].start) : null) ??
     (eu4 ? axisPos(eu4.start) : null);
   const hi = (eu4 ? axisPos(eu4.end) : null) ?? (ck3 ? axisPos(ck3.current) : null);
-  if (lo === null || hi === null || hi <= lo) return muted('Frise indisponible : dates manquantes.');
+  if (lo === null || hi === null || hi <= lo) return muted(t('noFrise'));
 
   const span = hi - lo;
   const pct = (x) => ((x - lo) / span) * 100;
@@ -278,8 +442,8 @@ function buildFrise(ck3, eu4) {
           kind: 'gap',
           ...range,
           alt: 0,
-          label: 'Lacune',
-          title: `Lacune : ${ckYear(ck3.current)} – ${ckYear(eu4.start)}`,
+          label: t('gapLabel'),
+          title: t('gapTitle', { from: ckYear(ck3.current), to: ckYear(eu4.start) }),
           href: null,
         });
       }
@@ -297,9 +461,11 @@ function buildFrise(ck3, eu4) {
         ...range,
         alt: eu4Items.length % 2,
         label: name,
-        title: `${name}${m.dynasty ? ` (${m.dynasty})` : ''} : ${ckYear(m.from) ?? '?'} – ${
-          ckYear(m.to) ?? 'aujourd’hui'
-        }`,
+        title: t('monarchSpan', {
+          name: `${name}${m.dynasty ? ` (${m.dynasty})` : ''}`,
+          from: ckYear(m.from) ?? '?',
+          to: ckYear(m.to) ?? t('today'),
+        }),
         href: eu4.tag ? `#/eu4/country/${eu4.tag}` : null,
       });
     }
@@ -330,14 +496,14 @@ function buildFrise(ck3, eu4) {
 
   const step = TICK_STEPS.find((s) => span / s <= MAX_TICKS) ?? TICK_STEPS[TICK_STEPS.length - 1];
   const ticks = [];
-  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) {
-    ticks.push(h('span', { class: 'home-tick', style: `left:${pct(t).toFixed(3)}%` }, String(t)));
+  for (let tick = Math.ceil(lo / step) * step; tick <= hi; tick += step) {
+    ticks.push(h('span', { class: 'home-tick', style: `left:${pct(tick).toFixed(3)}%` }, String(tick)));
   }
 
   const legend = [];
-  if (ck3Items.length) legend.push(h('span', { class: 'home-legend-ck3' }, 'Souverains du joueur (CK3)'));
-  if (eu4Items.length) legend.push(h('span', { class: 'home-legend-eu4' }, 'Souverains du pays (EU4)'));
-  if (ck3Items.some((i) => i.kind === 'gap')) legend.push(h('span', { class: 'home-legend-gap' }, 'Lacune'));
+  if (ck3Items.length) legend.push(h('span', { class: 'home-legend-ck3' }, t('legendCk3')));
+  if (eu4Items.length) legend.push(h('span', { class: 'home-legend-eu4' }, t('legendEu4')));
+  if (ck3Items.some((i) => i.kind === 'gap')) legend.push(h('span', { class: 'home-legend-gap' }, t('gapLabel')));
 
   return h(
     'div',
@@ -355,13 +521,13 @@ async function buildArticleOfDay(ck3, eu4) {
     for (const r of ck3.rulers) {
       if (r.characterId === null) continue;
       pool.push({
-        kind: 'Souverain du joueur (CK3)',
+        kind: t('kindCk3Ruler'),
         title: r.name,
         href: `#/character/${r.characterId}`,
         facts: [
-          ['Règne', `${ckDate(r.start)} – ${r.end ? ckDate(r.end) : '…'}`],
-          ['Maison', r.house],
-          ['Royaume', ck3.realms.get(r.characterId)?.name],
+          [t('factReign'), `${ckDate(r.start)} – ${r.end ? ckDate(r.end) : '…'}`],
+          [t('factHouse'), r.house],
+          [t('factRealm'), ck3.realms.get(r.characterId)?.name],
         ],
       });
     }
@@ -369,13 +535,13 @@ async function buildArticleOfDay(ck3, eu4) {
   if (eu4) {
     for (const m of eu4.monarchs) {
       pool.push({
-        kind: 'Souverain du joueur (EU4)',
+        kind: t('kindEu4Ruler'),
         title: m.monarch_name || m.name || '?',
         href: eu4.tag ? `#/eu4/country/${eu4.tag}` : null,
         facts: [
-          ['Règne', `${ckDate(m.date)} – ${m.reign_end ? ckDate(m.reign_end) : ckDate(eu4.end)}`],
-          ['Dynastie', m.dynasty],
-          ['Pays', eu4.country],
+          [t('factReign'), `${ckDate(m.date)} – ${m.reign_end ? ckDate(m.reign_end) : ckDate(eu4.end)}`],
+          [t('factDynasty'), m.dynasty],
+          [t('factCountry'), eu4.country],
         ],
       });
     }
@@ -383,26 +549,26 @@ async function buildArticleOfDay(ck3, eu4) {
   if (hasGame('ck3') && hasGame('eu4')) {
     for (const s of await allStates()) {
       pool.push({
-        kind: 'État commun',
+        kind: t('kindCommonState'),
         title: s.eu4Name || s.ck3Name,
         href: `#/etat/${s.tag}`,
         facts: [
-          ['Royaume CK3', s.ck3Name],
-          ['Rang', TIER_FR[s.ck3Tier] ?? null],
+          [t('factRealmCk3'), s.ck3Name],
+          [t('factRank'), TIER_LABEL[lang()][s.ck3Tier] ?? null],
         ],
       });
     }
   }
 
-  if (pool.length === 0) return muted('Aucun article disponible.');
+  if (pool.length === 0) return muted(t('noArticle'));
   const item = pool[dayOfYear(new Date()) % pool.length];
   const facts = item.facts.filter(([, value]) => value && value !== '—');
   return h(
     'div',
     { class: 'home-aotd' },
     h('p', null, h('span', { class: 'muted' }, item.kind), ' · ', h('strong', null, item.title)),
-    h('ul', { class: 'home-facts' }, facts.map(([label, value]) => h('li', null, `${label} : ${value}`))),
-    h('p', null, linkTo(item.href, 'Lire l’article')),
+    h('ul', { class: 'home-facts' }, facts.map(([label, value]) => h('li', null, t('factLine', { label, value })))),
+    h('p', null, linkTo(item.href, t('readArticle'))),
   );
 }
 
@@ -420,9 +586,9 @@ async function factLongestReign(ctx) {
   return h(
     'li',
     null,
-    'Le plus long règne d’un souverain du joueur : ',
+    t('longestReign'),
     linkTo(`#/character/${best.characterId}`, best.name),
-    ` (${Math.round(best.years)} ans, de ${ckYear(best.start)} à ${ckYear(best.end)}).`,
+    t('yearsSpan', { years: Math.round(best.years), from: ckYear(best.start), to: ckYear(best.end) }),
   );
 }
 
@@ -436,9 +602,9 @@ async function factBloodiestBattle() {
   return h(
     'li',
     null,
-    'La bataille la plus meurtrière de la partie EU4 : ',
-    maybeLink(href, row.name || 'bataille sans nom'),
-    ` (${ckYear(row.date) ?? '?'}), avec ${fmt(row.total)} pertes.`,
+    t('bloodiestBattle'),
+    maybeLink(href, row.name || t('unnamedBattle')),
+    t('battleLoss', { year: ckYear(row.date) ?? '?', total: fmt(row.total) }),
   );
 }
 
@@ -451,9 +617,9 @@ async function factBiggestWar() {
   return h(
     'li',
     null,
-    'La guerre qui a réuni le plus de belligérants : ',
-    linkTo(`#/eu4/war/${Number(row.id)}`, row.name || `Guerre ${row.id}`),
-    `, avec ${fmt(row.n)} participants.`,
+    t('biggestWar'),
+    linkTo(`#/eu4/war/${Number(row.id)}`, row.name || t('warFallback', { id: row.id })),
+    t('participants', { count: fmt(row.n) }),
   );
 }
 
@@ -463,9 +629,9 @@ async function factBiggestDynasty() {
   return h(
     'li',
     null,
-    'La dynastie la plus nombreuse : ',
-    linkTo(`#/dynasty/${Number(row.id)}`, row.name || `Dynastie ${row.id}`),
-    `, avec ${fmt(row.members)} membres.`,
+    t('biggestDynasty'),
+    linkTo(`#/dynasty/${Number(row.id)}`, row.name || t('dynastyFallback', { id: row.id })),
+    t('members', { count: fmt(row.members) }),
   );
 }
 
@@ -479,9 +645,9 @@ async function factProvinceFlips() {
   return h(
     'li',
     null,
-    'La province qui a le plus changé de mains : ',
-    linkTo(`#/eu4/province/${Number(row.id)}`, row.name || `Province ${row.id}`),
-    `, avec ${fmt(row.n)} changements de propriétaire.`,
+    t('provinceFlips'),
+    linkTo(`#/eu4/province/${Number(row.id)}`, row.name || t('provinceFallback', { id: row.id })),
+    t('ownerChanges', { count: fmt(row.n) }),
   );
 }
 
@@ -505,9 +671,9 @@ async function factOldestMonarch() {
   return h(
     'li',
     null,
-    'Le souverain qui a vécu le plus longtemps : ',
+    t('oldestMonarch'),
     maybeLink(best.tag ? `#/eu4/country/${best.tag}` : null, best.name),
-    ` (${best.country || best.tag || '?'}), mort à ${best.age} ans.`,
+    t('diedAged', { country: best.country || best.tag || '?', age: best.age }),
   );
 }
 
@@ -537,7 +703,7 @@ async function buildFacts(ctx) {
     const li = await settle(() => fact.run(ctx));
     if (li) items.push(li);
   }
-  if (items.length === 0) return muted('Aucun fait disponible.');
+  if (items.length === 0) return muted(t('noFact'));
   return h('ul', { class: 'home-facts-list' }, items);
 }
 
@@ -563,23 +729,23 @@ async function loadDatedEvents() {
   for (const c of chars) {
     const name = c.name ?? '?';
     const href = `#/character/${Number(c.id)}`;
-    if (c.birth) events.push({ date: c.birth, text: `Naissance de ${name}`, href });
-    if (c.dead && c.death) events.push({ date: c.death, text: `Mort de ${name}`, href });
+    if (c.birth) events.push({ date: c.birth, text: t('birthOf', { name }), href });
+    if (c.dead && c.death) events.push({ date: c.death, text: t('deathOf', { name }), href });
   }
   for (const b of battles) {
     events.push({
       date: b.date,
-      text: `Bataille : ${b.name ?? '?'}`,
+      text: t('battleEvent', { name: b.name ?? '?' }),
       href: b.war_id === null || b.war_id === undefined ? null : `#/eu4/war/${Number(b.war_id)}`,
     });
   }
   for (const w of wars) {
-    events.push({ date: w.start_date, text: `Début de la guerre : ${w.name ?? '?'}`, href: `#/eu4/war/${Number(w.id)}` });
+    events.push({ date: w.start_date, text: t('warStart', { name: w.name ?? '?' }), href: `#/eu4/war/${Number(w.id)}` });
   }
   for (const m of monarchs) {
     events.push({
       date: m.date,
-      text: `Avènement de ${m.name ?? '?'}${m.country || m.tag ? ` (${m.country || m.tag})` : ''}`,
+      text: t('accession', { name: m.name ?? '?' }) + (m.country || m.tag ? ` (${m.country || m.tag})` : ''),
       href: m.tag ? `#/eu4/country/${m.tag}` : null,
     });
   }
@@ -597,7 +763,7 @@ async function loadDatedEvents() {
 
 async function buildEphemeride() {
   const byDay = await loadDatedEvents();
-  if (byDay.size === 0) return muted('Aucun événement daté.');
+  if (byDay.size === 0) return muted(t('noDatedEvents'));
 
   const today = new Date();
   const keyOf = (d) => (d.getMonth() + 1) * 100 + d.getDate();
@@ -609,18 +775,18 @@ async function buildEphemeride() {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
       if (byDay.has(keyOf(d))) {
         events = byDay.get(keyOf(d));
-        note = `Aucun événement ce jour-là ; le plus proche suivant est le ${d.getDate()} ${MONTHS[d.getMonth()]}.`;
+        note = t('noEventThatDay', { day: d.getDate(), month: monthName(d) });
         break;
       }
     }
   }
-  if (!events) return muted('Aucun événement daté.');
+  if (!events) return muted(t('noDatedEvents'));
 
   const shown = [...events].sort((a, b) => a.year - b.year).slice(0, EVENT_LIMIT);
   return h(
     'div',
     null,
-    h('p', null, h('strong', null, `Un ${today.getDate()} ${MONTHS[today.getMonth()]}`)),
+    h('p', null, h('strong', null, t('ephemerisDay', { day: today.getDate(), month: monthName(today) }))),
     note ? muted(note) : null,
     h(
       'ul',
@@ -630,20 +796,23 @@ async function buildEphemeride() {
   );
 }
 
-// Counts and links of one game's portal card.
-const PORTAL_LINKS = {
-  ck3: [
-    ['Lignée du joueur', '#/lineage'],
-    ['Chronique', '#/chronicle'],
-    ['Carte', '#/map'],
-  ],
-  eu4: [
-    ['Accueil EU4', '#/eu4'],
-    ['Pays', '#/eu4/countries'],
-    ['Guerres', '#/guerres?jeu=eu4'],
-    ['Carte', '#/eu4/map'],
-  ],
-};
+// Links of one game's portal card.
+function portalLinks(key) {
+  const links = {
+    ck3: [
+      [t('playerLineage'), '#/lineage'],
+      [t('chronicle'), '#/chronicle'],
+      [t('map'), '#/map'],
+    ],
+    eu4: [
+      [t('eu4Home'), '#/eu4'],
+      [t('countries'), '#/eu4/countries'],
+      [t('wars'), '#/guerres?jeu=eu4'],
+      [t('map'), '#/eu4/map'],
+    ],
+  };
+  return links[key] ?? [];
+}
 
 async function portalStats(key) {
   if (key === 'ck3') {
@@ -652,9 +821,9 @@ async function portalStats(key) {
         '(SELECT COUNT(*) FROM dynasties) AS dynasties, (SELECT COUNT(*) FROM titles) AS titles',
     );
     return [
-      ['Personnages', r.characters],
-      ['Dynasties', r.dynasties],
-      ['Titres', r.titles],
+      [t('statCharacters'), r.characters],
+      [t('statDynasties'), r.dynasties],
+      [t('statTitles'), r.titles],
     ];
   }
   const [r] = await query(
@@ -662,9 +831,9 @@ async function portalStats(key) {
       '(SELECT COUNT(*) FROM eu4_wars) AS wars, (SELECT COUNT(*) FROM eu4_battles) AS battles',
   );
   return [
-    ['Pays', r.countries],
-    ['Guerres', r.wars],
-    ['Batailles', r.battles],
+    [t('statCountries'), r.countries],
+    [t('statWars'), r.wars],
+    [t('statBattles'), r.battles],
   ];
 }
 
@@ -693,10 +862,10 @@ async function gameCard(key) {
     ? h(
         'ul',
         { class: 'home-stats' },
-        stats.map(([label, value]) => h('li', null, `${label} : ${fmt(value)}`)),
+        stats.map(([label, value]) => h('li', null, t('factLine', { label, value: fmt(value) }))),
       )
-    : muted('Statistiques indisponibles.');
-  return portalCardShell([key], GAME_INFO[key]?.label ?? key, body, PORTAL_LINKS[key] ?? []);
+    : muted(t('statsUnavailable'));
+  return portalCardShell([key], GAME_INFO[key]?.label ?? key, body, portalLinks(key));
 }
 
 async function commonsCard() {
@@ -708,9 +877,9 @@ async function commonsCard() {
     console.warn('Accueil : pages communes indisponibles', err);
   }
   const body = counts
-    ? h('p', null, `${fmt(counts.states)} états et ${fmt(counts.dynasties)} dynasties en commun.`)
-    : muted('Statistiques indisponibles.');
-  return portalCardShell(['ck3', 'eu4'], 'Pages communes', body, [['Index des pages communes', '#/etats']]);
+    ? h('p', null, t('commonsCount', { states: fmt(counts.states), dynasties: fmt(counts.dynasties) }))
+    : muted(t('statsUnavailable'));
+  return portalCardShell(['ck3', 'eu4'], t('sharedPages'), body, [[t('sharedIndex'), '#/etats']]);
 }
 
 async function buildPortals() {
@@ -733,16 +902,16 @@ export async function render(root, params) {
 
   const [intro, frise, aotd, ephem, facts, portals] = await Promise.all([
     block(() => buildIntro(ck3, eu4)),
-    panel('Frise chronologique', { wide: true }, () => buildFrise(ck3, eu4)),
-    panel('Article du jour', {}, () => buildArticleOfDay(ck3, eu4)),
-    panel('Éphéméride', {}, buildEphemeride),
-    panel('Le saviez-vous ?', { wide: true }, () => buildFacts(ctx)),
-    panel('Portails', { wide: true }, buildPortals),
+    panel(t('timelineSection'), { wide: true }, () => buildFrise(ck3, eu4)),
+    panel(t('articleOfDay'), {}, () => buildArticleOfDay(ck3, eu4)),
+    panel(t('ephemeris'), {}, buildEphemeride),
+    panel(t('didYouKnow'), { wide: true }, () => buildFacts(ctx)),
+    panel(t('portals'), { wide: true }, buildPortals),
   ]);
 
   const page = article(
     'Chronique',
-    { tagline: 'Page d’accueil de la chronique', lead: intro },
+    { tagline: t('homeTagline'), lead: intro },
     frise,
     aotd,
     ephem,

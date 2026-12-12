@@ -1,43 +1,155 @@
-// Launcher page "Sauvegardes" (route #/sauvegardes): active campaign, per-game detection and saves,
-// extraction and job progress. Only reachable when the launcher API is present (see main.js).
+// Launcher page "Paramètres" / "Settings" (route #/parameters): active campaign, per-game detection and
+// folders, saves, extraction and job progress. Only reachable when the launcher API is present (see main.js).
+// The file keeps its historical name; the route used to be #/sauvegardes and main.js still redirects it.
 import './saves.css';
-import { h, article, section, subsection, wikitable, errorBox, ckDate } from '../ui.js';
+import { h, article, section, wikitable, errorBox, ckDate } from '../ui.js';
 import { GAME_INFO } from '../games.js';
+import { llmSettingsPanel } from '../llm.js';
+import { makeT, fmtNum, locale } from '../i18n.js';
 import {
   fetchLauncherStatus,
   getSaves,
   startExtract,
   activateCampaign,
   saveSettings,
+  pickFolder,
   getJob,
 } from '../launcher.js';
+
+const t = makeT({
+  fr: {
+    docTitle: 'Paramètres — Chronique',
+    pageTitle: 'Paramètres',
+    tagline: 'Gestion des sauvegardes et des campagnes.',
+    sizeMb: '{size} Mo',
+    binaryNote:
+      'Format binaire (ironman) : non pris en charge. Voir la documentation pour obtenir une sauvegarde en texte.',
+    modifiedOn: 'modifiée le {date}',
+    inCampaign: ' dans la campagne « {campaign} »',
+    assetsTitle: 'Génération des images : {target}',
+    extractTitle: 'Extraction : {target}',
+    running: 'En cours…',
+    assetsDone: 'Images générées.',
+    extractDone: 'Extraction terminée.',
+    operationFailed: 'L’opération a échoué.',
+    campaignName: 'Nom de la campagne',
+    launchExtract: 'Lancer l’extraction',
+    cancel: 'Annuler',
+    campaignRequired: 'Indiquez un nom de campagne.',
+    extractHelp:
+      'Extraire dans une campagne existante remplace les données de ce jeu dans cette campagne ; ' +
+      'les parties CK3 et EU4 d’une même partie convertie doivent aller dans la même campagne.',
+    campaign: 'Campagne',
+    noActiveCampaign: 'Aucune campagne active. Extrayez une sauvegarde pour commencer.',
+    colGame: 'Jeu',
+    colSave: 'Sauvegarde',
+    colExtractedOn: 'Extraite le',
+    colGameVersion: 'Version du jeu',
+    noData: 'Aucune donnée',
+    campaigns: 'Campagnes',
+    active: 'Active',
+    open: 'Ouvrir',
+    autoDetect: 'Introuvable',
+    folderValid: 'Dossier valide',
+    folderInvalid: 'Dossier introuvable ou invalide',
+    installFolder: 'Dossier d’installation',
+    savesFolder: 'Dossier des sauvegardes',
+    pickInstallTitle: ({ game }) => `Dossier d’installation de ${game}`,
+    pickSaveTitle: ({ game }) => `Dossier des sauvegardes de ${game}`,
+    choosing: 'Sélection en cours…',
+    pickerHint: 'La fenêtre de sélection s’ouvre sur le bureau.',
+    reset: 'Réinitialiser',
+    extract: 'Extraire',
+    gameDate: 'Date du jeu : {date}',
+    olderSaves: ({ count }) =>
+      count === 1 ? '+1 sauvegarde plus ancienne' : `+${count} sauvegardes plus anciennes`,
+    binarySummary: ({ count }) =>
+      count === 1
+        ? '1 sauvegarde au format binaire (ironman), non prise en charge'
+        : `${count} sauvegardes au format binaire (ironman), non prises en charge`,
+    saveDirMissing: 'Dossier des sauvegardes introuvable : renseignez-le dans les réglages.',
+    gameNotDetected: 'Jeu non détecté : renseignez ses dossiers dans les réglages.',
+    noSaves: 'Aucune sauvegarde dans ce dossier.',
+    extractNote: 'Chaque sauvegarde est extraite en français et en anglais.',
+    launcherOnly: 'Cette page n’est disponible qu’avec le lanceur Chronique.',
+    ironmanTitle: 'Sauvegardes Ironman non prises en charge',
+    ironmanWarning:
+      'Chronique ne lit que les sauvegardes au format texte. Les sauvegardes Ironman (format binaire) sont refusées. Pour Crusader Kings III, lancez le jeu en mode debug (option de lancement -debug_mode), chargez la sauvegarde et laissez passer un mois : le jeu la réenregistre en texte. Pour Europa Universalis IV, jouez une partie sans Ironman.',
+  },
+  en: {
+    docTitle: 'Settings — Chronique',
+    pageTitle: 'Settings',
+    tagline: 'Managing saves and campaigns.',
+    sizeMb: '{size} MB',
+    binaryNote:
+      'Binary format (ironman): not supported. See the documentation to get a save in text format.',
+    modifiedOn: 'modified {date}',
+    inCampaign: ' in campaign “{campaign}”',
+    assetsTitle: 'Generating images: {target}',
+    extractTitle: 'Extraction: {target}',
+    running: 'In progress…',
+    assetsDone: 'Images generated.',
+    extractDone: 'Extraction complete.',
+    operationFailed: 'The operation failed.',
+    campaignName: 'Campaign name',
+    launchExtract: 'Start extraction',
+    cancel: 'Cancel',
+    campaignRequired: 'Enter a campaign name.',
+    extractHelp:
+      'Extracting into an existing campaign replaces this game’s data in that campaign; ' +
+      'the CK3 and EU4 parts of the same converted playthrough must go into the same campaign.',
+    campaign: 'Campaign',
+    noActiveCampaign: 'No active campaign. Extract a save to get started.',
+    colGame: 'Game',
+    colSave: 'Save',
+    colExtractedOn: 'Extracted on',
+    colGameVersion: 'Game version',
+    noData: 'No data',
+    campaigns: 'Campaigns',
+    active: 'Active',
+    open: 'Open',
+    autoDetect: 'Not found',
+    folderValid: 'Valid folder',
+    folderInvalid: 'Folder not found or invalid',
+    installFolder: 'Installation folder',
+    savesFolder: 'Saves folder',
+    pickInstallTitle: ({ game }) => `Installation folder of ${game}`,
+    pickSaveTitle: ({ game }) => `Saves folder of ${game}`,
+    choosing: 'Choosing…',
+    pickerHint: 'The folder dialog opens on the desktop.',
+    reset: 'Reset',
+    extract: 'Extract',
+    gameDate: 'Game date: {date}',
+    olderSaves: ({ count }) => (count === 1 ? '+1 older save' : `+${count} older saves`),
+    binarySummary: ({ count }) =>
+      count === 1
+        ? '1 binary-format (ironman) save, not supported'
+        : `${count} binary-format (ironman) saves, not supported`,
+    saveDirMissing: 'Saves folder not found: enter it in the settings.',
+    gameNotDetected: 'Game not detected: enter its folders in the settings.',
+    noSaves: 'No saves in this folder.',
+    extractNote: 'Each save is extracted in French and in English.',
+    launcherOnly: 'This page is only available with the Chronique launcher.',
+    ironmanTitle: 'Ironman saves are not supported',
+    ironmanWarning:
+      'Chronique only reads text saves. Ironman (binary) saves are refused. For Crusader Kings III, start the game in debug mode (launch option -debug_mode), load the save and let one month pass: the game saves it again as text. For Europa Universalis IV, play a non-Ironman game.',
+  },
+});
 
 const GAME_ORDER = ['ck3', 'eu4'];
 const POLL_MS = 1000;
 const LOG_TAIL = 200;
 const CAMPAIGN_MAX = 64;
-const LANGUAGES = ['english', 'french', 'german', 'korean', 'russian', 'simp_chinese', 'spanish'];
-const LANGUAGE_LABEL = {
-  english: 'Anglais',
-  french: 'Français',
-  german: 'Allemand',
-  korean: 'Coréen',
-  russian: 'Russe',
-  simp_chinese: 'Chinois simplifié',
-  spanish: 'Espagnol',
-};
-const BINARY_NOTE =
-  'Format binaire (ironman) : non pris en charge. Voir la documentation pour obtenir une sauvegarde en texte.';
 
 function formatDate(unix) {
   if (unix === null || unix === undefined) return '—';
-  return new Date(unix * 1000).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+  return new Date(unix * 1000).toLocaleString(locale(), { dateStyle: 'long', timeStyle: 'short' });
 }
 
 function formatSize(bytes) {
   if (bytes === null || bytes === undefined) return '—';
   const mb = bytes / (1024 * 1024);
-  return `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
+  return t('sizeMb', { size: fmtNum(mb, { maximumFractionDigits: 1 }) });
 }
 
 // In-game date in French ("5 février 1452"), or the raw string when it does not parse.
@@ -126,8 +238,8 @@ function renderJob(state, job) {
   const target =
     job.kind === 'assets'
       ? gameLabel(job.game)
-      : `${gameLabel(job.game)}${job.campaign ? ` dans la campagne « ${job.campaign} »` : ''}`;
-  const title = job.kind === 'assets' ? `Génération des images : ${target}` : `Extraction : ${target}`;
+      : `${gameLabel(job.game)}${job.campaign ? t('inCampaign', { campaign: job.campaign }) : ''}`;
+  const title = job.kind === 'assets' ? t('assetsTitle', { target }) : t('extractTitle', { target });
 
   let stateNode;
   if (job.state === 'running') {
@@ -135,16 +247,16 @@ function renderJob(state, job) {
       'div',
       { class: 'saves-job-state' },
       h('span', { class: 'saves-spinner', 'aria-hidden': 'true' }),
-      'En cours…',
+      t('running'),
     );
   } else if (job.state === 'done') {
     stateNode = h(
       'div',
       { class: 'saves-job-state saves-job-done' },
-      job.kind === 'assets' ? 'Images générées.' : 'Extraction terminée.',
+      job.kind === 'assets' ? t('assetsDone') : t('extractDone'),
     );
   } else {
-    stateNode = errorBox(new Error(job.error || 'L’opération a échoué.'));
+    stateNode = errorBox(new Error(job.error || t('operationFailed')));
   }
 
   const lines = (job.log ?? []).slice(-LOG_TAIL);
@@ -229,14 +341,14 @@ function openExtractForm(state, game, save, row) {
     maxlength: CAMPAIGN_MAX,
     required: true,
     value: campaignDefault(status, save),
-    'aria-label': 'Nom de la campagne',
+    'aria-label': t('campaignName'),
   });
   const error = h('div', { class: 'saves-form-error' });
-  const submit = h('button', { type: 'submit', class: 'saves-button saves-button-primary', 'data-busy': '' }, 'Lancer l’extraction');
+  const submit = h('button', { type: 'submit', class: 'saves-button saves-button-primary', 'data-busy': '' }, t('launchExtract'));
   const cancel = h(
     'button',
     { type: 'button', class: 'saves-button', 'data-busy': '', onclick: () => extractRow.remove() },
-    'Annuler',
+    t('cancel'),
   );
 
   const form = h(
@@ -248,7 +360,7 @@ function openExtractForm(state, game, save, row) {
         const campaign = input.value.trim();
         error.replaceChildren();
         if (!campaign) {
-          error.replaceChildren(errorBox(new Error('Indiquez un nom de campagne.')));
+          error.replaceChildren(errorBox(new Error(t('campaignRequired'))));
           return;
         }
         try {
@@ -260,13 +372,8 @@ function openExtractForm(state, game, save, row) {
         }
       },
     },
-    h(
-      'p',
-      { class: 'muted saves-form-help' },
-      'Extraire dans une campagne existante remplace les données de ce jeu dans cette campagne ; ' +
-        'les parties CK3 et EU4 d’une même partie convertie doivent aller dans la même campagne.',
-    ),
-    h('label', { class: 'saves-field' }, h('span', null, 'Campagne'), input),
+    h('p', { class: 'muted saves-form-help' }, t('extractHelp')),
+    h('label', { class: 'saves-field' }, h('span', null, t('campaign')), input),
     h('div', { class: 'saves-actions' }, submit, cancel),
     error,
   );
@@ -287,124 +394,188 @@ async function openCampaign(state, name, slot) {
   }
 }
 
-function campaignGames(campaign) {
+// Rows of one campaign: one per game. The name and the action cells span them (rowspan), so they are
+// added to the first row only. A campaign without any game gets a single row of dashes.
+function campaignRows(state, campaign, active, slot) {
+  const isActive = campaign === active;
   const keys = GAME_ORDER.filter((key) => campaign.games?.[key]);
-  return keys.length ? keys.map((key) => GAME_INFO[key]?.short ?? key).join(', ') : '—';
+  const rowCount = Math.max(keys.length, 1);
+
+  const name = h('td', { rowspan: rowCount }, isActive ? h('strong', null, campaign.name) : campaign.name);
+  const action = h(
+    'td',
+    { rowspan: rowCount },
+    isActive
+      ? h('span', { class: 'muted' }, t('active'))
+      : h(
+          'button',
+          {
+            type: 'button',
+            class: 'saves-button',
+            'data-busy': '',
+            onclick: () => openCampaign(state, campaign.name, slot),
+          },
+          t('open'),
+        ),
+  );
+
+  const dataRows = keys.length
+    ? keys.map((key) => {
+        const data = campaign.games[key];
+        return [gameLabel(key), data.save ?? '—', formatDate(data.extracted_at), data.game_version ?? '—'];
+      })
+    : [['—', '—', '—', '—']];
+
+  return dataRows.map((cells, index) =>
+    h(
+      'tr',
+      null,
+      index === 0 ? name : null,
+      cells.map((cell) => h('td', null, cell)),
+      index === 0 ? action : null,
+    ),
+  );
 }
 
+// The single campaigns table: the active campaign first, then the others in their order.
 function campaignSection(state, status) {
   const campaigns = status.campaigns ?? [];
   const active = campaigns.find((c) => c.name === status.active_campaign) ?? null;
-  const children = [];
   const slot = h('div', { class: 'saves-form-error' });
+  const children = [];
 
-  if (!active) {
-    children.push(h('p', { class: 'muted' }, 'Aucune campagne active. Extrayez une sauvegarde pour commencer.'));
-  } else {
-    children.push(h('p', null, 'Campagne : ', h('strong', null, active.name)));
-    children.push(
-      wikitable(
-        ['Jeu', 'Sauvegarde', 'Extraite le', 'Version du jeu'],
-        GAME_ORDER.map((key) => {
-          const data = active.games?.[key];
-          if (!data) return [gameLabel(key), h('span', { class: 'muted' }, 'Aucune donnée'), '—', '—'];
-          return [gameLabel(key), data.save ?? '—', formatDate(data.extracted_at), data.game_version ?? '—'];
-        }),
-      ),
+  if (!active) children.push(h('p', { class: 'muted' }, t('noActiveCampaign')));
+
+  if (campaigns.length > 0) {
+    const ordered = active ? [active, ...campaigns.filter((c) => c !== active)] : campaigns;
+    const table = wikitable(
+      [t('campaign'), t('colGame'), t('colSave'), t('colExtractedOn'), t('colGameVersion'), ''],
+      [],
     );
+    table.classList.add('saves-campaigns');
+    table.tBodies[0].append(...ordered.flatMap((c) => campaignRows(state, c, active, slot)));
+    children.push(table);
   }
 
-  // The list appears with several campaigns, or with a single one that is not active.
-  if (campaigns.length > 1 || (campaigns.length === 1 && !active)) {
-    children.push(
-      subsection(
-        'Campagnes',
-        wikitable(
-          ['Campagne', 'Jeux', ''],
-          campaigns.map((c) => [
-            c.name,
-            campaignGames(c),
-            c === active
-              ? h('span', { class: 'muted' }, 'Active')
-              : h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'saves-button',
-                    'data-busy': '',
-                    onclick: () => openCampaign(state, c.name, slot),
-                  },
-                  'Ouvrir',
-                ),
-          ]),
-        ),
-      ),
-    );
-  }
   children.push(slot);
-  return section('Campagne active', ...children);
+  return section(t('campaigns'), ...children);
 }
 
-function settingsForm(state, game, key, status) {
-  const installInitial = game.install_dir ?? '';
-  const saveInitial = game.save_dir ?? '';
-  const installInput = h('input', {
-    type: 'text',
-    class: 'saves-input',
-    name: 'install_dir',
-    value: installInitial,
-    placeholder: 'Détection automatique',
-  });
-  const saveInput = h('input', {
-    type: 'text',
-    class: 'saves-input',
-    name: 'save_dir',
-    value: saveInitial,
-    placeholder: 'Détection automatique',
-  });
-  const language = h(
-    'select',
-    { name: 'language', class: 'saves-input' },
-    LANGUAGES.map((code) =>
-      h('option', { value: code, selected: code === status.language }, LANGUAGE_LABEL[code] ?? code),
-    ),
+// One folder of one game: a button showing the current folder (or the automatic detection), a reset link,
+// and the native folder dialog opened by the button. Each chosen folder is saved on its own.
+// The reset link sends null, which puts the folder back to automatic detection.
+function folderField(state, game, key, field, pickerTitle, error) {
+  const current = game[field] ?? null;
+  const shown = current ?? t('autoDetect');
+  const pathNode = h('span', { class: current ? 'saves-folder-path' : 'saves-folder-path saves-folder-auto' }, shown);
+  const hint = h('p', { class: 'muted saves-form-help', hidden: true }, t('pickerHint'));
+
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: 'saves-folder',
+      title: shown,
+      onclick: async () => {
+        error.replaceChildren();
+        button.disabled = true;
+        reset.disabled = true;
+        pathNode.textContent = t('choosing');
+        hint.hidden = false;
+        try {
+          const { path } = await pickFolder(current, pickerTitle);
+          if (path === null) return; // dialog cancelled: nothing to save
+          await saveSettings({ games: { [key]: { [field]: path } } });
+          await load(state);
+        } catch (err) {
+          error.replaceChildren(errorBox(err));
+        } finally {
+          // Restores the control after a cancel or an error; after a save, load() has replaced it anyway.
+          button.disabled = false;
+          reset.disabled = false;
+          pathNode.textContent = shown;
+          hint.hidden = true;
+        }
+      },
+    },
+    h('span', { class: 'saves-folder-icon', 'aria-hidden': 'true' }, '📁'),
+    pathNode,
   );
-  const error = h('div', { class: 'saves-form-error' });
+
+  const reset = h(
+    'button',
+    {
+      type: 'button',
+      class: 'saves-link-button',
+      onclick: async () => {
+        error.replaceChildren();
+        try {
+          await saveSettings({ games: { [key]: { [field]: null } } });
+          await load(state);
+        } catch (err) {
+          error.replaceChildren(errorBox(err));
+        }
+      },
+    },
+    t('reset'),
+  );
 
   return h(
-    'details',
-    { class: 'saves-settings' },
-    h('summary', null, 'Réglages'),
+    'div',
+    { class: 'saves-folder-field' },
     h(
-      'form',
-      {
-        class: 'saves-settings-form',
-        onsubmit: async (event) => {
-          event.preventDefault();
-          error.replaceChildren();
-          // Only changed folders are sent, so an override the user did not touch is left alone.
-          // An empty value means auto-detection.
-          const gamePatch = {};
-          const install = installInput.value.trim();
-          const saves = saveInput.value.trim();
-          if (install !== installInitial) gamePatch.install_dir = install;
-          if (saves !== saveInitial) gamePatch.save_dir = saves;
-          const patch = { language: language.value };
-          if (Object.keys(gamePatch).length > 0) patch.games = { [key]: gamePatch };
-          try {
-            await saveSettings(patch);
-            await load(state);
-          } catch (err) {
-            error.replaceChildren(errorBox(err));
-          }
-        },
-      },
-      h('label', { class: 'saves-field' }, h('span', null, 'Dossier d’installation'), installInput),
-      h('label', { class: 'saves-field' }, h('span', null, 'Dossier des sauvegardes'), saveInput),
-      h('label', { class: 'saves-field' }, h('span', null, 'Langue du jeu'), language),
-      h('p', { class: 'muted saves-form-help' }, 'Laissez un dossier vide pour la détection automatique.'),
-      h('div', { class: 'saves-actions' }, h('button', { type: 'submit', class: 'saves-button saves-button-primary', 'data-busy': '' }, 'Enregistrer')),
-      error,
+      'div',
+      { class: 'saves-field' },
+      button,
+      // Only a folder chosen by hand can be reset to automatic detection.
+      game[field === 'install_dir' ? 'install_override' : 'save_override'] ? reset : null,
+    ),
+    hint,
+  );
+}
+
+// Green check when the folder exists (and holds the game data for the install), red cross otherwise.
+function statusMark(ok) {
+  const title = ok ? t('folderValid') : t('folderInvalid');
+  return h(
+    'span',
+    { class: ok ? 'saves-mark saves-mark-ok' : 'saves-mark saves-mark-bad', title, role: 'img', 'aria-label': title },
+    ok ? '✓' : '✗',
+  );
+}
+
+// The two folders of one game: label, status mark, folder control.
+function folderTable(state, game, key, error) {
+  const name = gameLabel(key);
+  const rows = [
+    {
+      field: 'install_dir',
+      label: t('installFolder'),
+      ok: game.install_ok,
+      pickerTitle: t('pickInstallTitle', { game: name }),
+    },
+    {
+      field: 'save_dir',
+      label: t('savesFolder'),
+      ok: game.save_ok,
+      pickerTitle: t('pickSaveTitle', { game: name }),
+    },
+  ];
+  return h(
+    'table',
+    { class: 'wikitable saves-folders' },
+    h(
+      'tbody',
+      null,
+      rows.map(({ field, label, ok, pickerTitle }) =>
+        h(
+          'tr',
+          null,
+          h('th', { scope: 'row' }, label),
+          h('td', null, statusMark(ok)),
+          h('td', null, folderField(state, game, key, field, pickerTitle, error)),
+        ),
+      ),
     ),
   );
 }
@@ -419,12 +590,12 @@ function saveItem(state, key, save, older) {
       'data-busy': '',
       onclick: (event) => openExtractForm(state, key, save, event.currentTarget.closest('.saves-item')),
     },
-    'Extraire',
+    t('extract'),
   );
 
   const meta = [];
-  if (save.game_date) meta.push(`Date du jeu : ${gameDateLabel(save.game_date)}`);
-  meta.push(save.name, `modifiée le ${formatDate(save.modified)}`, formatSize(save.size));
+  if (save.game_date) meta.push(t('gameDate', { date: gameDateLabel(save.game_date) }));
+  meta.push(save.name, t('modifiedOn', { date: formatDate(save.modified) }), formatSize(save.size));
 
   return h(
     'div',
@@ -450,10 +621,6 @@ function playthroughGroup(state, key, group) {
       { class: 'saves-older', hidden: true },
       older.map((save) => saveItem(state, key, save, true)),
     );
-    const label =
-      older.length === 1
-        ? '+1 sauvegarde plus ancienne'
-        : `+${older.length} sauvegardes plus anciennes`;
     const toggle = h(
       'button',
       {
@@ -466,7 +633,7 @@ function playthroughGroup(state, key, group) {
           event.currentTarget.setAttribute('aria-expanded', String(expand));
         },
       },
-      label,
+      t('olderSaves', { count: older.length }),
     );
     children.push(h('div', { class: 'saves-toggle-row' }, toggle), olderBox);
   }
@@ -480,18 +647,14 @@ function binarySaves(saves) {
   return h(
     'details',
     { class: 'saves-binary' },
-    h(
-      'summary',
-      null,
-      count === 1
-        ? '1 sauvegarde au format binaire (ironman), non prise en charge'
-        : `${count} sauvegardes au format binaire (ironman), non prises en charge`,
-    ),
-    h('p', { class: 'saves-note' }, BINARY_NOTE),
+    h('summary', null, t('binarySummary', { count })),
+    h('p', { class: 'saves-note' }, t('binaryNote')),
     h(
       'ul',
       { class: 'saves-binary-list' },
-      saves.map((save) => h('li', null, `${save.name} · modifiée le ${formatDate(save.modified)} · ${formatSize(save.size)}`)),
+      saves.map((save) =>
+        h('li', null, `${save.name} · ${t('modifiedOn', { date: formatDate(save.modified) })} · ${formatSize(save.size)}`),
+      ),
     ),
   );
 }
@@ -500,12 +663,10 @@ function binarySaves(saves) {
 function saveList(state, key, game, result) {
   if (result.error) return errorBox(result.error);
   if (!result.dir) {
-    const message = game.detected
-      ? 'Dossier des sauvegardes introuvable : renseignez-le dans les réglages.'
-      : 'Jeu non détecté : renseignez ses dossiers dans les réglages.';
+    const message = game.detected ? t('saveDirMissing') : t('gameNotDetected');
     return h('p', { class: 'muted' }, message);
   }
-  if (result.saves.length === 0) return h('p', { class: 'muted' }, 'Aucune sauvegarde dans ce dossier.');
+  if (result.saves.length === 0) return h('p', { class: 'muted' }, t('noSaves'));
   const binary = result.saves.filter((save) => save.format === 'binary');
   const text = result.saves.filter((save) => save.format !== 'binary');
   return h(
@@ -516,33 +677,14 @@ function saveList(state, key, game, result) {
   );
 }
 
-// A folder line: the path is shortened with an ellipsis, the full path is in the tooltip.
-function pathItem(label, path) {
-  return h(
-    'li',
-    null,
-    `${label} : `,
-    h('span', { class: 'saves-path', title: path ?? null }, path ?? 'introuvable'),
-  );
-}
-
 // One column of the grid: one game.
 function gameColumn(state, key, status, result) {
   const game = status.games?.[key] ?? {};
-  const children = [];
+  const error = h('div', { class: 'saves-form-error' });
+  const children = [folderTable(state, game, key, error), error];
 
-  children.push(
-    h(
-      'ul',
-      { class: 'saves-facts' },
-      h('li', null, 'Jeu : ', game.detected ? 'détecté' : 'non détecté'),
-      pathItem('Dossier d’installation', game.install_dir),
-      pathItem('Dossier des sauvegardes', game.save_dir),
-    ),
-  );
-
-  children.push(settingsForm(state, game, key, status));
   children.push(saveList(state, key, game, result));
+  if (result.saves?.length) children.push(h('p', { class: 'muted saves-form-help' }, t('extractNote')));
 
   const column = section(gameLabel(key), ...children);
   column.classList.add('saves-game');
@@ -553,9 +695,7 @@ function gameColumn(state, key, status, result) {
 async function load(state) {
   const status = await fetchLauncherStatus();
   if (!status) {
-    state.page.replaceChildren(
-      errorBox(new Error('Cette page n’est disponible qu’avec le lanceur Chronique.')),
-    );
+    state.page.replaceChildren(errorBox(new Error(t('launcherOnly'))));
     return;
   }
 
@@ -586,6 +726,12 @@ function draw(state, status, results) {
   if (isRunning(state.job)) state.watchedId = state.job.id;
 
   const body = [
+    h(
+      'div',
+      { class: 'saves-warning', role: 'note' },
+      h('strong', { class: 'saves-warning-title' }, t('ironmanTitle')),
+      h('p', null, t('ironmanWarning')),
+    ),
     panel,
     campaignSection(state, status),
     h(
@@ -593,10 +739,11 @@ function draw(state, status, results) {
       { class: 'saves-games' },
       GAME_ORDER.map((key) => gameColumn(state, key, status, results[key] ?? { saves: [] })),
     ),
+    llmSettingsPanel(),
   ];
 
   page.replaceChildren(
-    article('Sauvegardes', { tagline: 'Gestion des sauvegardes et des campagnes.' }, ...body),
+    article(t('pageTitle'), { tagline: t('tagline') }, ...body),
     h('datalist', { id: 'saves-campaign-list' }, campaignNames.map((name) => h('option', { value: name }))),
   );
 
@@ -606,7 +753,7 @@ function draw(state, status, results) {
 }
 
 export async function render(root, params) {
-  document.title = 'Sauvegardes — Chronique';
+  document.title = t('docTitle');
   const page = h('div', { class: 'saves-page' });
   root.append(page);
   const state = createState(page);

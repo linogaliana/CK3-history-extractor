@@ -1,11 +1,111 @@
 import '../eu4.css';
 import { query, sqlId } from '../../core/db.js';
-import { h, ckDate, article, section, infobox, loading } from '../../core/ui.js';
+import { h, ckDate, article, section, subsection, infobox, loading } from '../../core/ui.js';
 import { battleMap } from '../../core/battleMap.js';
 import { DATE_KEY, columnsOf } from '../sql.js';
-import { countryWithFlag } from '../links.js';
+import { countryWithFlag, provinceLink } from '../links.js';
 import { num, outcomeText, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    notFound: 'Guerre introuvable',
+    warFallback: 'Guerre {id}',
+    battleFallback: 'Bataille',
+    ongoing: 'en cours',
+    ended: 'terminée',
+    total: 'Total',
+    noParticipant: 'Aucun participant.',
+    attackers: 'Attaquants',
+    defenders: 'Défenseurs',
+    headAttacker: 'Attaquant',
+    headDefender: 'Défenseur',
+    headDates: 'Dates',
+    headLosses: 'Pertes',
+    start: 'Début',
+    end: 'Fin',
+    state: 'État',
+    outcome: 'Issue',
+    initialAttacker: 'Attaquant initial',
+    initialDefender: 'Défenseur initial',
+    casusBelli: 'Casus belli',
+    warGoal: 'Objectif de guerre',
+    noBattle: 'Aucune bataille enregistrée.',
+    subtitle: 'Guerre',
+    startedOn: ' a débuté le {date}.',
+    battleMap: 'Carte des batailles',
+    participants: 'Participants',
+    battles: 'Batailles',
+    peaceTreaty: 'Traité de paix',
+    colon: ' : ',
+    generalPeace: 'Paix générale du {date}',
+    separatePeace: 'Paix séparée du {date}',
+    signers: 'Signataires',
+    provinceCount: 'Provinces cédées',
+    receives: ' reçoit de ',
+    outsideNote: '(pays extérieur à la guerre : libération ou restitution)',
+    noTerm: 'Aucune clause retrouvée.',
+    peaceNote:
+      "Reconstitué d'après les changements de propriétaire des provinces et les traités datés du jour de la paix. " +
+      'Or, humiliation, conversion et autres clauses sans trace dans la sauvegarde n’apparaissent pas ; les traités expirés non plus.',
+    relDependency: ' devient suzerain de ',
+    relReparations: ' paie des réparations de guerre à ',
+    relColonial: ' cède une région coloniale à ',
+    relTradePower: ' transfère sa puissance commerciale à ',
+    annulBetween: 'Traités annulés entre ',
+    annulAnd: ' et ',
+    relOther: 'Clause « {relation} » : ',
+  },
+  en: {
+    notFound: 'War not found',
+    warFallback: 'War {id}',
+    battleFallback: 'Battle',
+    ongoing: 'ongoing',
+    ended: 'ended',
+    total: 'Total',
+    noParticipant: 'No participant.',
+    attackers: 'Attackers',
+    defenders: 'Defenders',
+    headAttacker: 'Attacker',
+    headDefender: 'Defender',
+    headDates: 'Dates',
+    headLosses: 'Losses',
+    start: 'Start',
+    end: 'End',
+    state: 'Status',
+    outcome: 'Outcome',
+    initialAttacker: 'Initial attacker',
+    initialDefender: 'Initial defender',
+    casusBelli: 'Casus belli',
+    warGoal: 'War goal',
+    noBattle: 'No battle recorded.',
+    subtitle: 'War',
+    startedOn: ' began on {date}.',
+    battleMap: 'Battle map',
+    participants: 'Participants',
+    battles: 'Battles',
+    peaceTreaty: 'Peace treaty',
+    colon: ': ',
+    generalPeace: 'General peace of {date}',
+    separatePeace: 'Separate peace of {date}',
+    signers: 'Signers',
+    provinceCount: 'Provinces ceded',
+    receives: ' receives from ',
+    outsideNote: '(country outside the war: release or return)',
+    noTerm: 'No term found.',
+    peaceNote:
+      'Reconstructed from province ownership changes and from treaties dated on the day of the peace. ' +
+      'Gold, humiliation, conversion and other terms with no trace in the save file do not appear; expired treaties do not either.',
+    relDependency: ' becomes overlord of ',
+    relReparations: ' pays war reparations to ',
+    relColonial: ' concedes a colonial region to ',
+    relTradePower: ' transfers trade power to ',
+    annulBetween: 'Treaties annulled between ',
+    annulAnd: ' and ',
+    relOther: 'Term "{relation}": ',
+  },
+});
 
 // Optional columns of eu4_wars (added by newer extractions); selected only when present.
 const OPTIONAL_WAR_COLUMNS = ['casus_belli_name', 'war_goal_name'];
@@ -48,7 +148,7 @@ function lossBar(losses, maxLosses, side) {
 // The four cells of one participant: country, dates, losses and bar. Empty cells when there is no participant.
 function sideCells(p, side, war, maxLosses) {
   if (!p) return [h('td'), h('td'), h('td'), h('td')];
-  const end = p.left_date ? ckDate(p.left_date) : war.active ? 'en cours' : '';
+  const end = p.left_date ? ckDate(p.left_date) : war.active ? t('ongoing') : '';
   const losses = lossesOf(p);
   return [
     h('td', null, countryWithFlag(p.tag, p.country_name, p.map_color)),
@@ -62,7 +162,7 @@ function sideCells(p, side, war, maxLosses) {
 function totalCells(list) {
   const total = list.reduce((sum, p) => sum + lossesOf(p), 0);
   return [
-    h('td', { class: 'eu4-part-total' }, 'Total'),
+    h('td', { class: 'eu4-part-total' }, t('total')),
     h('td'),
     h('td', { class: 'eu4-num eu4-part-total' }, num(total)),
     h('td'),
@@ -71,7 +171,7 @@ function totalCells(list) {
 
 // One table for both sides: row i shows attacker i and defender i.
 function participantsTable(war, parts) {
-  if (!parts.length) return muted('Aucun participant.');
+  if (!parts.length) return muted(t('noParticipant'));
   const attackers = sortSide(
     parts.filter((p) => p.side === 'attacker'),
     war.original_attacker,
@@ -108,14 +208,14 @@ function participantsTable(war, parts) {
         h(
           'tr',
           null,
-          h('th', { colspan: 4, scope: 'colgroup' }, 'Attaquants'),
-          h('th', { colspan: 4, scope: 'colgroup', class: 'eu4-side-start' }, 'Défenseurs'),
+          h('th', { colspan: 4, scope: 'colgroup' }, t('attackers')),
+          h('th', { colspan: 4, scope: 'colgroup', class: 'eu4-side-start' }, t('defenders')),
         ),
         h(
           'tr',
           null,
-          ['Attaquant', 'Dates', 'Pertes', ''].map((text) => headCell(text, text === 'Pertes')),
-          ['Défenseur', 'Dates', 'Pertes', ''].map((text, i) => headCell(text, text === 'Pertes', i === 0)),
+          [t('headAttacker'), t('headDates'), t('headLosses'), ''].map((text, i) => headCell(text, i === 2)),
+          [t('headDefender'), t('headDates'), t('headLosses'), ''].map((text, i) => headCell(text, i === 2, i === 0)),
         ),
       ),
       h('tbody', null, rows),
@@ -140,11 +240,136 @@ function totalLosses(attacker, defender) {
 function mapBattles(rows) {
   return rows.map((b) => ({
     location: b.location,
-    label: b.name || b.province_name || 'Bataille',
+    label: b.name || b.province_name || t('battleFallback'),
     date: b.date,
     attackerWon: b.attacker_won === true ? true : b.attacker_won === false ? false : null,
     losses: totalLosses(b.attacker_losses, b.defender_losses),
   }));
+}
+
+// Whether the extraction has the optional war peace terms table (older extractions do not).
+async function hasPeaceTerms() {
+  try {
+    return (await columnsOf('eu4_war_peace_terms')).size > 0;
+  } catch {
+    return false;
+  }
+}
+
+// Peace terms of the war with the names and colours of the countries and provinces they refer to.
+function peaceTerms(id) {
+  return query(
+    `SELECT t.*, p.name AS province_name, c1.name AS first_name, c1.map_color AS first_color, ` +
+      `c2.name AS second_name, c2.map_color AS second_color ` +
+      `FROM eu4_war_peace_terms t ` +
+      `LEFT JOIN eu4_provinces p ON p.id = t.province_id ` +
+      `LEFT JOIN eu4_countries c1 ON c1.tag = t.first_tag ` +
+      `LEFT JOIN eu4_countries c2 ON c2.tag = t.second_tag ` +
+      `WHERE t.war_id = ${id}`,
+  );
+}
+
+// Compares two "Y.M.D" dates numerically (text order is wrong for them).
+function compareDates(a, b) {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (x[i] !== y[i]) return x[i] - y[i];
+  }
+  return 0;
+}
+
+// Dates of the peaces: the departure dates of the participants, plus the end date of the war.
+function peaceDates(w, parts) {
+  const dates = new Set(parts.map((p) => p.left_date).filter(Boolean));
+  if (w.end_date) dates.add(w.end_date);
+  return [...dates].sort(compareDates);
+}
+
+// Joins nodes with a separator node or text.
+function joinNodes(nodes, sep = ', ') {
+  return nodes.flatMap((n, i) => (i ? [sep, n] : [n]));
+}
+
+// Groups the province rows by previous owner, new owner and whether the receiver took part in the war.
+function cessionGroups(rows) {
+  const groups = new Map();
+  for (const r of rows) {
+    const key = `${r.first_tag}|${r.second_tag}|${r.to_participant}`;
+    if (!groups.has(key)) groups.set(key, { ...r, provinces: [] });
+    groups.get(key).provinces.push(r);
+  }
+  return [...groups.values()];
+}
+
+// "{second} receives from {first}: provinces", with a note when the receiver was not in the war.
+function cessionItem(g) {
+  const provinces = joinNodes(g.provinces.map((p) => provinceLink(p.province_id, p.province_name)));
+  const note = g.to_participant === false ? h('span', { class: 'muted' }, ` ${t('outsideNote')}`) : null;
+  return h(
+    'li',
+    null,
+    countryWithFlag(g.second_tag, g.second_name, g.second_color),
+    t('receives'),
+    countryWithFlag(g.first_tag, g.first_name, g.first_color),
+    t('colon'),
+    provinces,
+    note,
+  );
+}
+
+// Sentence of one diplomacy term, phrased per relation; unknown relations show the raw key.
+function diplomacyNodes(r) {
+  const first = countryWithFlag(r.first_tag, r.first_name, r.first_color);
+  const second = countryWithFlag(r.second_tag, r.second_name, r.second_color);
+  switch (r.relation) {
+    case 'dependency': {
+      const subject = r.subject_type_name || r.subject_type;
+      return [first, t('relDependency'), second, subject ? ` (${subject})` : ''];
+    }
+    case 'war_reparations':
+      return [first, t('relReparations'), second];
+    case 'concede_colonial_region':
+      return [first, t('relColonial'), second];
+    case 'transfer_trade_power':
+      return [first, t('relTradePower'), second];
+    case 'annul_treaties':
+      return [t('annulBetween'), first, t('annulAnd'), second];
+    default:
+      return [t('relOther', { relation: r.relation ?? '—' }), first, ' – ', second];
+  }
+}
+
+// One peace: its heading, the signers, the outcome and the terms dated on that day.
+function peaceBlock(w, parts, terms, date) {
+  const general = date === w.end_date;
+  const title = general ? t('generalPeace', { date: ckDate(date) }) : t('separatePeace', { date: ckDate(date) });
+  const signers = parts.filter((p) => p.left_date === date);
+  const dayTerms = terms.filter((r) => r.date === date);
+  const cessions = cessionGroups(dayTerms.filter((r) => r.kind === 'province')).map(cessionItem);
+  const diplomacy = dayTerms.filter((r) => r.kind === 'diplomacy').map((r) => h('li', null, diplomacyNodes(r)));
+  const outcome = general ? outcomeText(w.outcome) : null;
+  const items = [...cessions, ...diplomacy];
+
+  return subsection(
+    title,
+    signers.length
+      ? h(
+          'p',
+          null,
+          h('span', { class: 'muted' }, `${t('signers')}${t('colon')}`),
+          joinNodes(signers.map((p) => countryWithFlag(p.tag, p.country_name, p.map_color)), ' '),
+        )
+      : null,
+    outcome ? h('p', null, `${t('outcome')}${t('colon')}${outcome}`) : null,
+    items.length ? h('ul', null, items) : muted(t('noTerm')),
+  );
+}
+
+// The peace treaty section: one block per peace date, then the note on what the save can show.
+function peaceSection(w, parts, terms) {
+  const blocks = peaceDates(w, parts).map((date) => peaceBlock(w, parts, terms, date));
+  return h('div', { class: 'eu4-peace' }, blocks, muted(t('peaceNote')));
 }
 
 export async function render(container, params) {
@@ -161,33 +386,41 @@ export async function render(container, params) {
       `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
       `WHERE w.id = ${sid}`,
   );
-  if (!w) throw new Error('Guerre introuvable');
+  if (!w) throw new Error(t('notFound'));
 
-  const [parts, battles] = await Promise.all([participants(sid), loadBattles(`b.war_id = ${sid}`)]);
+  // Peace terms only exist for ended wars, and only when the extraction has the optional table.
+  const showPeace = !w.active && (await hasPeaceTerms());
+  const [parts, battles, terms] = await Promise.all([
+    participants(sid),
+    loadBattles(`b.war_id = ${sid}`),
+    showPeace ? peaceTerms(sid) : [],
+  ]);
 
-  const name = w.name || `Guerre ${w.id}`;
+  const name = w.name || t('warFallback', { id: w.id });
   document.title = `${name} — Chronique`;
 
   // Casus belli and war goal: localised names when the extractor provides them, else the raw identifiers.
   const casusBelli = w.casus_belli_name || (w.casus_belli ? h('code', null, w.casus_belli) : null);
   const warGoal = w.war_goal_name || (w.war_goal ? h('code', null, w.war_goal) : null);
+  const provinceCount = showPeace ? num(terms.filter((r) => r.kind === 'province').length) : null;
 
   const infoRows = [
-    ['Début', ckDate(w.start_date)],
-    ['Fin', w.end_date ? ckDate(w.end_date) : null],
-    ['État', w.active ? 'en cours' : 'terminée'],
-    ['Issue', outcomeText(w.outcome)],
-    ['Attaquant initial', countryWithFlag(w.original_attacker, w.attacker_name, w.attacker_map_color)],
-    ['Défenseur initial', countryWithFlag(w.original_defender, w.defender_name, w.defender_map_color)],
-    ['Casus belli', casusBelli],
-    ['Objectif de guerre', warGoal],
+    [t('start'), ckDate(w.start_date)],
+    [t('end'), w.end_date ? ckDate(w.end_date) : null],
+    [t('state'), w.active ? t('ongoing') : t('ended')],
+    [t('outcome'), outcomeText(w.outcome)],
+    [t('provinceCount'), provinceCount],
+    [t('initialAttacker'), countryWithFlag(w.original_attacker, w.attacker_name, w.attacker_map_color)],
+    [t('initialDefender'), countryWithFlag(w.original_defender, w.defender_name, w.defender_map_color)],
+    [t('casusBelli'), casusBelli],
+    [t('warGoal'), warGoal],
   ];
 
   const attackers = parts.filter((p) => p.side === 'attacker');
   const defenders = parts.filter((p) => p.side === 'defender');
 
   // The battles table; its rows carry data-index (the position of the battle in the list).
-  const battlesNode = battles.length ? battlesTable(battles, 'war') : muted('Aucune bataille enregistrée.');
+  const battlesNode = battles.length ? battlesTable(battles, 'war') : muted(t('noBattle'));
   if (battles.length) {
     battlesNode.querySelectorAll('tbody tr').forEach((tr, i) => {
       tr.dataset.index = String(i);
@@ -219,12 +452,13 @@ export async function render(container, params) {
       name,
       {
         tagline: TAGLINE,
-        infobox: infobox(name, infoRows, { subtitle: 'Guerre' }),
-        lead: h('p', null, h('b', null, name), w.start_date ? ` a débuté le ${ckDate(w.start_date)}.` : '.'),
+        infobox: infobox(name, infoRows, { subtitle: t('subtitle') }),
+        lead: h('p', null, h('b', null, name), w.start_date ? t('startedOn', { date: ckDate(w.start_date) }) : '.'),
       },
-      battles.length ? section('Carte des batailles', mapSlot) : null,
-      section('Participants', participantsTable(w, parts)),
-      section('Batailles', battlesNode),
+      battles.length ? section(t('battleMap'), mapSlot) : null,
+      showPeace ? section(t('peaceTreaty'), peaceSection(w, parts, terms)) : null,
+      section(t('participants'), participantsTable(w, parts)),
+      section(t('battles'), battlesNode),
     ),
   );
 }

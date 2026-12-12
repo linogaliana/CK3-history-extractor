@@ -1,17 +1,49 @@
-const MONTHS = [
-  'janvier',
-  'février',
-  'mars',
-  'avril',
-  'mai',
-  'juin',
-  'juillet',
-  'août',
-  'septembre',
-  'octobre',
-  'novembre',
-  'décembre',
-];
+import { lang, makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    contents: 'Sommaire',
+    tagline: 'Un article de la Chronique.',
+    loading: 'Chargement…',
+  },
+  en: {
+    contents: 'Contents',
+    tagline: 'An article from the Chronicle.',
+    loading: 'Loading…',
+  },
+});
+
+// Month names per language, for ckDate.
+const MONTHS = {
+  fr: [
+    'janvier',
+    'février',
+    'mars',
+    'avril',
+    'mai',
+    'juin',
+    'juillet',
+    'août',
+    'septembre',
+    'octobre',
+    'novembre',
+    'décembre',
+  ],
+  en: [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ],
+};
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 
@@ -96,7 +128,7 @@ export function ckDate(s) {
   const [, y, mo, d] = m;
   const month = Number(mo);
   if (month < 1 || month > 12) return '—';
-  return `${Number(d)} ${MONTHS[month - 1]} ${Number(y)}`;
+  return `${Number(d)} ${MONTHS[lang()][month - 1]} ${Number(y)}`;
 }
 
 export function ckYear(s) {
@@ -275,14 +307,14 @@ export function article(title, opts, ...sections) {
         ),
       );
     });
-    toc = h('div', { class: 'toc' }, h('div', { class: 'toc-title' }, 'Sommaire'), h('ol', null, items));
+    toc = h('div', { class: 'toc' }, h('div', { class: 'toc-title' }, t('contents')), h('ol', null, items));
   }
 
   return h(
     'article',
     { class: 'wiki-article' },
     h('h1', { class: 'firstHeading' }, title),
-    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique.'),
+    h('div', { class: 'siteSub' }, o.tagline ?? t('tagline')),
     h(
       'div',
       { class: 'wiki-body' },
@@ -295,7 +327,7 @@ export function article(title, opts, ...sections) {
 }
 
 export function loading() {
-  return h('div', { class: 'loading' }, 'Chargement…');
+  return h('div', { class: 'loading' }, t('loading'));
 }
 
 export function errorBox(err) {

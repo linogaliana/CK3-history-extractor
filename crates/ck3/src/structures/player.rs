@@ -53,8 +53,11 @@ impl FromGameObject for Player {
             .as_string()
             .parse::<i32>()
             .unwrap();
+        // Deliberately not read from the save's "name" key: it is the player's account name,
+        // which must never be written to the output. A neutral label built from the id is used.
+        let name = GameString::new(format!("Player {}", id));
         Player {
-            name: base.get("name").unwrap().as_string(),
+            name,
             id: id as u32,
             character: Some(game_state.get_character(&key).clone()),
             lineage: lineage,

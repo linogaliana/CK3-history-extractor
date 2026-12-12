@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use crate::assets;
 use crate::discovery::{self, SaveFormat};
 use crate::game::Game;
-use crate::state::{self, lock, now_secs, ApiError, AppState, CampaignGame};
+use crate::state::{self, lock, now_secs, ApiError, AppState, CampaignGame, SITE_LANGUAGES};
 
 /// Nombre maximal de lignes de journal conservées par travail.
 const MAX_LOG_LINES: usize = 200;
@@ -248,8 +248,8 @@ fn resolve_save(state: &AppState, game: Game, save: &str) -> Result<PathBuf, Api
     Ok(path)
 }
 
-/// Corps du travail d'extraction : extracteur, bascule atomique des données,
-/// manifeste, puis génération des images si nécessaire.
+/// Corps du travail d'extraction : une extraction par langue du site, bascule
+/// atomique des données, manifeste, puis génération des images si nécessaire.
 fn run_extract(
     state: &AppState,
     job: &JobHandle,
@@ -259,78 +259,57 @@ fn run_extract(
     campaign: &str,
 ) -> Result<(), String> {
     let exe = extractor_path(game)?;
-    let settings = state.settings();
     let install = state.install_dir(game);
     let key = game.key();
 
     state.ensure_campaign(campaign)?;
     let data_dir = state.campaign_data_dir(campaign);
     fs::create_dir_all(&data_dir).map_err(|e| format!("création de {} impossible : {e}", data_dir.display()))?;
-    let tmp = data_dir.join(format!(".tmp-{key}"));
-    remove_dir_if_exists(&tmp)?;
 
     job.log(format!("Extraction de {save_name} vers la campagne « {campaign} »…"));
-    let mut cmd = Command::new(&exe);
-    cmd.arg(save_path).arg("--parquet").arg(&tmp);
-    if game == Game::Ck3 {
-        cmd.arg("--no-interaction");
-    }
-    cmd.arg("--language").arg(&settings.language);
     // Dossier des fichiers du jeu : sans lui, les noms ne sont pas traduits.
+    // L'avertissement n'est journalisé qu'une fois, pour toutes les langues.
     let game_dir = install.as_ref().map(|dir| discovery::game_data_dir(game, dir));
     let game_dir_ok = game_dir.as_ref().is_some_and(|dir| dir.is_dir());
-    if let Some(dir) = game_dir.as_ref().filter(|_| game_dir_ok) {
-        cmd.arg("--game-path").arg(dir);
-    } else if let Some(dir) = &game_dir {
+    if let Some(dir) = game_dir.as_ref().filter(|_| !game_dir_ok) {
         job.log(format!(
             "Avertissement : dossier du jeu introuvable ({}) : extraction sans les fichiers du jeu, noms non traduits.",
             dir.display()
         ));
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let extract_game_dir = game_dir.as_deref().filter(|_| game_dir_ok);
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("impossible de lancer l'extracteur : {e}"))?;
-    let last_stderr = Arc::new(Mutex::new(String::new()));
-    let crashed = Arc::new(AtomicBool::new(false));
-    let readers = [
-        spawn_pump(child.stdout.take(), job.clone(), None, crashed.clone()),
-        spawn_pump(child.stderr.take(), job.clone(), Some(last_stderr.clone()), crashed.clone()),
-    ];
-    let status = child.wait().map_err(|e| format!("attente de l'extracteur impossible : {e}"))?;
-    for reader in readers.into_iter().flatten() {
-        let _ = reader.join();
-    }
-
-    if !status.success() {
-        let _ = fs::remove_dir_all(&tmp);
-        // Un plantage ne doit pas afficher la dernière ligne de la bannière : on explique la cause probable.
-        if crashed.load(Ordering::Relaxed) || status.code() == Some(PANIC_EXIT_CODE) {
-            let version = save_game_version(save_path);
-            return Err(format!(
-                "L'extracteur a planté sur cette sauvegarde. Elle a peut-être été créée par une version du jeu que Chronique ne sait pas encore lire (version de la sauvegarde : {version})."
-            ));
+    // Une extraction par langue du site, chacune dans son dossier temporaire.
+    let mut temps: Vec<PathBuf> = Vec::new();
+    for (code, language) in SITE_LANGUAGES {
+        let tmp = temp_extract_dir(&data_dir, key, code);
+        temps.push(tmp.clone());
+        let label = match code {
+            "fr" => "français",
+            "en" => "anglais",
+            other => other,
+        };
+        job.log(format!("Extraction en {label}…"));
+        if let Err(message) = extract_language(&exe, job, game, save_path, &tmp, language, extract_game_dir) {
+            remove_temps(&temps);
+            return Err(message);
         }
-        let last = lock(&last_stderr).clone();
-        return Err(if last.is_empty() {
-            let code = status.code().map_or_else(|| "inconnu".to_string(), |c| c.to_string());
-            format!("L'extracteur a échoué (code {code}).")
-        } else {
-            last
-        });
     }
 
-    // Bascule atomique : l'ancienne extraction n'est supprimée qu'après succès.
-    let game_json = tmp.join("game.json");
-    if !game_json.exists() {
-        let body = json!({ "game": key }).to_string();
-        fs::write(&game_json, body).map_err(|e| format!("écriture de game.json impossible : {e}"))?;
+    // Bascule atomique : les anciennes extractions ne sont remplacées qu'une fois
+    // toutes les langues réussies.
+    for (code, _) in SITE_LANGUAGES {
+        let tmp = temp_extract_dir(&data_dir, key, code);
+        let final_dir = site_language_dir(&data_dir, code, key);
+        if let Err(message) = put_in_place(&tmp, &final_dir) {
+            remove_temps(&temps);
+            return Err(message);
+        }
     }
-    let final_dir = data_dir.join(key);
-    remove_dir_if_exists(&final_dir)?;
-    retry_io(|| fs::rename(&tmp, &final_dir))
-        .map_err(|e| format!("mise en place des données impossible : {e}"))?;
+    // Ancienne disposition (données directement dans data/<clé>) : remplacée par data/<langue>/<clé>.
+    if let Err(message) = remove_dir_if_exists(&data_dir.join(key)) {
+        job.log(format!("Avertissement : {message}"));
+    }
 
     let game_version = install.as_ref().and_then(|dir| discovery::game_version(game, dir));
     let mut manifest = state.ensure_campaign(campaign)?;
@@ -362,6 +341,95 @@ fn run_extract(
         }
     }
     Ok(())
+}
+
+/// Dossier temporaire d'une extraction : `data/.tmp-<clé>-<code>`. Il commence par `.tmp-`,
+/// ce que l'export du site ignore.
+fn temp_extract_dir(data_dir: &Path, key: &str, code: &str) -> PathBuf {
+    data_dir.join(format!(".tmp-{key}-{code}"))
+}
+
+/// Dossier définitif d'un jeu dans une langue du site : `data/<code>/<clé>`.
+fn site_language_dir(data_dir: &Path, code: &str, key: &str) -> PathBuf {
+    data_dir.join(code).join(key)
+}
+
+/// Extrait `save_path` dans `tmp` avec la langue `language` de l'extracteur, puis écrit
+/// `game.json`. En cas d'échec, renvoie le message à afficher : l'appelant supprime `tmp`.
+fn extract_language(
+    exe: &Path,
+    job: &JobHandle,
+    game: Game,
+    save_path: &Path,
+    tmp: &Path,
+    language: &str,
+    game_dir: Option<&Path>,
+) -> Result<(), String> {
+    remove_dir_if_exists(tmp)?;
+    let mut cmd = Command::new(exe);
+    cmd.arg(save_path).arg("--parquet").arg(tmp);
+    if game == Game::Ck3 {
+        cmd.arg("--no-interaction");
+    }
+    cmd.arg("--language").arg(language);
+    if let Some(dir) = game_dir {
+        cmd.arg("--game-path").arg(dir);
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("impossible de lancer l'extracteur : {e}"))?;
+    let last_stderr = Arc::new(Mutex::new(String::new()));
+    let crashed = Arc::new(AtomicBool::new(false));
+    let readers = [
+        spawn_pump(child.stdout.take(), job.clone(), None, crashed.clone()),
+        spawn_pump(child.stderr.take(), job.clone(), Some(last_stderr.clone()), crashed.clone()),
+    ];
+    let status = child.wait().map_err(|e| format!("attente de l'extracteur impossible : {e}"))?;
+    for reader in readers.into_iter().flatten() {
+        let _ = reader.join();
+    }
+
+    if !status.success() {
+        // Un plantage ne doit pas afficher la dernière ligne de la bannière : on explique la cause probable.
+        if crashed.load(Ordering::Relaxed) || status.code() == Some(PANIC_EXIT_CODE) {
+            let version = save_game_version(save_path);
+            return Err(format!(
+                "L'extracteur a planté sur cette sauvegarde. Elle a peut-être été créée par une version du jeu que Chronique ne sait pas encore lire (version de la sauvegarde : {version})."
+            ));
+        }
+        let last = lock(&last_stderr).clone();
+        return Err(if last.is_empty() {
+            let code = status.code().map_or_else(|| "inconnu".to_string(), |c| c.to_string());
+            format!("L'extracteur a échoué (code {code}).")
+        } else {
+            last
+        });
+    }
+
+    let game_json = tmp.join("game.json");
+    if !game_json.exists() {
+        let body = json!({ "game": game.key() }).to_string();
+        fs::write(&game_json, body).map_err(|e| format!("écriture de game.json impossible : {e}"))?;
+    }
+    Ok(())
+}
+
+/// Supprime les dossiers temporaires d'extraction (ceux déjà renommés n'existent plus).
+fn remove_temps(temps: &[PathBuf]) {
+    for tmp in temps {
+        let _ = fs::remove_dir_all(tmp);
+    }
+}
+
+/// Remplace `final_dir` par `tmp` (renommage), en créant le dossier parent si besoin.
+fn put_in_place(tmp: &Path, final_dir: &Path) -> Result<(), String> {
+    if let Some(parent) = final_dir.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("création de {} impossible : {e}", parent.display()))?;
+    }
+    remove_dir_if_exists(final_dir)?;
+    retry_io(|| fs::rename(tmp, final_dir)).map_err(|e| format!("mise en place des données impossible : {e}"))
 }
 
 /// Version du jeu écrite dans l'en-tête d'une sauvegarde texte (`version="1.17.1"`,
@@ -546,4 +614,16 @@ fn strip_ansi(text: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_layout_per_site_language() {
+        let data = Path::new("data");
+        assert_eq!(temp_extract_dir(data, "ck3", "fr"), data.join(".tmp-ck3-fr"));
+        assert_eq!(site_language_dir(data, "en", "ck3"), data.join("en").join("ck3"));
+    }
 }

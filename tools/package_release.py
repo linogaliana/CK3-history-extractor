@@ -31,6 +31,7 @@ FRONT_DIR = REPO_ROOT / "front"
 DIST_DIR = FRONT_DIR / "dist"
 CHRONIQUE_CARGO_TOML = REPO_ROOT / "crates" / "chronique" / "Cargo.toml"
 LICENSE_FILE = REPO_ROOT / "license.txt"
+UPSTREAM_LICENSE_FILE = REPO_ROOT / "license-upstream-MIT.txt"
 
 IS_WINDOWS = os.name == "nt"
 EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
@@ -174,6 +175,7 @@ def main():
     for name in BINARIES:
         shutil.copy2(target_dir / "release" / (name + EXE_SUFFIX), package_dir / (name + EXE_SUFFIX))
     shutil.copy2(LICENSE_FILE, package_dir / "license.txt")
+    shutil.copy2(UPSTREAM_LICENSE_FILE, package_dir / "license-upstream-MIT.txt")
     (package_dir / "LISEZMOI.txt").write_text(LISEZMOI, encoding="utf-8")
 
     zip_path = out / f"Chronique-{version}-{platform_name()}.zip"

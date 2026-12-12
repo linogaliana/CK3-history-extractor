@@ -2,7 +2,7 @@
 //!
 //! Layout du dossier racine (`home`) :
 //! - `chronique.json` : réglages ;
-//! - `campagnes/<nom>/manifest.json` et `campagnes/<nom>/data/{ck3,eu4}/` ;
+//! - `campagnes/<nom>/manifest.json` et `campagnes/<nom>/data/{fr,en}/{ck3,eu4}/` ;
 //! - `assets/<clé du jeu>/` : images générées, avec `version.txt`.
 
 use std::collections::{BTreeMap, HashMap};
@@ -36,6 +36,10 @@ pub const LANGUAGES: [&str; 7] = [
 ];
 /// Langue par défaut des extractions.
 pub const DEFAULT_LANGUAGE: &str = "french";
+/// Langues du site : code du site (dossier `data/<code>/`) et langue de l'extracteur.
+/// Chaque sauvegarde est extraite une fois par langue, pour que les noms viennent
+/// de la localisation du jeu dans chacune d'elles.
+pub const SITE_LANGUAGES: [(&str, &str); 2] = [("fr", "french"), ("en", "english")];
 
 /// Erreur renvoyée par l'API, avec son code HTTP.
 #[derive(Debug)]
@@ -117,7 +121,9 @@ impl GamesSettings {
 pub struct Settings {
     /// Nom de la campagne active (celle servie sous `/data/`).
     pub active_campaign: Option<String>,
-    /// Langue des extractions (ex. `french`).
+    /// Langue des extractions (ex. `french`). Conservée pour la compatibilité de
+    /// `chronique.json` : elle n'est plus utilisée pour l'extraction, qui couvre
+    /// toutes les langues de [`SITE_LANGUAGES`].
     pub language: String,
     /// Réglages par jeu.
     pub games: GamesSettings,
@@ -261,7 +267,8 @@ impl AppState {
         self.campaigns_dir().join(name)
     }
 
-    /// Dossier `data/` d'une campagne : contient `ck3/` et `eu4/`.
+    /// Dossier `data/` d'une campagne : contient `<code>/` par langue du site (`fr/`, `en/`),
+    /// eux-mêmes découpés par jeu (`ck3/`, `eu4/`).
     pub fn campaign_data_dir(&self, name: &str) -> PathBuf {
         self.campaign_dir(name).join("data")
     }
@@ -372,6 +379,15 @@ impl AppState {
                     "install_dir": install.as_ref().map(|p| p.display().to_string()),
                     "save_dir": save.as_ref().map(|p| p.display().to_string()),
                     "detected": install.is_some(),
+                    // Vrai quand le dossier d'installation existe et contient les données du jeu (même test que jobs.rs).
+                    "install_ok": install
+                        .as_ref()
+                        .is_some_and(|dir| discovery::game_data_dir(game, dir).is_dir()),
+                    // Vrai quand le dossier des sauvegardes existe.
+                    "save_ok": save.as_ref().is_some_and(|dir| dir.is_dir()),
+                    // Vrai quand le dossier a été choisi à la main (et non détecté automatiquement).
+                    "install_override": settings.games.get(game).install_dir.is_some(),
+                    "save_override": settings.games.get(game).save_dir.is_some(),
                     "assets_ready": self.assets_ready(game),
                 }),
             );
@@ -380,6 +396,7 @@ impl AppState {
             "version": env!("CARGO_PKG_VERSION"),
             "home": self.root.display().to_string(),
             "language": settings.language,
+            "site_languages": SITE_LANGUAGES.map(|(code, _)| code),
             "active_campaign": settings.active_campaign,
             "campaigns": self.campaigns(),
             "games": games,

@@ -6,14 +6,83 @@ import { gameBadges } from '../badge.js';
 import { ck3Wars } from '../ck3wars.js';
 import { columnsOf } from '../../eu4/sql.js';
 import { outcomeText, endText, num } from '../../eu4/format.js';
+import { locale, makeT } from '../i18n.js';
+
+const t = makeT({
+  fr: {
+    title: 'Guerres',
+    doc_title: 'Guerres — Chronique',
+    list_section: 'Liste des guerres',
+    ck3_note:
+      'Les guerres de CK3 sont reconstituées à partir des souvenirs des personnages, sauf les guerres en cours, lues dans la sauvegarde.',
+    ck3_outcome_attacker: 'Victoire des attaquants',
+    ck3_outcome_defender: 'Victoire des défenseurs',
+    ck3_outcome_white_peace: 'Paix blanche',
+    ongoing: 'en cours',
+    war_fallback_name: 'Guerre {id}',
+    col_game: 'Jeu',
+    col_name: 'Guerre',
+    col_start: 'Début',
+    col_end: 'Fin',
+    col_attacker: 'Attaquant',
+    col_defender: 'Défenseur',
+    col_cb: 'Casus belli',
+    col_issue: 'Issue',
+    col_losses: 'Pertes',
+    aria_start_min: 'Début : année minimale',
+    aria_start_max: 'Début : année maximale',
+    aria_attacker: 'Filtrer par attaquant',
+    aria_defender: 'Filtrer par défenseur',
+    aria_cb: 'Filtrer par casus belli',
+    aria_game: 'Filtrer par jeu',
+    all: 'Tous',
+    field_start_from: 'Début, de',
+    field_start_to: 'à',
+    count: ({ n, total }) => `${n} ${n > 1 ? 'guerres affichées' : 'guerre affichée'} sur ${total}`,
+    no_wars: 'Aucune guerre dans les sauvegardes chargées.',
+    show_more: 'Afficher plus',
+  },
+  en: {
+    title: 'Wars',
+    doc_title: 'Wars — Chronique',
+    list_section: 'List of wars',
+    ck3_note:
+      'The CK3 wars are reconstructed from the memories of the characters, except the wars in progress, read from the save.',
+    ck3_outcome_attacker: 'Attacker victory',
+    ck3_outcome_defender: 'Defender victory',
+    ck3_outcome_white_peace: 'White peace',
+    ongoing: 'ongoing',
+    war_fallback_name: 'War {id}',
+    col_game: 'Game',
+    col_name: 'War',
+    col_start: 'Start',
+    col_end: 'End',
+    col_attacker: 'Attacker',
+    col_defender: 'Defender',
+    col_cb: 'Casus belli',
+    col_issue: 'Outcome',
+    col_losses: 'Losses',
+    aria_start_min: 'Start: minimum year',
+    aria_start_max: 'Start: maximum year',
+    aria_attacker: 'Filter by attacker',
+    aria_defender: 'Filter by defender',
+    aria_cb: 'Filter by casus belli',
+    aria_game: 'Filter by game',
+    all: 'All',
+    field_start_from: 'Start, from',
+    field_start_to: 'to',
+    count: ({ n, total }) => `${n} ${n > 1 ? 'wars shown' : 'war shown'} of ${total}`,
+    no_wars: 'No war in the loaded saves.',
+    show_more: 'Show more',
+  },
+});
 
 const MAX_ROWS = 500;
-const CK3_NOTE =
-  'Les guerres de CK3 sont reconstituées à partir des souvenirs des personnages, sauf les guerres en cours, lues dans la sauvegarde.';
+// Keys of the outcome labels of the CK3 wars.
 const CK3_OUTCOME = {
-  attacker: 'Victoire des attaquants',
-  defender: 'Victoire des défenseurs',
-  white_peace: 'Paix blanche',
+  attacker: 'ck3_outcome_attacker',
+  defender: 'ck3_outcome_defender',
+  white_peace: 'ck3_outcome_white_peace',
 };
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 
@@ -65,7 +134,7 @@ async function loadEu4Wars() {
     prepare({
       game: 'eu4',
       id: w.id,
-      name: w.name || `Guerre ${w.id}`,
+      name: w.name || t('war_fallback_name', { id: w.id }),
       href: `#/eu4/war/${w.id}`,
       start_date: w.start_date,
       end_date: w.end_date,
@@ -73,7 +142,7 @@ async function loadEu4Wars() {
       attacker: w.attacker_name || w.original_attacker || '',
       defender: w.defender_name || w.original_defender || '',
       casus_belli: w.casus_belli || null,
-      issue: outcomeText(w.outcome) ?? (w.active ? 'en cours' : '—'),
+      issue: outcomeText(w.outcome) ?? (w.active ? t('ongoing') : '—'),
       // Total deaths of all participants; null when no participant has a loss count.
       losses: Number(w.n_losses) > 0 ? Number(w.total_losses) : null,
     }),
@@ -91,29 +160,29 @@ async function loadCk3Wars() {
       href: `#/ck3/guerre/${w.id}`,
       start_date: w.start_date,
       end_date: w.end_date,
-      end: w.end_date ? ckDate(w.end_date) : w.active ? 'en cours' : '—',
+      end: w.end_date ? ckDate(w.end_date) : w.active ? t('ongoing') : '—',
       attacker: w.attacker.name,
       defender: w.defender.name,
       attackerId: w.attacker.id,
       defenderId: w.defender.id,
       casus_belli: w.casus_belli ?? null,
-      issue: w.active ? 'en cours' : (CK3_OUTCOME[w.outcome] ?? '—'),
+      issue: w.active ? t('ongoing') : (CK3_OUTCOME[w.outcome] ? t(CK3_OUTCOME[w.outcome]) : '—'),
       losses: null,
     }),
   );
 }
 
-// Columns: header label, and the value used for sorting (null values always go last).
+// Columns: header label key (see t), and the value used for sorting (null values always go last).
 const COLUMNS = [
-  { key: 'game', label: 'Jeu', value: (r) => r.game },
-  { key: 'name', label: 'Guerre', value: (r) => r.name },
-  { key: 'start', label: 'Début', value: (r) => r.startKey },
-  { key: 'end', label: 'Fin', value: (r) => r.endKey },
-  { key: 'attacker', label: 'Attaquant', value: (r) => r.attacker },
-  { key: 'defender', label: 'Défenseur', value: (r) => r.defender },
-  { key: 'cb', label: 'Casus belli', value: (r) => r.casus_belli },
-  { key: 'issue', label: 'Issue', value: (r) => r.issue },
-  { key: 'losses', label: 'Pertes', value: (r) => r.losses },
+  { key: 'game', label: 'col_game', value: (r) => r.game },
+  { key: 'name', label: 'col_name', value: (r) => r.name },
+  { key: 'start', label: 'col_start', value: (r) => r.startKey },
+  { key: 'end', label: 'col_end', value: (r) => r.endKey },
+  { key: 'attacker', label: 'col_attacker', value: (r) => r.attacker },
+  { key: 'defender', label: 'col_defender', value: (r) => r.defender },
+  { key: 'cb', label: 'col_cb', value: (r) => r.casus_belli },
+  { key: 'issue', label: 'col_issue', value: (r) => r.issue },
+  { key: 'losses', label: 'col_losses', value: (r) => r.losses },
 ];
 
 function compareRows(a, b, column, dir) {
@@ -127,7 +196,7 @@ function compareRows(a, b, column, dir) {
   }
   const cmp = typeof va === 'number' && typeof vb === 'number'
     ? va - vb
-    : String(va).localeCompare(String(vb), 'fr');
+    : String(va).localeCompare(String(vb), locale());
   return cmp * dir;
 }
 
@@ -152,7 +221,7 @@ function parseYear(text) {
 }
 
 export async function render(root, params) {
-  document.title = 'Guerres — Chronique';
+  document.title = t('doc_title');
   const [eu4Rows, ck3Rows] = await Promise.all([loadEu4Wars(), loadCk3Wars()]);
   const rows = [...eu4Rows, ...ck3Rows];
   const both = hasGame('ck3') && hasGame('eu4');
@@ -165,23 +234,23 @@ export async function render(root, params) {
     type: 'number',
     step: '1',
     class: 'wars-year',
-    'aria-label': 'Début : année minimale',
+    'aria-label': t('aria_start_min'),
   });
   const yearMax = h('input', {
     type: 'number',
     step: '1',
     class: 'wars-year',
-    'aria-label': 'Début : année maximale',
+    'aria-label': t('aria_start_max'),
   });
   const attacker = h('input', {
     type: 'search',
     class: 'wars-text',
-    'aria-label': 'Filtrer par attaquant',
+    'aria-label': t('aria_attacker'),
   });
   const defender = h('input', {
     type: 'search',
     class: 'wars-text',
-    'aria-label': 'Filtrer par défenseur',
+    'aria-label': t('aria_defender'),
   });
 
   // Distinct casus belli texts with their number of wars, most frequent first.
@@ -191,18 +260,18 @@ export async function render(root, params) {
   }
   const cbSelect = h(
     'select',
-    { class: 'wars-select', 'aria-label': 'Filtrer par casus belli' },
-    h('option', { value: '' }, 'Tous'),
+    { class: 'wars-select', 'aria-label': t('aria_cb') },
+    h('option', { value: '' }, t('all')),
     [...cbCounts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], locale()))
       .map(([text, count]) => h('option', { value: text }, `${text} (${count})`)),
   );
 
   const jeuSelect = both
     ? h(
         'select',
-        { class: 'wars-select', 'aria-label': 'Filtrer par jeu' },
-        h('option', { value: '' }, 'Tous'),
+        { class: 'wars-select', 'aria-label': t('aria_game') },
+        h('option', { value: '' }, t('all')),
         h('option', { value: 'ck3' }, GAME_INFO.ck3.label),
         h('option', { value: 'eu4' }, GAME_INFO.eu4.label),
       )
@@ -240,7 +309,7 @@ export async function render(root, params) {
               refresh();
             },
           },
-          column.label,
+          t(column.label),
         ),
       );
       headerCells.set(column.key, th);
@@ -260,7 +329,7 @@ export async function render(root, params) {
         refresh();
       },
     },
-    'Afficher plus',
+    t('show_more'),
   );
 
   // The filter state lives in the hash query string so that reloads and links keep it.
@@ -322,7 +391,7 @@ export async function render(root, params) {
     const visible = shown.slice(0, limit);
 
     tbody.replaceChildren(...visible.map(rowNode));
-    count.textContent = `${shown.length} ${shown.length > 1 ? 'guerres affichées' : 'guerre affichée'} sur ${rows.length}`;
+    count.textContent = t('count', { n: shown.length, total: rows.length });
     more.hidden = visible.length >= shown.length;
 
     for (const c of COLUMNS) {
@@ -330,8 +399,8 @@ export async function render(root, params) {
       const active = c.key === sort.key;
       th.setAttribute('aria-sort', active ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
       th.querySelector('.wars-sort').textContent = active
-        ? `${c.label} ${sort.dir > 0 ? '↑' : '↓'}`
-        : c.label;
+        ? `${t(c.label)} ${sort.dir > 0 ? '↑' : '↓'}`
+        : t(c.label);
     }
   }
 
@@ -350,19 +419,19 @@ export async function render(root, params) {
 
   const body =
     rows.length === 0
-      ? h('p', { class: 'muted' }, 'Aucune guerre dans les sauvegardes chargées.')
+      ? h('p', { class: 'muted' }, t('no_wars'))
       : h(
           'div',
           null,
           h(
             'div',
             { class: 'wars-filters' },
-            field('Début, de', yearMin),
-            field('à', yearMax),
-            field('Attaquant', attacker),
-            field('Défenseur', defender),
-            field('Casus belli', cbSelect),
-            jeuSelect ? field('Jeu', jeuSelect) : null,
+            field(t('field_start_from'), yearMin),
+            field(t('field_start_to'), yearMax),
+            field(t('col_attacker'), attacker),
+            field(t('col_defender'), defender),
+            field(t('col_cb'), cbSelect),
+            jeuSelect ? field(t('col_game'), jeuSelect) : null,
           ),
           count,
           h('div', { class: 'wars-table-wrap' }, table),
@@ -371,9 +440,9 @@ export async function render(root, params) {
 
   root.append(
     article(
-      'Guerres',
-      { tagline: hasGame('ck3') ? CK3_NOTE : undefined },
-      section('Liste des guerres', body),
+      t('title'),
+      { tagline: hasGame('ck3') ? t('ck3_note') : undefined },
+      section(t('list_section'), body),
     ),
   );
 

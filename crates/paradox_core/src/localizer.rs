@@ -148,6 +148,50 @@ fn resolve_stack(str: &GameString) -> GameString {
     return GameString::wrap(value);
 }
 
+/// Parses the contents of a Paradox localisation `.yml` file into raw `(key, value)` pairs, in file order.
+/// The files are not real YAML, so this is a small state machine that handles them itself.
+/// Keys are returned as written, and `$key$` references and `[...]` calls are left unresolved.
+pub fn parse_loc_file(contents: &str) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut key = String::new();
+    let mut value = String::new();
+    let mut past = false;
+    let mut quotes = false;
+    for char in contents.chars() {
+        match char {
+            ' ' | '\t' => {
+                if quotes {
+                    value.push(char);
+                }
+            }
+            '\n' => {
+                if past && !quotes && !value.is_empty() {
+                    pairs.push((mem::take(&mut key), mem::take(&mut value)));
+                }
+                key.clear();
+                past = false;
+                quotes = false;
+            }
+            ':' => {
+                past = true;
+            }
+            '"' => {
+                quotes = !quotes;
+            }
+            _ => {
+                if past {
+                    if quotes {
+                        value.push(char);
+                    }
+                } else {
+                    key.push(char);
+                }
+            }
+        }
+    }
+    pairs
+}
+
 /// An object that localizes strings.
 /// It reads localization data from a directory and provides localized strings.
 /// If the localization data is not found, it will demangle the key using an algorithm that tries to approximate the intended text
@@ -210,60 +254,20 @@ impl Localizer {
             for entry in all_files {
                 // read the file to string
                 let contents = fs::read_to_string(entry).unwrap();
-                //The thing here is that these 'yaml' files are... peculiar. rust_yaml doesn't seem to be able to parse them correctly
-                //so we doing the thing ourselves :)
-
-                //parse the 'yaml' file
-                let mut key = String::new();
-                let mut value = String::new();
-                let mut past = false;
-                let mut quotes = false;
-                for char in contents.chars() {
-                    match char {
-                        ' ' | '\t' => {
-                            if quotes {
-                                value.push(char);
-                            }
-                        }
-                        '\n' => {
-                            if past && !quotes && !value.is_empty() {
-                                //Removing trait_? good idea because the localisation isnt consistent enough with trait names
-                                //Removing _name though... controversial. Possibly a bad idea
-                                //MAYBE only do this in certain files, but how to determine which are important? Pdx can change the format at any time
-                                let trimmed = key
-                                    .trim_start_matches("trait_")
-                                    .trim_end_matches("_name")
-                                    .to_string();
-                                let value = GameString::wrap(mem::take(&mut value));
-                                // Also keep the exact key: trimming can make two keys
-                                // collide (e.g. "x_track_name" and "x_track").
-                                if trimmed != key {
-                                    self.data.insert(mem::take(&mut key), value.clone());
-                                }
-                                key.clear();
-                                self.data.insert(trimmed, value);
-                            } else {
-                                key.clear()
-                            }
-                            past = false;
-                            quotes = false;
-                        }
-                        ':' => {
-                            past = true;
-                        }
-                        '"' => {
-                            quotes = !quotes;
-                        }
-                        _ => {
-                            if past {
-                                if quotes {
-                                    value.push(char);
-                                }
-                            } else {
-                                key.push(char);
-                            }
-                        }
+                for (key, value) in parse_loc_file(&contents) {
+                    //Removing trait_? good idea because the localisation isnt consistent enough with trait names
+                    //Removing _name though... controversial. Possibly a bad idea
+                    //MAYBE only do this in certain files, but how to determine which are important? Pdx can change the format at any time
+                    let trimmed = key
+                        .trim_start_matches("trait_")
+                        .trim_end_matches("_name")
+                        .to_string();
+                    // Also keep the exact key: trimming can make two keys
+                    // collide (e.g. "x_track_name" and "x_track").
+                    if trimmed != key {
+                        self.data.insert(key, GameString::wrap(value.clone()));
                     }
+                    self.data.insert(trimmed, GameString::wrap(value));
                 }
             }
         }
@@ -299,6 +303,12 @@ impl Localizer {
             }
             self.data.insert(key.clone(), GameString::wrap(new_value));
         }
+    }
+
+    /// Returns true if the localization data contains `key`.
+    /// Unlike [Localizer::localize], it never inserts a demangled fallback.
+    pub fn has(&self, key: &str) -> bool {
+        self.data.contains_key(key)
     }
 
     /// Localizes a string.

@@ -1,7 +1,141 @@
 import './map.css';
 import { query } from '../../core/db.js';
 import { h, link, plainLink, article, section, wikitable } from '../../core/ui.js';
+import { makeT, lang, fmtNum } from '../../core/i18n.js';
 import { toId, parseHistories, loadHouses, holderAt, buildRealmIndex, NO_HOUSE } from '../realm.js';
+
+const t = makeT({
+  fr: {
+    hint: 'Molette : zoom. Glisser : déplacement. Double-clic : zoom avant. Clic sur une province : ouvre son comté.',
+    'mode.politique.title': 'Carte politique',
+    'mode.politique.lead': 'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon le royaume qui le contrôle ; les comtés sans souverain sont gris.',
+    'mode.politique.caption': 'Carte politique : chaque comté est coloré selon le royaume qui le contrôle. Les comtés sans souverain sont gris.',
+    'mode.duches.title': 'Carte des duchés de droit',
+    'mode.duches.lead': 'Carte des duchés de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son duché de droit.',
+    'mode.duches.caption': 'Duchés de droit : chaque comté est coloré selon son duché de droit.',
+    'mode.royaumes.title': 'Carte des royaumes de droit',
+    'mode.royaumes.lead': 'Carte des royaumes de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son royaume de droit.',
+    'mode.royaumes.caption': 'Royaumes de droit : chaque comté est coloré selon son royaume de droit.',
+    'mode.empires.title': 'Carte des empires de droit',
+    'mode.empires.lead': 'Carte des empires de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son empire de droit.',
+    'mode.empires.caption': 'Empires de droit : chaque comté est coloré selon son empire de droit.',
+    'mode.cultures.title': 'Carte culturelle',
+    'mode.cultures.lead': 'Carte culturelle de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa culture.',
+    'mode.cultures.caption': 'Carte culturelle : chaque comté est coloré selon sa culture.',
+    'mode.fois.title': 'Carte religieuse',
+    'mode.fois.lead': 'Carte religieuse de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa foi.',
+    'mode.fois.caption': 'Carte religieuse : chaque comté est coloré selon sa foi.',
+    'mode.evolution.title': 'Évolution de la carte',
+    'mode.evolution.lead': 'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.',
+    'mode.evolution.caption': 'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge.',
+    'units.realm': 'Royaume',
+    'units.duchy': 'Duché',
+    'units.empire': 'Empire',
+    'units.culture': 'Culture',
+    'units.faith': 'Foi',
+    'units.house': 'Maison',
+    'realms.caption': 'Évolution, royaumes reconstitués : chaque comté est coloré selon le titre de son souverain à l’année choisie. On part du titulaire du comté, on remonte à chaque titre de suzerain (le titre de son suzerain à l’année choisie) et à son titulaire, jusqu’au souverain indépendant ; la couleur est celle de son plus haut titre. Limite : la sauvegarde ne garde que le suzerain qu’un vassal avait à sa mort ; un vassal qui a changé de suzerain au cours de sa vie est donc rattaché à ce dernier.',
+    'kind.land': 'Terre',
+    'kind.sea': 'Mer',
+    'kind.lake': 'Lac',
+    'kind.river': 'Rivière',
+    'kind.impassable': 'Infranchissable',
+    'asset.missingA': 'La carte ne peut pas être affichée : les fichiers',
+    'asset.and': 'et',
+    'asset.missingB': 'sont introuvables.',
+    'error.imageMissing': 'Image absente : {url}',
+    'error.http': 'provinces.json : HTTP {status}',
+    'asset.generate': 'Générez-les une fois par machine avec :',
+    'error.detail': 'Détail : {detail}',
+    'tables.missing': 'Les données de provinces sont absentes de la base. Relancez l’extracteur avec --parquet front/public/data pour régénérer les tables, puis rechargez la page.',
+    'play.play': '▶ Lecture',
+    'play.pause': '❚❚ Pause',
+    'year.label': 'Année',
+    'group.label': 'Regroupement',
+    'sub.realms': 'Royaumes (reconstitués)',
+    'sub.houses': 'Maisons',
+    'tip.province': 'Province {id}',
+    'tip.county': 'Comté : ',
+    'tip.holder': 'Titulaire : ',
+    'tip.holderAt': 'Titulaire en {year} : ',
+    'tip.none': 'aucun',
+    'tip.sovereign': 'Souverain : ',
+    'tip.house': 'Maison : ',
+    'legend.title': 'Légende',
+    'legend.others': 'et {n} autres',
+    'legend.colour': 'Couleur',
+    'legend.counties': 'Comtés',
+    'legend.noSovereign': 'Sans souverain',
+    'nav.otherMaps': 'Autres cartes',
+    'section.map': 'Carte',
+    'page.suffix': 'Chronique',
+  },
+  en: {
+    hint: 'Mouse wheel: zoom. Drag: pan. Double-click: zoom in. Click on a province: opens its county.',
+    'mode.politique.title': 'Political map',
+    'mode.politique.lead': 'Political map of the game, rebuilt from the game map and the save file. Each county is coloured by the realm that controls it; counties without a sovereign are grey.',
+    'mode.politique.caption': 'Political map: each county is coloured by the realm that controls it. Counties without a sovereign are grey.',
+    'mode.duches.title': 'Map of de jure duchies',
+    'mode.duches.lead': 'Map of the de jure duchies of the game, rebuilt from the game map and the save file. Each county is coloured by its de jure duchy.',
+    'mode.duches.caption': 'De jure duchies: each county is coloured by its de jure duchy.',
+    'mode.royaumes.title': 'Map of de jure kingdoms',
+    'mode.royaumes.lead': 'Map of the de jure kingdoms of the game, rebuilt from the game map and the save file. Each county is coloured by its de jure kingdom.',
+    'mode.royaumes.caption': 'De jure kingdoms: each county is coloured by its de jure kingdom.',
+    'mode.empires.title': 'Map of de jure empires',
+    'mode.empires.lead': 'Map of the de jure empires of the game, rebuilt from the game map and the save file. Each county is coloured by its de jure empire.',
+    'mode.empires.caption': 'De jure empires: each county is coloured by its de jure empire.',
+    'mode.cultures.title': 'Cultural map',
+    'mode.cultures.lead': 'Cultural map of the game, rebuilt from the game map and the save file. Each county is coloured by its culture.',
+    'mode.cultures.caption': 'Cultural map: each county is coloured by its culture.',
+    'mode.fois.title': 'Religious map',
+    'mode.fois.lead': 'Religious map of the game, rebuilt from the game map and the save file. Each county is coloured by its faith.',
+    'mode.fois.caption': 'Religious map: each county is coloured by its faith.',
+    'mode.evolution.title': 'Map evolution',
+    'mode.evolution.lead': 'Evolution of the map over the years: each county is coloured by the house of its holder at the chosen year, or by the reconstructed realm that controls it. The slider and playback move through time; the player’s house is in red.',
+    'mode.evolution.caption': 'Evolution: each county is coloured by the house of its holder at the chosen year; the player’s house is in red.',
+    'units.realm': 'Realm',
+    'units.duchy': 'Duchy',
+    'units.empire': 'Empire',
+    'units.culture': 'Culture',
+    'units.faith': 'Faith',
+    'units.house': 'House',
+    'realms.caption': 'Evolution, reconstructed realms: each county is coloured by the title of its sovereign at the chosen year. Starting from the holder of the county, we go up to each liege title (the title of his liege at the chosen year) and its holder, until the independent sovereign; the colour is that of his highest title. Limitation: the save file only keeps the liege a vassal had at his death; a vassal who changed liege during his life is therefore attached to the last one.',
+    'kind.land': 'Land',
+    'kind.sea': 'Sea',
+    'kind.lake': 'Lake',
+    'kind.river': 'River',
+    'kind.impassable': 'Impassable',
+    'asset.missingA': 'The map cannot be displayed: the files',
+    'asset.and': 'and',
+    'asset.missingB': 'are missing.',
+    'error.imageMissing': 'Image not found: {url}',
+    'error.http': 'provinces.json: HTTP {status}',
+    'asset.generate': 'Generate them once per machine with:',
+    'error.detail': 'Detail: {detail}',
+    'tables.missing': 'The province data is missing from the database. Run the extractor again with --parquet front/public/data to regenerate the tables, then reload the page.',
+    'play.play': '▶ Play',
+    'play.pause': '❚❚ Pause',
+    'year.label': 'Year',
+    'group.label': 'Grouping',
+    'sub.realms': 'Realms (reconstructed)',
+    'sub.houses': 'Houses',
+    'tip.province': 'Province {id}',
+    'tip.county': 'County: ',
+    'tip.holder': 'Holder: ',
+    'tip.holderAt': 'Holder in {year}: ',
+    'tip.none': 'none',
+    'tip.sovereign': 'Sovereign: ',
+    'tip.house': 'House: ',
+    'legend.title': 'Legend',
+    'legend.others': 'and {n} others',
+    'legend.colour': 'Colour',
+    'legend.counties': 'Counties',
+    'legend.noSovereign': 'No sovereign',
+    'nav.otherMaps': 'Other maps',
+    'section.map': 'Map',
+    'page.suffix': 'Chronicle',
+  },
+});
 
 // Province ids fit in 16 bits.
 const N = 65536;
@@ -27,83 +161,36 @@ const NO_HOUSE_RGB = [0xcf, 0xca, 0xc0];
 const NO_HOUSE_ALPHA = 110;
 const YEAR_STEP = 2;
 const PLAY_DELAY = 120;
-const HINT =
-  'Molette : zoom. Glisser : déplacement. Double-clic : zoom avant. Clic sur une province : ouvre son comté.';
 
-// One page per mode. `hash` is the page route, `title` and `lead` head the page, `caption` sits under the map.
+// One page per mode. `hash` is the page route, `link` the page kind of its legend entries.
+// Titles, leads, captions and unit names are looked up per language through `t` (keys `mode.<key>.*`, `units.*`).
 const MODES = [
-  {
-    key: 'politique',
-    unit: 'Royaume',
-    link: 'title',
-    hash: '#/map',
-    title: 'Carte politique',
-    lead: 'Carte politique de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon le royaume qui le contrôle ; les comtés sans souverain sont gris.',
-    caption: 'Carte politique : chaque comté est coloré selon le royaume qui le contrôle. Les comtés sans souverain sont gris.',
-  },
-  {
-    key: 'duches',
-    unit: 'Duché',
-    link: 'title',
-    hash: '#/map/duches',
-    title: 'Carte des duchés de droit',
-    lead: 'Carte des duchés de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son duché de droit.',
-    caption: 'Duchés de droit : chaque comté est coloré selon son duché de droit.',
-  },
-  {
-    key: 'royaumes',
-    unit: 'Royaume',
-    link: 'title',
-    hash: '#/map/royaumes',
-    title: 'Carte des royaumes de droit',
-    lead: 'Carte des royaumes de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son royaume de droit.',
-    caption: 'Royaumes de droit : chaque comté est coloré selon son royaume de droit.',
-  },
-  {
-    key: 'empires',
-    unit: 'Empire',
-    link: 'title',
-    hash: '#/map/empires',
-    title: 'Carte des empires de droit',
-    lead: 'Carte des empires de droit de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon son empire de droit.',
-    caption: 'Empires de droit : chaque comté est coloré selon son empire de droit.',
-  },
-  {
-    key: 'cultures',
-    unit: 'Culture',
-    link: 'culture',
-    hash: '#/map/cultures',
-    title: 'Carte culturelle',
-    lead: 'Carte culturelle de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa culture.',
-    caption: 'Carte culturelle : chaque comté est coloré selon sa culture.',
-  },
-  {
-    key: 'fois',
-    unit: 'Foi',
-    link: 'faith',
-    hash: '#/map/religions',
-    title: 'Carte religieuse',
-    lead: 'Carte religieuse de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Chaque comté est colorié selon sa foi.',
-    caption: 'Carte religieuse : chaque comté est coloré selon sa foi.',
-  },
-  {
-    key: EVOLUTION,
-    unit: 'Maison',
-    link: 'house',
-    hash: '#/map/evolution',
-    title: 'Évolution de la carte',
-    lead: 'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.',
-    caption:
-      'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge.',
-  },
+  { key: 'politique', unit: 'units.realm', link: 'title', hash: '#/map', titleKey: 'mode.politique.title' },
+  { key: 'duches', unit: 'units.duchy', link: 'title', hash: '#/map/duches', titleKey: 'mode.duches.title' },
+  { key: 'royaumes', unit: 'units.realm', link: 'title', hash: '#/map/royaumes', titleKey: 'mode.royaumes.title' },
+  { key: 'empires', unit: 'units.empire', link: 'title', hash: '#/map/empires', titleKey: 'mode.empires.title' },
+  { key: 'cultures', unit: 'units.culture', link: 'culture', hash: '#/map/cultures', titleKey: 'mode.cultures.title' },
+  { key: 'fois', unit: 'units.faith', link: 'faith', hash: '#/map/religions', titleKey: 'mode.fois.title' },
+  { key: EVOLUTION, unit: 'units.house', link: 'house', hash: '#/map/evolution', titleKey: 'mode.evolution.title' },
 ];
 // Number of groups listed in the Légende section of the non-Évolution pages.
 const LEGEND_GROUPS = 20;
-const REALMS_CAPTION =
-  'Évolution, royaumes reconstitués : chaque comté est coloré selon le titre de son souverain à l’année choisie. On part du titulaire du comté, on remonte à chaque titre de suzerain (le titre de son suzerain à l’année choisie) et à son titulaire, jusqu’au souverain indépendant ; la couleur est celle de son plus haut titre. Limite : la sauvegarde ne garde que le suzerain qu’un vassal avait à sa mort ; un vassal qui a changé de suzerain au cours de sa vie est donc rattaché à ce dernier.';
 const MODE_BY_KEY = Object.fromEntries(MODES.map((m) => [m.key, m]));
 
-const KIND_LABEL = { land: 'Terre', sea: 'Mer', lake: 'Lac', river: 'Rivière', impassable: 'Infranchissable' };
+// Mode accessors: the title, lead and caption of a mode in the current language.
+function modeTitle(mode) {
+  return t(mode.titleKey);
+}
+
+function modeLead(mode) {
+  return t(mode.titleKey.replace(/\.title$/, '.lead'));
+}
+
+function modeCaption(mode) {
+  return t(mode.titleKey.replace(/\.title$/, '.caption'));
+}
+
+const KIND_KEYS = { land: 'kind.land', sea: 'kind.sea', lake: 'kind.lake', river: 'kind.river', impassable: 'kind.impassable' };
 
 function parseHex(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
@@ -119,7 +206,7 @@ function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Image absente : ${url}`));
+    img.onerror = () => reject(new Error(t('error.imageMissing', { url })));
     img.src = url;
   });
 }
@@ -129,7 +216,7 @@ async function loadAssets() {
   const base = import.meta.env.BASE_URL;
   const [json, img] = await Promise.all([
     fetch(`${base}map/provinces.json`).then((r) => {
-      if (!r.ok) throw new Error(`provinces.json : HTTP ${r.status}`);
+      if (!r.ok) throw new Error(t('error.http', { status: r.status }));
       return r.json();
     }),
     loadImage(`${base}map/provinces.png`),
@@ -287,7 +374,7 @@ function buildModel({ json, W, H, ids }, tables) {
   }
 
   function groupName(key, g) {
-    if (g === NO_SOVEREIGN) return 'Sans souverain';
+    if (g === NO_SOVEREIGN) return t('legend.noSovereign');
     const mode = MODE_BY_KEY[key];
     return sources[mode.link].get(g)?.name || String(g);
   }
@@ -513,17 +600,25 @@ function notice(...children) {
 
 function assetsNotice(error) {
   return notice(
-    h('p', null, 'La carte ne peut pas être affichée : les fichiers ', h('code', null, 'map/provinces.png'), ' et ', h('code', null, 'map/provinces.json'), ' sont introuvables.'),
-    h('p', null, 'Générez-les une fois par machine avec :'),
+    h(
+      'p',
+      null,
+      `${t('asset.missingA')} `,
+      h('code', null, 'map/provinces.png'),
+      ` ${t('asset.and')} `,
+      h('code', null, 'map/provinces.json'),
+      ` ${t('asset.missingB')}`,
+    ),
+    h('p', null, t('asset.generate')),
     h('pre', { class: 'map-command' }, 'python tools/ck3/export_map_assets.py --game-path "<dossier game de CK3>"'),
-    h('p', { class: 'muted' }, `Détail : ${error?.message ?? error}`),
+    h('p', { class: 'muted' }, t('error.detail', { detail: error?.message ?? error })),
   );
 }
 
 function tablesNotice(detail) {
   return notice(
-    h('p', null, 'Les données de provinces sont absentes de la base. Relancez l’extracteur avec --parquet front/public/data pour régénérer les tables, puis rechargez la page.'),
-    h('p', { class: 'muted' }, `Détail : ${detail}`),
+    h('p', null, t('tables.missing')),
+    h('p', { class: 'muted' }, t('error.detail', { detail })),
   );
 }
 
@@ -570,7 +665,7 @@ function buildMap(data, modeKey) {
 
   // Évolution control row: year slider, year, play/pause. Hidden in the other modes.
   const yearLabel = h('span', { class: 'map-year' }, String(maxYear));
-  const playBtn = h('button', { type: 'button', class: 'map-play', onclick: () => togglePlay() }, '▶ Lecture');
+  const playBtn = h('button', { type: 'button', class: 'map-play', onclick: () => togglePlay() }, t('play.play'));
   const yearInput = h('input', {
     type: 'range',
     class: 'map-year-range',
@@ -578,7 +673,7 @@ function buildMap(data, modeKey) {
     max: String(maxYear),
     step: '1',
     value: String(maxYear),
-    'aria-label': 'Année',
+    'aria-label': t('year.label'),
     oninput: () => {
       stopPlay();
       setYear(Number(yearInput.value));
@@ -593,14 +688,14 @@ function buildMap(data, modeKey) {
   };
   const subBar = h(
     'div',
-    { class: 'map-sub', role: 'group', 'aria-label': 'Regroupement' },
-    subButton(SUB_REALMS, 'Royaumes (reconstitués)'),
-    subButton(SUB_HOUSES, 'Maisons'),
+    { class: 'map-sub', role: 'group', 'aria-label': t('group.label') },
+    subButton(SUB_REALMS, t('sub.realms')),
+    subButton(SUB_HOUSES, t('sub.houses')),
   );
   subBar.hidden = !tl.realmsAvailable;
   const timelineBar = h(
     'div',
-    { class: 'map-timeline', role: 'group', 'aria-label': 'Année' },
+    { class: 'map-timeline', role: 'group', 'aria-label': t('year.label') },
     yearInput,
     yearLabel,
     playBtn,
@@ -669,37 +764,37 @@ function buildMap(data, modeKey) {
 
   function tooltipLines(id) {
     const p = provinces.get(id);
-    const lines = [h('strong', null, p.name || `Province ${id}`)];
+    const lines = [h('strong', null, p.name || t('tip.province', { id }))];
     if (!land[id]) {
-      lines.push(h('div', { class: 'muted' }, KIND_LABEL[p.kind] ?? p.kind));
+      lines.push(h('div', { class: 'muted' }, KIND_KEYS[p.kind] ? t(KIND_KEYS[p.kind]) : p.kind));
       return lines;
     }
     const c = titles.get(county[id]);
     if (state.mode === EVOLUTION) {
-      if (c) lines.push(h('div', null, 'Comté : ', c.name));
+      if (c) lines.push(h('div', null, t('tip.county'), c.name));
       const info = frame?.info.get(county[id]);
       const holder = info?.holder ?? 0;
       lines.push(
-        h('div', null, `Titulaire en ${state.year} : `, holder ? (tl.holderNames.get(holder) || `#${holder}`) : 'aucun'),
+        h('div', null, t('tip.holderAt', { year: state.year }), holder ? (tl.holderNames.get(holder) || `#${holder}`) : t('tip.none')),
       );
       if (state.sub === SUB_REALMS) {
         if (info && info.ruler) {
           const ruler = tl.holderNames.get(info.ruler) || `#${info.ruler}`;
           const realm = titles.get(info.group)?.name || String(info.group);
-          lines.push(h('div', null, 'Souverain : ', `${ruler} (${realm})`));
+          lines.push(h('div', null, t('tip.sovereign'), `${ruler} (${realm})`));
         }
       } else if (info && info.group > 0) {
-        lines.push(h('div', null, 'Maison : ', tl.houseNames.get(info.group) || String(info.group)));
+        lines.push(h('div', null, t('tip.house'), tl.houseNames.get(info.group) || String(info.group)));
       }
       return lines;
     }
     if (c) {
-      lines.push(h('div', null, 'Comté : ', c.name));
-      if (c.holderName) lines.push(h('div', null, 'Titulaire : ', c.holderName));
+      lines.push(h('div', null, t('tip.county'), c.name));
+      if (c.holderName) lines.push(h('div', null, t('tip.holder'), c.holderName));
     }
     const g = modes[state.mode].grp[id];
     if (g !== INVISIBLE) {
-      lines.push(h('div', null, `${MODE_BY_KEY[state.mode].unit} : `, data.groupName(state.mode, g)));
+      lines.push(h('div', null, `${t(MODE_BY_KEY[state.mode].unit)} : `, data.groupName(state.mode, g)));
     }
     return lines;
   }
@@ -851,8 +946,8 @@ function buildMap(data, modeKey) {
   }
 
   function captionOf(key) {
-    if (key === EVOLUTION && state.sub === SUB_REALMS) return REALMS_CAPTION;
-    return MODE_BY_KEY[key].caption;
+    if (key === EVOLUTION && state.sub === SUB_REALMS) return t('realms.caption');
+    return modeCaption(MODE_BY_KEY[key]);
   }
 
   // Slider and playback repaints are coalesced: one per animation frame, always for the latest year.
@@ -879,7 +974,7 @@ function buildMap(data, modeKey) {
   function stopPlay() {
     if (playTimer) clearInterval(playTimer);
     playTimer = 0;
-    playBtn.textContent = '▶ Lecture';
+    playBtn.textContent = t('play.play');
   }
 
   function togglePlay() {
@@ -888,7 +983,7 @@ function buildMap(data, modeKey) {
       return;
     }
     if (state.year >= maxYear) setYear(minYear);
-    playBtn.textContent = '❚❚ Pause';
+    playBtn.textContent = t('play.pause');
     playTimer = setInterval(() => {
       if (!wrapper.isConnected) {
         stopPlay();
@@ -916,7 +1011,7 @@ function buildMap(data, modeKey) {
     } else {
       showOverlay(getOverlay(key));
     }
-    caption.textContent = `${captionOf(key)} ${HINT}`;
+    caption.textContent = `${captionOf(key)} ${t('hint')}`;
   }
 
   // Évolution grouping: realms (reconstructed) or houses. Repaints at once when Évolution is shown.
@@ -931,7 +1026,7 @@ function buildMap(data, modeKey) {
     if (state.mode === EVOLUTION) {
       computeFrame();
       legend.replaceChildren(...timelineLegendItems());
-      caption.textContent = `${captionOf(state.mode)} ${HINT}`;
+      caption.textContent = `${captionOf(state.mode)} ${t('hint')}`;
     }
   }
 
@@ -1057,43 +1152,43 @@ function legendSection(data, key) {
   });
   const rest = ranked.length - rows.length;
   return section(
-    'Légende',
-    wikitable(['Couleur', mode.unit, 'Comtés'], rows, { className: 'map-legend-table' }),
-    rest > 0 ? h('p', { class: 'muted' }, `et ${rest} autres`) : null,
+    t('legend.title'),
+    wikitable([t('legend.colour'), t(mode.unit), t('legend.counties')], rows, { className: 'map-legend-table' }),
+    rest > 0 ? h('p', { class: 'muted' }, t('legend.others', { n: rest })) : null,
   );
 }
 
 // Links to every map page except the current one.
 function otherMapsSection(current) {
   const items = MODES.filter((mode) => mode.key !== current.key).map((mode) =>
-    h('li', null, h('a', { href: mode.hash }, mode.title)),
+    h('li', null, h('a', { href: mode.hash }, modeTitle(mode))),
   );
-  return section('Autres cartes', h('ul', null, items));
+  return section(t('nav.otherMaps'), h('ul', null, items));
 }
 
 export async function render(root, params = {}) {
   const mode = MODE_BY_KEY[params.mode] ?? MODES[0];
-  document.title = `${mode.title} — Chronique`;
+  document.title = `${modeTitle(mode)} — ${t('page.suffix')}`;
   const assetsPromise = loadAssets().then(
     (value) => ({ value }),
     (error) => ({ error }),
   );
   const tables = await loadTables(mode.key);
   const assets = await assetsPromise;
-  const lead = h('div', null, h('p', null, mode.lead));
+  const lead = h('div', null, h('p', null, modeLead(mode)));
   const others = otherMapsSection(mode);
 
   if (assets.error) {
     console.error(assets.error);
-    root.append(article(mode.title, { lead }, section('Carte', assetsNotice(assets.error)), others));
+    root.append(article(modeTitle(mode), { lead }, section(t('section.map'), assetsNotice(assets.error)), others));
     return;
   }
   if (tables.missing) {
-    root.append(article(mode.title, { lead }, section('Carte', tablesNotice(tables.detail)), others));
+    root.append(article(modeTitle(mode), { lead }, section(t('section.map'), tablesNotice(tables.detail)), others));
     return;
   }
 
   const data = buildModel(assets.value, tables);
   const legend = mode.key === EVOLUTION ? null : legendSection(data, mode.key);
-  root.append(article(mode.title, { lead }, section('Carte', buildMap(data, mode.key)), legend, others));
+  root.append(article(modeTitle(mode), { lead }, section(t('section.map'), buildMap(data, mode.key)), legend, others));
 }

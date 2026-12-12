@@ -1,6 +1,32 @@
 import './locator.css';
 import { query } from '../core/db.js';
 import { h } from '../core/ui.js';
+import { makeT } from '../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    'caption.controlled': 'Territoire contrôlé',
+    'caption.jure': 'Territoire de jure',
+    'control.zoomIn': 'Zoom avant',
+    'control.zoomOut': 'Zoom arrière',
+    'control.reset': 'Vue initiale',
+    'control.enlarge': 'Agrandir la carte',
+    'hint': 'Ctrl + molette pour zoomer',
+    'modal.close': 'Fermer',
+    'modal.label': 'Carte agrandie',
+  },
+  en: {
+    'caption.controlled': 'Controlled territory',
+    'caption.jure': 'De jure territory',
+    'control.zoomIn': 'Zoom in',
+    'control.zoomOut': 'Zoom out',
+    'control.reset': 'Initial view',
+    'control.enlarge': 'Enlarge the map',
+    'hint': 'Ctrl + scroll to zoom',
+    'modal.close': 'Close',
+    'modal.label': 'Enlarged map',
+  },
+});
 
 // Locator maps ("carte de localisation") for infoboxes, in Wikipedia's style.
 // Reads the same province raster as the world map (ids: R + 256 G) and the
@@ -340,7 +366,7 @@ export function locatorMap(titleId, opts) {
         points: [],
         expandable: true,
       });
-      caption.textContent = view.controlled ? 'Territoire contrôlé' : 'Territoire de jure';
+      caption.textContent = view.controlled ? t('caption.controlled') : t('caption.jure');
     })
     .catch((err) => dropFigure(figure, err?.message ?? err));
 
@@ -732,16 +758,16 @@ function makeInteractive(canvas, wrap, opts) {
   const controls = h(
     'div',
     { class: 'locator-controls' },
-    button('+', 'Zoom avant', () => zoomAt(0.5, 0.5, ZOOM_STEP)),
-    button('−', 'Zoom arrière', () => zoomAt(0.5, 0.5, 1 / ZOOM_STEP)),
-    button('⟲', 'Vue initiale', () => {
+    button('+', t('control.zoomIn'), () => zoomAt(0.5, 0.5, ZOOM_STEP)),
+    button('−', t('control.zoomOut'), () => zoomAt(0.5, 0.5, 1 / ZOOM_STEP)),
+    button('⟲', t('control.reset'), () => {
       view = { ...initial };
       schedule();
       changed();
     }),
-    ...(expandable ? [button('⛶', 'Agrandir la carte', () => openModal(opts, view))] : []),
+    ...(expandable ? [button('⛶', t('control.enlarge'), () => openModal(opts, view))] : []),
   );
-  const hint = h('div', { class: 'locator-hint', role: 'status' }, 'Ctrl + molette pour zoomer');
+  const hint = h('div', { class: 'locator-hint', role: 'status' }, t('hint'));
   wrap.append(controls);
   if (!wheelZoom) wrap.append(hint);
 
@@ -780,12 +806,12 @@ function openModal(opts, view) {
   const wrap = h('div', { class: 'locator-map' }, canvas);
   const closeBtn = h(
     'button',
-    { type: 'button', class: 'locator-btn', 'aria-label': 'Fermer', title: 'Fermer', onclick: () => close() },
+    { type: 'button', class: 'locator-btn', 'aria-label': t('modal.close'), title: t('modal.close'), onclick: () => close() },
     '×',
   );
   const panel = h(
     'div',
-    { class: 'locator-modal-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Carte agrandie' },
+    { class: 'locator-modal-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('modal.label') },
     h('div', { class: 'locator-modal-head' }, closeBtn),
     wrap,
   );

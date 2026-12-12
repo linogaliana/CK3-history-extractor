@@ -1,0 +1,140 @@
+/* AI provider card of the settings page (llm.js). Field and button base styles come from saves.css. */
+.llm-card {
+  max-width: 48em;
+  margin: 0.8em 0;
+  padding: 1em 1.2em;
+  border: 1px solid #a2a9b1;
+  border-radius: 4px;
+  background: #f8f9fa;
+}
+
+.llm-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-bottom: 0.6em;
+}
+
+.llm-card-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 1em;
+  font-weight: bold;
+  color: #202122;
+}
+
+/* Status pill: neutral by default, green when connected, red when the test failed. */
+.llm-badge {
+  display: inline-block;
+  padding: 0.15em 0.7em;
+  border: 1px solid #c8ccd1;
+  border-radius: 999px;
+  background: #eaecf0;
+  color: #3a3f44;
+  font-size: 0.85em;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.llm-badge-success {
+  border-color: #a7d7b3;
+  background: #e7f5ea;
+  color: #14532d;
+}
+
+.llm-badge-failure {
+  border-color: #f0b4b4;
+  background: #fde8e8;
+  color: #8b1a1a;
+}
+
+/* One field: label on the left and control on the right on wide screens, stacked on narrow ones. */
+.llm-row {
+  display: grid;
+  gap: 0.3em 1em;
+  align-items: center;
+  margin: 0.6em 0;
+}
+
+.llm-row[hidden] {
+  display: none;
+}
+
+@media (min-width: 40em) {
+  .llm-row {
+    grid-template-columns: 11em minmax(0, 1fr);
+  }
+}
+
+.llm-label {
+  font-weight: bold;
+  color: #202122;
+}
+
+.llm-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  min-width: 0;
+}
+
+.llm-control .saves-input {
+  flex: 1 1 14em;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.llm-toggle {
+  padding: 0.2em 0.6em;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #fff;
+  color: #202122;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.llm-toggle:hover {
+  background: #eaecf0;
+}
+
+.llm-card .saves-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.llm-saved-model {
+  font-family: monospace;
+  word-break: break-all;
+}
+
+.llm-hint {
+  margin: 0.3em 0 0;
+  font-size: 0.9em;
+}
+
+.llm-error {
+  margin: 0.4em 0 0;
+  color: #b32424;
+}
+
+.llm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8em;
+  margin-top: 0.8em;
+}
+
+.llm-saved {
+  color: #14532d;
+}
+
+.llm-note {
+  margin: 0.9em 0 0;
+  font-size: 0.85em;
+}

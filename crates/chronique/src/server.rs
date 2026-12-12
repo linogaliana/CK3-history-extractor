@@ -13,8 +13,9 @@ use serde_json::{json, Map, Value};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::discovery;
+use crate::folder_picker::{self, PickError};
 use crate::game::Game;
-use crate::state::{ApiError, AppState, GamePatch, LANGUAGES};
+use crate::state::{write_json_atomic, ApiError, AppState, GamePatch, LANGUAGES};
 
 /// Nombre de ports consécutifs essayés si le port préféré est occupé.
 const PORT_ATTEMPTS: u16 = 21;
@@ -22,6 +23,8 @@ const PORT_ATTEMPTS: u16 = 21;
 const WORKERS: usize = 4;
 /// Taille maximale d'un corps de requête JSON.
 const MAX_BODY: usize = 64 * 1024;
+/// Types de biographies acceptés par `POST /api/bios`.
+const BIO_KINDS: [&str; 1] = ["character"];
 
 /// Corps de réponse : flux d'octets de taille connue.
 type Body = Box<dyn Read + Send>;
@@ -358,7 +361,9 @@ fn dispatch_api(
             let body = read_body(request)?;
             settings_update(state, &body)
         }
-        (_, ["status"] | ["job"] | ["saves"] | ["extract"] | ["assets"] | ["campaigns", "activate"] | ["settings"]) => {
+        (Method::Post, ["bios"]) => bios_save(state, request),
+        (Method::Post, ["pick-folder"]) => pick_folder_route(request),
+        (_, ["status"] | ["job"] | ["saves"] | ["extract"] | ["assets"] | ["campaigns", "activate"] | ["settings"] | ["bios"] | ["pick-folder"]) => {
             Err(ApiError::method_not_allowed())
         }
         _ => Err(ApiError::not_found("Route API inconnue.")),
@@ -413,6 +418,88 @@ fn settings_update(state: &AppState, body: &Value) -> Result<(u16, Value), ApiEr
         .apply_settings(language, &patches)
         .map_err(ApiError::internal)?;
     Ok((200, state.status_json()))
+}
+
+/// `POST /api/bios` : enregistre une biographie générée par IA dans
+/// `campagnes/<nom>/data/bios/<jeu>/<type>/<id>.json` (campagne active).
+fn bios_save(state: &AppState, request: &mut Request) -> Result<(u16, Value), ApiError> {
+    let body = read_body(request)?;
+    let (game, kind, id, bio) = parse_bio_payload(&body)?;
+    let campaign = state
+        .active_campaign()
+        .ok_or_else(|| ApiError::conflict("Aucune campagne active."))?;
+    let path = state
+        .campaign_data_dir(&campaign)
+        .join("bios")
+        .join(game.key())
+        .join(kind)
+        .join(format!("{id}.json"));
+    write_json_atomic(&path, bio).map_err(ApiError::internal)?;
+    Ok((200, json!({ "ok": true })))
+}
+
+/// `POST /api/pick-folder` : ouvre le sélecteur de dossier natif et renvoie
+/// `{ "path": ... }` (`null` si annulé). Ne modifie aucun réglage : le front envoie
+/// ensuite le chemin via `POST /api/settings`. La boîte de dialogue bloque le thread
+/// de travail tant qu'elle est ouverte ; les 4 threads du serveur gardent les autres
+/// requêtes servies.
+fn pick_folder_route(request: &mut Request) -> Result<(u16, Value), ApiError> {
+    let body = read_body(request)?;
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("Corps de requête invalide."))?;
+    // Un dossier initial qui n'existe pas est ignoré plutôt que refusé.
+    let initial = obj
+        .get("initial")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    let title = obj
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Choisir un dossier");
+
+    match folder_picker::pick_folder(initial.as_deref(), title) {
+        Ok(path) => Ok((200, json!({ "path": path.map(|p| p.display().to_string()) }))),
+        Err(PickError::Unsupported) => Err(ApiError {
+            status: 501,
+            message: PickError::Unsupported.to_string(),
+        }),
+        Err(e) => Err(ApiError::internal(e.to_string())),
+    }
+}
+
+/// Valide la charge utile de `POST /api/bios` : jeu, type, identifiant entier
+/// positif et biographie (objet JSON).
+fn parse_bio_payload(body: &Value) -> Result<(Game, &str, u64, &Map<String, Value>), ApiError> {
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("Corps de requête invalide."))?;
+    let game_key = obj
+        .get("game")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("Jeu manquant."))?;
+    let game = parse_game(game_key)?;
+    let kind = obj
+        .get("kind")
+        .and_then(Value::as_str)
+        .filter(|k| BIO_KINDS.contains(k))
+        .ok_or_else(|| {
+            ApiError::bad_request(format!("Type de biographie inconnu. Types acceptés : {}.", BIO_KINDS.join(", ")))
+        })?;
+    let id = obj
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| ApiError::bad_request("L'identifiant doit être un entier positif."))?;
+    let bio = obj
+        .get("bio")
+        .and_then(Value::as_object)
+        .ok_or_else(|| ApiError::bad_request("La biographie doit être un objet JSON."))?;
+    Ok((game, kind, id, bio))
 }
 
 /// Lit les réglages d'un jeu. Une clé absente ne change rien ; `null` ou `""`
@@ -503,4 +590,38 @@ fn bytes_reply(status: u16, content_type: &str, body: Vec<u8>, cache: &str) -> R
     let headers = vec![header("Content-Type", content_type), header("Cache-Control", cache)];
     let data: Body = Box::new(Cursor::new(body));
     Response::new(StatusCode(status), headers, data, Some(len), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bio_payload_accepts_valid_character() {
+        let body = json!({ "game": "ck3", "kind": "character", "id": 123, "bio": { "fr": "texte" } });
+        let (game, kind, id, bio) = parse_bio_payload(&body).expect("charge valide");
+        assert_eq!(game, Game::Ck3);
+        assert_eq!(kind, "character");
+        assert_eq!(id, 123);
+        assert!(bio.contains_key("fr"));
+    }
+
+    #[test]
+    fn bio_payload_rejects_invalid_fields() {
+        let base = json!({ "game": "ck3", "kind": "character", "id": 1, "bio": {} });
+        let cases = [
+            ("game", json!("hoi4")),
+            ("kind", json!("empire")),
+            ("id", json!(-1)),
+            ("id", json!("1")),
+            ("id", json!(1.5)),
+            ("bio", json!([])),
+        ];
+        for (field, value) in cases {
+            let mut body = base.clone();
+            body[field] = value;
+            let err = parse_bio_payload(&body).expect_err("doit être refusé");
+            assert_eq!(err.status, 400, "champ « {field} »");
+        }
+    }
 }
