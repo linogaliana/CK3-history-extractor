@@ -1,8 +1,8 @@
 import './map.css';
 import { query } from '../../core/db.js';
 import { h, link, article, section, loading, errorBox } from '../../core/ui.js';
-import { countryLink } from '../links.js';
-import { diplomaticClasses, opinionsOf, MISSING_DIPLOMACY } from '../diplomacy.js';
+import { countryLink, provinceLink } from '../links.js';
+import { diplomaticClasses, opinionsOf, attitudeLabel, MISSING_DIPLOMACY } from '../diplomacy.js';
 
 // Province ids fit in 16 bits.
 const N = 65536;
@@ -11,7 +11,7 @@ const LEAD =
   'Carte politique d’Europa Universalis IV : chaque province terrestre est colorée selon son propriétaire à l’année choisie. Le curseur et la lecture automatique parcourent le temps à partir de 1444. Le mode Diplomatie colore les pays selon leurs relations avec un pays sélectionné.';
 const CAPTION =
   'Propriétaires des provinces à l’année choisie : les terres sans propriétaire sont grises, les mers et les lacs sont bleus.';
-const HINT = 'Molette : zoom. Glisser : déplacement. Clic sur une province terrestre : ouvre sa fiche.';
+const HINT = 'Molette : zoom. Glisser : déplacement. Clic sur un pays : affiche ses relations en mode Diplomatie.';
 const DIPLO_CAPTION =
   'Relations avec le pays sélectionné à l’année choisie. Clic sur une province terrestre : sélectionne son propriétaire. Molette : zoom. Glisser : déplacement.';
 const MODE_LABEL = { politique: 'Politique', diplomatie: 'Diplomatie' };
@@ -40,6 +40,8 @@ const ZOOM_STEP = 1.25;
 const DRAG_THRESHOLD = 4;
 const LAND_NO_OWNER = [0xd6, 0xd6, 0xd6];
 const WATER = [0x8f, 0xb8, 0xd8];
+// Border of the hovered country: #d33 (CSS shorthand for #dd3333).
+const OUTLINE = [0xdd, 0x33, 0x33];
 const KIND_LABEL = { sea: 'Mer', lake: 'Lac' };
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 
@@ -48,6 +50,12 @@ function parseHex(hex) {
   if (!m) return null;
   const n = parseInt(m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Signed opinion for display: +45, -12, 0.
+function signed(v) {
+  const n = Math.round(v);
+  return `${n > 0 ? '+' : ''}${n}`;
 }
 
 // "Y.M.D" -> Y*10000 + M*100 + D, so that keys sort by date. A null date (initial owner) is -Infinity; NaN if malformed.
@@ -281,13 +289,17 @@ function buildPage(model, startMode) {
   const minYear = Math.min(MIN_YEAR, model.maxYear);
   // Diplomatic mode: mode 'politique' | 'diplomatie', sub 'relations' | 'opinion', selected = tag or null.
   // classes / opinions are the selected country's data (null when the tables are absent).
+  // province = the province clicked to select the country (shown as a link in the panel), or null.
+  // outlineTag = the country whose border is drawn on the overlay (the hovered one), or null.
   const state = {
     year: model.maxYear,
     owners: new Map(),
     hoverId: 0,
+    outlineTag: null,
     mode: startMode,
     sub: 'relations',
     selected: null,
+    province: null,
     classes: null,
     opinions: null,
     loaded: false,
@@ -299,6 +311,8 @@ function buildPage(model, startMode) {
   let drag = null;
   let dragMoved = false;
   let queued = 0;
+  let outlineQueued = 0;
+  let yearChanged = false;
   let playTimer = 0;
 
   // One visible canvas: the colours of each year are written as an ImageData, one pass over the pixels.
@@ -314,8 +328,27 @@ function buildPage(model, startMode) {
   const lut8 = new Uint8Array(N * 4);
   const lut32 = new Uint32Array(lut8.buffer);
 
+  // Overlay stacked exactly over the map (same size, same transform in apply()). It only holds the hovered
+  // country's border, so the main image is not repainted on hover. Ignores the pointer.
+  const overlay = h('canvas', {
+    class: 'eu4-map-canvas eu4-map-overlay',
+    width: String(W),
+    height: String(H),
+    style: `width:${W}px;height:${H}px`,
+    'aria-hidden': 'true',
+  });
+  const overlayCtx = overlay.getContext('2d');
+  const overlayImage = overlayCtx.createImageData(W, H);
+  const over32 = new Uint32Array(overlayImage.data.buffer);
+  // Little-endian RGBA packed as a Uint32 (the same layout as out32 and lut32).
+  const OUTLINE32 = ((255 << 24) | (OUTLINE[2] << 16) | (OUTLINE[1] << 8) | OUTLINE[0]) >>> 0;
+  // Scratch buffers for the outline: member[id] = 1 when the province belongs to the hovered country, edge[i] = 1
+  // for a pixel of that country touching another owner (or the map border).
+  const member = new Uint8Array(N);
+  const edge = new Uint8Array(W * H);
+
   const tooltip = h('div', { class: 'eu4-map-tooltip is-hidden', role: 'tooltip' });
-  const viewport = h('div', { class: 'eu4-map-viewport' }, canvas, tooltip);
+  const viewport = h('div', { class: 'eu4-map-viewport' }, canvas, overlay, tooltip);
   // Guided hint over the map (diplomatic mode, nothing selected). Its box ignores pointers, so clicks reach the canvas;
   // only the shortcut button takes them. It sits beside the viewport, not inside it, so its clicks never reach the map.
   const playerButton = h(
@@ -375,8 +408,11 @@ function buildPage(model, startMode) {
     view.y = sh <= vh ? (vh - sh) / 2 : Math.min(0, Math.max(vh - sh, view.y));
   }
 
+  // The overlay gets the same transform as the map canvas, so the two stay aligned.
   function apply() {
-    canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    const transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+    canvas.style.transform = transform;
+    overlay.style.transform = transform;
   }
 
   function zoomAt(px, py, factor) {
@@ -401,26 +437,122 @@ function buildPage(model, startMode) {
     return { id: ids[y * W + x], px, py };
   }
 
+  // Hides the tooltip only. The outline is kept: it follows the year (see paint()).
   function hideTip() {
     state.hoverId = 0;
     tooltip.classList.add('is-hidden');
   }
 
-  // "Nom — Pays" for land, "Nom — Mer" or "Nom — Lac" for water.
+  // Pointer left the map (or started a drag): tooltip and outline go.
+  function clearHover() {
+    hideTip();
+    setOutlineTag(null);
+  }
+
+  // Diplomatic mode, a country selected: the relation of a hovered country to the selected one, or null.
+  function relationText(tag) {
+    if (state.mode !== 'diplomatie' || state.selected === null) return null;
+    if (tag === state.selected) return 'Pays sélectionné';
+    const sel = countries.get(state.selected)?.name || state.selected;
+    if (state.sub === 'opinion') {
+      const entry = state.opinions?.get(tag);
+      if (!entry) return 'Pas de donnée d’opinion';
+      const attitude = entry.attitude ? ` (${attitudeLabel(entry.attitude)})` : '';
+      return `Opinion de ${sel} : ${signed(entry.opinion)}${attitude}`;
+    }
+    if (!state.classes) return null;
+    const cls = state.classes.get(tag);
+    if (cls === 'ally') return `Allié de ${sel}`;
+    if (cls === 'subject') return `Vassal ou suzerain de ${sel}`;
+    if (cls === 'rival') return `Rival de ${sel}`;
+    return `Aucune relation avec ${sel}`;
+  }
+
+  // Water: "Nom — Mer" or "Nom — Lac". Land: the country in bold, its relation (diplomatic mode), then the province in muted text.
   function tooltipNodes(id) {
     const p = provinces.get(id);
     const name = names.get(id) || `Province ${id}`;
     if (p.kind !== 'land') return [h('strong', null, name), ` — ${KIND_LABEL[p.kind]}`];
-    const owner = state.owners.get(id);
+    const owner = state.owners.get(id) ?? null;
     const country = owner ? countries.get(owner)?.name || owner : 'Sans propriétaire';
-    return [h('strong', null, name), ` — ${country}`];
+    const nodes = [h('div', { class: 'eu4-map-tip-country' }, h('strong', null, country))];
+    const relation = owner ? relationText(owner) : null;
+    if (relation) nodes.push(h('div', { class: 'eu4-map-tip-relation' }, relation));
+    nodes.push(h('div', { class: 'eu4-map-tip-sub' }, name));
+    return nodes;
+  }
+
+  // Outline: redraw only when the hovered country changes; null clears it.
+  function setOutlineTag(tag) {
+    const next = tag ?? null;
+    if (next === state.outlineTag) return;
+    state.outlineTag = next;
+    requestOutline();
+  }
+
+  function requestOutline() {
+    if (!outlineQueued) outlineQueued = requestAnimationFrame(paintOutline);
+  }
+
+  // Border of the hovered country on the overlay: a land pixel of the country that touches another owner (or the
+  // map border) is an edge; the outer edge and the ring just inside it are drawn, so the border is 2 pixels thick.
+  function paintOutline() {
+    outlineQueued = 0;
+    const tag = state.outlineTag;
+    if (!tag) {
+      overlayCtx.clearRect(0, 0, W, H);
+      return;
+    }
+    member.fill(0);
+    for (const [id, owner] of state.owners) {
+      if (owner === tag) member[id] = 1;
+    }
+    edge.fill(0);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!member[ids[i]]) continue;
+        if (
+          x === 0 ||
+          y === 0 ||
+          x === W - 1 ||
+          y === H - 1 ||
+          !member[ids[i - 1]] ||
+          !member[ids[i + 1]] ||
+          !member[ids[i - W]] ||
+          !member[ids[i + W]]
+        ) {
+          edge[i] = 1;
+        }
+      }
+    }
+    over32.fill(0);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!member[ids[i]]) continue;
+        if (
+          edge[i] ||
+          (x > 0 && edge[i - 1]) ||
+          (x < W - 1 && edge[i + 1]) ||
+          (y > 0 && edge[i - W]) ||
+          (y < H - 1 && edge[i + W])
+        ) {
+          over32[i] = OUTLINE32;
+        }
+      }
+    }
+    overlayCtx.putImageData(overlayImage, 0, 0);
   }
 
   function updateTip(hit) {
     if (!hit || !provinces.has(hit.id)) {
-      hideTip();
+      clearHover();
       return;
     }
+    // Sea, lake and unowned land have no country to outline.
+    const owner = provinces.get(hit.id).kind === 'land' ? (state.owners.get(hit.id) ?? null) : null;
+    setOutlineTag(owner);
     if (hit.id !== state.hoverId) {
       state.hoverId = hit.id;
       tooltip.replaceChildren(...tooltipNodes(hit.id));
@@ -505,6 +637,10 @@ function buildPage(model, startMode) {
     } else {
       const name = countries.get(state.selected)?.name || state.selected;
       nodes.push(h('p', null, h('b', null, name), ' — ', countryLink(state.selected, 'Voir la page du pays')));
+      if (state.province !== null) {
+        const provinceName = names.get(state.province) || `Province ${state.province}`;
+        nodes.push(h('p', null, 'Province : ', provinceLink(state.province, provinceName)));
+      }
       if (state.loaded) {
         const missing = state.sub === 'opinion' ? state.opinions === null : state.classes === null;
         if (missing) nodes.push(h('p', { class: 'muted' }, MISSING_DIPLOMACY));
@@ -515,8 +651,10 @@ function buildPage(model, startMode) {
   }
 
   // Loads the relations of a newly selected country; a stale load (another selection since) is dropped.
-  async function selectCountry(tag) {
+  // provinceId is the province clicked on the map (null when the country was picked from the guide or a legend).
+  async function selectCountry(tag, provinceId = null) {
     state.selected = tag;
+    state.province = provinceId;
     state.loaded = false;
     state.classes = null;
     state.opinions = null;
@@ -541,7 +679,7 @@ function buildPage(model, startMode) {
     subSeg.node.hidden = mode !== 'diplomatie';
     panel.hidden = mode !== 'diplomatie';
     caption.textContent = captionFor(mode);
-    hideTip();
+    clearHover();
     refreshPanel();
     requestPaint();
   }
@@ -570,6 +708,13 @@ function buildPage(model, startMode) {
     for (let i = 0; i < ids.length; i++) out32[i] = lut32[ids[i]];
     ctx.putImageData(image, 0, 0);
     refreshLegend();
+    // The owners changed with the year: the outline of the hovered country is recomputed from them.
+    if (yearChanged) {
+      yearChanged = false;
+      if (state.outlineTag) requestOutline();
+    }
+    // The tooltip text depends on the owners and on the selection: rebuilt while it is visible.
+    if (state.hoverId) tooltip.replaceChildren(...tooltipNodes(state.hoverId));
   }
 
   function setYear(year) {
@@ -577,6 +722,7 @@ function buildPage(model, startMode) {
     range.value = String(year);
     yearLabel.textContent = String(year);
     hideTip();
+    yearChanged = true;
     requestPaint();
   }
 
@@ -633,7 +779,7 @@ function buildPage(model, startMode) {
       if (!drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
         drag.moved = true;
         viewport.classList.add('is-dragging');
-        hideTip();
+        clearHover();
       }
       if (drag.moved) {
         view.x = drag.vx + dx;
@@ -656,9 +802,10 @@ function buildPage(model, startMode) {
   viewport.addEventListener('pointerup', endDrag);
   viewport.addEventListener('pointercancel', endDrag);
   viewport.addEventListener('pointerleave', () => {
-    if (!drag) hideTip();
+    if (!drag) clearHover();
   });
 
+  // A click on an owned land province selects its country in the diplomatic mode. Sea, lake and unowned land do nothing.
   viewport.addEventListener('click', (e) => {
     if (dragMoved) {
       dragMoved = false;
@@ -666,12 +813,10 @@ function buildPage(model, startMode) {
     }
     const hit = pick(e.clientX, e.clientY);
     if (!hit || provinces.get(hit.id)?.kind !== 'land') return;
-    if (state.mode === 'diplomatie') {
-      const owner = state.owners.get(hit.id);
-      if (owner) selectCountry(owner);
-      return;
-    }
-    window.location.hash = `#/eu4/province/${hit.id}`;
+    const owner = state.owners.get(hit.id);
+    if (!owner) return;
+    if (state.mode !== 'diplomatie') setMode('diplomatie');
+    selectCountry(owner, hit.id);
   });
 
   // The viewport has no size until it is attached: the view is fitted on the first real size.

@@ -47,6 +47,11 @@
   transform-origin: 0 0;
 }
 
+/* Hover outline of the country: stacked over the map canvas, transparent except the border, never takes the pointer. */
+.eu4-map-overlay {
+  pointer-events: none;
+}
+
 .eu4-map-tooltip {
   position: absolute;
   z-index: 2;
@@ -60,6 +65,15 @@
 
 .eu4-map-tooltip.is-hidden {
   display: none;
+}
+
+.eu4-map-tip-relation {
+  color: #202122;
+}
+
+.eu4-map-tip-sub {
+  font-size: 0.85em;
+  color: #72777d;
 }
 
 .eu4-map-caption {
