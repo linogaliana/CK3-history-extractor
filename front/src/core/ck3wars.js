@@ -7,6 +7,20 @@
 import { query, sqlId } from './db.js';
 import { hasGame } from './games.js';
 import { parseJson } from './ui.js';
+import { lang, makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    character_fallback: 'Personnage {id}',
+    title_fallback: 'Titre {id}',
+    war_default_name: 'Guerre de {attacker} contre {defender}',
+  },
+  en: {
+    character_fallback: 'Character {id}',
+    title_fallback: 'Title {id}',
+    war_default_name: 'War of {attacker} against {defender}',
+  },
+});
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const START_TYPES = new Set(['guerre offensive', 'guerre défensive']);
@@ -18,46 +32,83 @@ const NO_ALLIES = { attacker: [], defender: [] };
 // unfinished war (an independence war of 1419, say) would collect the battles of much later wars between its sides.
 const MAX_UNENDED_YEARS = 10;
 
-// French labels of the casus belli keys: war memories (war_memory_cb_*) and wars in progress (cb_type).
+// Labels of the casus belli keys, per language: war memories (war_memory_cb_*) and wars in progress (cb_type).
 const CB_LABELS = {
-  war_memory_cb_conquest: 'Conquête',
-  war_memory_cb_tyranny: 'Tyrannie',
-  war_memory_cb_holy_war: 'Guerre sainte',
-  war_memory_cb_claim: 'Revendication',
-  war_memory_cb_peasant: 'Révolte paysanne',
-  war_memory_cb_liberty: 'Faction pour la liberté',
-  war_memory_cb_fallback: 'Autre',
-  war_memory_cb_populist: 'Révolte populiste',
-  war_memory_cb_artifact: 'Artefact',
-  war_memory_cb_invasion: 'Invasion',
-  war_memory_cb_vassalization: 'Vassalisation',
-  war_memory_cb_ghw: 'Grande guerre sainte',
-  war_memory_cb_independence: 'Indépendance',
-  war_memory_cb_fracture: 'Fracture du royaume',
-  war_memory_cb_de_jure: 'Revendication de jure',
-  war_memory_cb_expel: 'Expulsion',
-  war_memory_cb_regent: 'Régence',
-  war_memory_cb_border: 'Conflit frontalier',
-  county_conquest_cb: 'Conquête comtale',
-  county_struggle_cb: 'Lutte comtale',
-  minor_religious_war: 'Guerre sainte (comté)',
-  religious_war: 'Guerre sainte (duché)',
-  major_religious_war: 'Guerre sainte (royaume)',
-  refused_liege_demand_war: 'Refus d’une exigence du suzerain',
-  peasant_war: 'Révolte paysanne',
-  artifact_war: 'Artefact',
-  claimant_faction_war: 'Faction de prétendant',
-  reclaim_relic_artifact_war: 'Reconquête d’une relique',
-  populist_war: 'Révolte populiste',
-  war_memory_cb_county_struggle: 'Lutte comtale',
-  liberty_faction_war: 'Faction pour la liberté',
-  independence_faction_war: 'Faction pour l’indépendance',
+  fr: {
+    war_memory_cb_conquest: 'Conquête',
+    war_memory_cb_tyranny: 'Tyrannie',
+    war_memory_cb_holy_war: 'Guerre sainte',
+    war_memory_cb_claim: 'Revendication',
+    war_memory_cb_peasant: 'Révolte paysanne',
+    war_memory_cb_liberty: 'Faction pour la liberté',
+    war_memory_cb_fallback: 'Autre',
+    war_memory_cb_populist: 'Révolte populiste',
+    war_memory_cb_artifact: 'Artefact',
+    war_memory_cb_invasion: 'Invasion',
+    war_memory_cb_vassalization: 'Vassalisation',
+    war_memory_cb_ghw: 'Grande guerre sainte',
+    war_memory_cb_independence: 'Indépendance',
+    war_memory_cb_fracture: 'Fracture du royaume',
+    war_memory_cb_de_jure: 'Revendication de jure',
+    war_memory_cb_expel: 'Expulsion',
+    war_memory_cb_regent: 'Régence',
+    war_memory_cb_border: 'Conflit frontalier',
+    county_conquest_cb: 'Conquête comtale',
+    county_struggle_cb: 'Lutte comtale',
+    minor_religious_war: 'Guerre sainte (comté)',
+    religious_war: 'Guerre sainte (duché)',
+    major_religious_war: 'Guerre sainte (royaume)',
+    refused_liege_demand_war: 'Refus d’une exigence du suzerain',
+    peasant_war: 'Révolte paysanne',
+    artifact_war: 'Artefact',
+    claimant_faction_war: 'Faction de prétendant',
+    reclaim_relic_artifact_war: 'Reconquête d’une relique',
+    populist_war: 'Révolte populiste',
+    war_memory_cb_county_struggle: 'Lutte comtale',
+    liberty_faction_war: 'Faction pour la liberté',
+    independence_faction_war: 'Faction pour l’indépendance',
+  },
+  en: {
+    war_memory_cb_conquest: 'Conquest',
+    war_memory_cb_tyranny: 'Tyranny',
+    war_memory_cb_holy_war: 'Holy war',
+    war_memory_cb_claim: 'Claim',
+    war_memory_cb_peasant: 'Peasant revolt',
+    war_memory_cb_liberty: 'Liberty faction',
+    war_memory_cb_fallback: 'Other',
+    war_memory_cb_populist: 'Populist revolt',
+    war_memory_cb_artifact: 'Artifact',
+    war_memory_cb_invasion: 'Invasion',
+    war_memory_cb_vassalization: 'Vassalization',
+    war_memory_cb_ghw: 'Great Holy War',
+    war_memory_cb_independence: 'Independence',
+    war_memory_cb_fracture: 'Fracture of the kingdom',
+    war_memory_cb_de_jure: 'De jure claim',
+    war_memory_cb_expel: 'Expulsion',
+    war_memory_cb_regent: 'Regency',
+    war_memory_cb_border: 'Border conflict',
+    county_conquest_cb: 'County conquest',
+    county_struggle_cb: 'County struggle',
+    minor_religious_war: 'Holy war (county)',
+    religious_war: 'Holy war (duchy)',
+    major_religious_war: 'Holy war (kingdom)',
+    refused_liege_demand_war: 'Refusal of a liege demand',
+    peasant_war: 'Peasant revolt',
+    artifact_war: 'Artifact',
+    claimant_faction_war: 'Claimant faction',
+    reclaim_relic_artifact_war: 'Reclaiming a relic',
+    populist_war: 'Populist revolt',
+    war_memory_cb_county_struggle: 'County struggle',
+    liberty_faction_war: 'Liberty faction',
+    independence_faction_war: 'Independence faction',
+  },
 };
 
-// French label of a casus belli key; unknown keys are read from their name.
+// Label of a casus belli key in the current language; unknown keys are read from their name.
 function cbLabel(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
-  if (Object.prototype.hasOwnProperty.call(CB_LABELS, raw)) return CB_LABELS[raw];
+  const labels = CB_LABELS[lang()] ?? CB_LABELS.fr;
+  if (Object.prototype.hasOwnProperty.call(labels, raw)) return labels[raw];
   const text = String(raw)
     .replace(/^war_memory_cb_/, '')
     .replace(/(_cb|_war)$/, '')
@@ -624,9 +675,9 @@ async function buildWars() {
   await loadNames('characters', characterIds, names);
   await loadNames('titles', titleIds, titleNames);
 
-  const nameOf = (id) => names.get(id) ?? `Personnage ${id}`;
+  const nameOf = (id) => names.get(id) ?? t('character_fallback', { id });
   const person = (id) => ({ id, name: nameOf(id) });
-  const titleOf = (id) => ({ id, name: titleNames.get(id) ?? `Titre ${id}` });
+  const titleOf = (id) => ({ id, name: titleNames.get(id) ?? t('title_fallback', { id }) });
   const sideOf = (list) => list.map((p) => ({ ...person(p.id), date: p.date ?? null }));
   const battleOf = (b) => ({
     date: b.date,
@@ -646,7 +697,7 @@ async function buildWars() {
     };
     return {
       id: war.id,
-      name: war.name || `Guerre de ${attacker.name} contre ${defender.name}`,
+      name: war.name || t('war_default_name', { attacker: attacker.name, defender: defender.name }),
       active: war.active,
       start_date: war.start_date,
       end_date: war.end_date,

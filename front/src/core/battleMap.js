@@ -1,6 +1,54 @@
 import './battleMap.css';
 import { query } from './db.js';
 import { h, ckDate } from './ui.js';
+import { makeT, fmtNum } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    hint: 'Molette : zoom. Glisser : déplacement. Flèches : déplacement, + et − : zoom. Survol : détail. Clic sur un repère : sélectionne la bataille.',
+    canvas_label: 'Carte des batailles. Flèches : déplacement ; plus et moins : zoom.',
+    zoom_out: 'Zoom arrière',
+    zoom_in: 'Zoom avant',
+    zoom_group: 'Zoom',
+    reset: 'Réinitialiser',
+    battle_default: 'Bataille',
+    tip_losses: 'Pertes : {losses}',
+    tip_winner: 'Vainqueur : {winner}',
+    winner_attackers: 'attaquants',
+    winner_defenders: 'défenseurs',
+    winner_unknown: 'inconnu',
+    losses_unknown: 'inconnues',
+    unavailable: 'Carte indisponible (lancez {script})',
+    legend_attackers: 'Attaquants',
+    legend_defenders: 'Défenseurs',
+    legend_attacker_win: 'Victoire attaquante',
+    legend_defender_win: 'Victoire défensive',
+    legend_unknown: 'Issue inconnue',
+    legend_size: 'Taille : pertes',
+  },
+  en: {
+    hint: 'Mouse wheel: zoom. Drag: pan. Arrow keys: pan; + and −: zoom. Hover: details. Click a marker: select the battle.',
+    canvas_label: 'Battle map. Arrow keys: pan; plus and minus: zoom.',
+    zoom_out: 'Zoom out',
+    zoom_in: 'Zoom in',
+    zoom_group: 'Zoom',
+    reset: 'Reset',
+    battle_default: 'Battle',
+    tip_losses: 'Losses: {losses}',
+    tip_winner: 'Winner: {winner}',
+    winner_attackers: 'attackers',
+    winner_defenders: 'defenders',
+    winner_unknown: 'unknown',
+    losses_unknown: 'unknown',
+    unavailable: 'Map unavailable (run {script})',
+    legend_attackers: 'Attackers',
+    legend_defenders: 'Defenders',
+    legend_attacker_win: 'Attacker victory',
+    legend_defender_win: 'Defender victory',
+    legend_unknown: 'Unknown outcome',
+    legend_size: 'Size: losses',
+  },
+});
 
 // Province ids fit in 16 bits.
 const N = 65536;
@@ -33,8 +81,6 @@ const KMAX = 12;
 const ZOOM_STEP = 1.25;
 const PAN_STEP = 40;
 const DRAG_THRESHOLD = 4;
-const HINT =
-  'Molette : zoom. Glisser : déplacement. Flèches : déplacement, + et − : zoom. Survol : détail. Clic sur un repère : sélectionne la bataille.';
 
 // ---------- Helpers ----------
 
@@ -267,31 +313,31 @@ function buildMarkers(battles, provinces) {
 }
 
 function winnerLabel(attackerWon) {
-  if (attackerWon === true) return 'attaquants';
-  if (attackerWon === false) return 'défenseurs';
-  return 'inconnu';
+  if (attackerWon === true) return t('winner_attackers');
+  if (attackerWon === false) return t('winner_defenders');
+  return t('winner_unknown');
 }
 
 function lossesLabel(losses) {
   const n = numberOrNull(losses);
-  return n === null ? 'inconnues' : n.toLocaleString('fr-FR');
+  return n === null ? t('losses_unknown') : fmtNum(n);
 }
 
 function tooltipNodes(marker) {
   const nodes = [];
   marker.items.forEach(({ battle }, i) => {
     if (i > 0) nodes.push(h('div', { class: 'battle-map-tip-sep' }));
-    nodes.push(h('strong', null, battle.label || 'Bataille'));
+    nodes.push(h('strong', null, battle.label || t('battle_default')));
     nodes.push(h('div', null, ckDate(battle.date)));
-    nodes.push(h('div', null, `Pertes : ${lossesLabel(battle.losses)}`));
-    nodes.push(h('div', null, `Vainqueur : ${winnerLabel(outcomeOf(battle))}`));
+    nodes.push(h('div', null, t('tip_losses', { losses: lossesLabel(battle.losses) })));
+    nodes.push(h('div', null, t('tip_winner', { winner: winnerLabel(outcomeOf(battle)) })));
   });
   return nodes;
 }
 
 function unavailable(game) {
   const script = (GAMES[game] ?? GAMES.eu4).script;
-  return h('p', { class: 'muted battle-map-unavailable' }, `Carte indisponible (lancez ${script})`);
+  return h('p', { class: 'muted battle-map-unavailable' }, t('unavailable', { script }));
 }
 
 function buildLegend() {
@@ -300,12 +346,12 @@ function buildLegend() {
   return h(
     'ul',
     { class: 'battle-map-legend' },
-    h('li', null, swatch(ATTACKER), 'Attaquants'),
-    h('li', null, swatch(DEFENDER), 'Défenseurs'),
-    h('li', null, dot(ATTACKER), 'Victoire attaquante'),
-    h('li', null, dot(DEFENDER), 'Victoire défensive'),
-    h('li', null, dot(UNKNOWN), 'Issue inconnue'),
-    h('li', null, 'Taille : pertes'),
+    h('li', null, swatch(ATTACKER), t('legend_attackers')),
+    h('li', null, swatch(DEFENDER), t('legend_defenders')),
+    h('li', null, dot(ATTACKER), t('legend_attacker_win')),
+    h('li', null, dot(DEFENDER), t('legend_defender_win')),
+    h('li', null, dot(UNKNOWN), t('legend_unknown')),
+    h('li', null, t('legend_size')),
   );
 }
 
@@ -328,34 +374,40 @@ function buildFigure({ base, W, H, markers }) {
   const canvas = h('canvas', {
     class: 'battle-map-canvas',
     tabindex: '0',
-    'aria-label': 'Carte des batailles. Flèches : déplacement ; plus et moins : zoom.',
+    'aria-label': t('canvas_label'),
   });
   const ctx = canvas.getContext('2d');
   const tooltip = h('div', { class: 'battle-map-tooltip is-hidden', role: 'tooltip' });
   const viewport = h('div', { class: 'battle-map-viewport' }, canvas, tooltip);
   const zoomOut = h(
     'button',
-    { type: 'button', class: 'battle-map-btn', 'aria-label': 'Zoom arrière', onclick: () => zoomCentre(1 / ZOOM_STEP) },
+    { type: 'button', class: 'battle-map-btn', 'aria-label': t('zoom_out'), onclick: () => zoomCentre(1 / ZOOM_STEP) },
     '−',
   );
   const zoomIn = h(
     'button',
-    { type: 'button', class: 'battle-map-btn', 'aria-label': 'Zoom avant', onclick: () => zoomCentre(ZOOM_STEP) },
+    { type: 'button', class: 'battle-map-btn', 'aria-label': t('zoom_in'), onclick: () => zoomCentre(ZOOM_STEP) },
     '+',
   );
   const reset = h(
     'button',
     { type: 'button', class: 'battle-map-btn', onclick: () => fitView() },
-    'Réinitialiser',
+    t('reset'),
   );
-  const toolbar = h('div', { class: 'battle-map-toolbar', role: 'group', 'aria-label': 'Zoom' }, zoomOut, zoomIn, reset);
+  const toolbar = h(
+    'div',
+    { class: 'battle-map-toolbar', role: 'group', 'aria-label': t('zoom_group') },
+    zoomOut,
+    zoomIn,
+    reset,
+  );
   const figure = h(
     'figure',
     { class: 'battle-map' },
     toolbar,
     viewport,
     buildLegend(),
-    h('p', { class: 'battle-map-hint muted' }, HINT),
+    h('p', { class: 'battle-map-hint muted' }, t('hint')),
   );
 
   // Map pixel -> canvas CSS pixel, and back.
