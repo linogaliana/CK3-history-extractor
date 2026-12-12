@@ -1,0 +1,20 @@
+[package]
+name = "chronique"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "chronique"
+path = "src/main.rs"
+
+[dependencies]
+tiny_http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true }
+clap_derive = { workspace = true }
+open = { workspace = true }
+image = { workspace = true }
+keyvalues-parser = { workspace = true }
+zip = { workspace = true }
