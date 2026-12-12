@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/paradox_core", "crates/ck3", "crates/eu4"]
+members = ["crates/paradox_core", "crates/ck3", "crates/eu4", "crates/chronique"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -22,3 +22,4 @@ clap_derive = "4.5.18"
 arrow-json = "60.2.0"
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "zstd"] }
 tempfile = "3.14.0"
+tiny_http = "0.12"

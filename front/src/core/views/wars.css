@@ -46,6 +46,12 @@
   white-space: nowrap;
 }
 
+.wars-table td.wars-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .wars-sort {
   background: none;
   border: 0;

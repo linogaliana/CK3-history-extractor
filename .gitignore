@@ -198,3 +198,7 @@ front/public/eu4flags/
 # front-end package manifest (the root *.json rule would ignore it)
 !front/package.json
 !front/package-lock.json
+# release packages (tools/package_release.py)
+release/
+# local test home of the launcher
+.test-home/

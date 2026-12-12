@@ -15,7 +15,10 @@ use paradox_core::types;
 
 /// A submodule that handles save file parsing
 mod parser;
-use parser::{process_section, GameState, SaveFile};
+
+/// A submodule that catches parsing panics on unknown save formats and reports them
+mod tolerance;
+use parser::{process_section, GameState, SaveFile, SaveFileError};
 
 /// A submodule that provides [GameObjectDerived](crate::structures::GameObjectDerived) objects which are serialized and rendered into HTML.
 /// You can think of them like frontend DB view objects into parsed save files.
@@ -127,7 +130,17 @@ fn main() {
     }
     localizer.resolve();
     //initialize the save file
-    let save = SaveFile::open(args.filename.as_str()).unwrap();
+    let save = match SaveFile::open(args.filename.as_str()) {
+        Ok(save) => save,
+        Err(SaveFileError::BinaryFormat) => {
+            eprintln!("{}", SaveFileError::BinaryFormat);
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("cannot open {}: {:?}", args.filename, e);
+            std::process::exit(1);
+        }
+    };
     // the bookmark date is the game's start date, a top level scalar that the section iterator skips
     let bookmark_date = save
         .top_level_scalars()
@@ -155,11 +168,17 @@ fn main() {
     let mut players: Vec<Player> = Vec::new();
     let progress_bar = ProgressBar::new(save.len() as u64);
     progress_bar.set_style(bar_style.clone());
-    for mut i in progress_bar.wrap_iter(save.into_iter()) {
-        progress_bar.set_message(i.get_name().to_owned());
-        process_section(&mut i, &mut game_state, &mut players);
-    }
+    tolerance::with_quiet_hook(|| {
+        for mut i in progress_bar.wrap_iter(save.into_iter()) {
+            progress_bar.set_message(i.get_name().to_owned());
+            let context = format!("section {}", i.get_name());
+            tolerance::guard(&context, || {
+                process_section(&mut i, &mut game_state, &mut players);
+            });
+        }
+    });
     progress_bar.finish_with_message("Save parsing complete");
+    tolerance::print_report();
     // needs the titles of the save, so it runs after the save sections are processed
     game_state.add_landed_title_data(barony_provinces, title_colors);
     // living characters only know their liege from the liege side of the vassal contracts, which are resolved by now

@@ -20,7 +20,7 @@ const KIND_LABEL = {
 };
 
 // Ruler display name: the regnal name when the save has one, else the plain name.
-function rulerName(r) {
+export function rulerName(r) {
   return r.monarch_name || r.name || '—';
 }
 

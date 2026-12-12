@@ -16,6 +16,15 @@ const ARCHIVE_HEADER: &[u8; 4] = b"PK\x03\x04";
 /// The zip entry of a save that holds the game state.
 const GAMESTATE_ENTRY: &str = "gamestate";
 
+/// The header of a binary EU4 save.
+const EU4_BINARY_HEADER: &[u8] = b"EU4bin";
+
+/// The number of leading bytes searched for a NUL byte to detect binary content.
+const BINARY_SCAN_LENGTH: usize = 4096;
+
+/// The message shown when a binary (ironman) save is opened.
+const BINARY_FORMAT_MESSAGE: &str = "Cette sauvegarde est au format binaire (ironman). Seules les sauvegardes en texte sont prises en charge : pour CK3, rechargez-la en mode debug (-debug_mode) puis sauvegardez ; pour EU4, utilisez une partie non ironman.";
+
 /// Windows-1252 characters for the bytes 0x80..=0x9F.
 /// The undefined bytes 0x81, 0x8D, 0x8F, 0x90 and 0x9D map to the control characters of the same value.
 const WINDOWS_1252_HIGH: [char; 32] = [
@@ -52,6 +61,36 @@ fn contains_archive_header(bytes: &[u8]) -> bool {
         .any(|window| window == &ARCHIVE_HEADER[..])
 }
 
+/// Returns true if the file starts with a CK3 `SAV` header whose type flags binary encoding.
+/// The header is `SAV`, two digits for the version and two hex digits for the type.
+/// Bit 0 of the type is set for binary saves.
+fn has_binary_ck3_header(bytes: &[u8]) -> bool {
+    let Some(header) = bytes.get(..7) else {
+        return false;
+    };
+    if !header.starts_with(b"SAV")
+        || !header[3..5].iter().all(u8::is_ascii_digit)
+        || !header[5..7].iter().all(u8::is_ascii_hexdigit)
+    {
+        return false;
+    }
+    match u8::from_str_radix(std::str::from_utf8(&header[5..7]).unwrap_or(""), 16) {
+        Ok(kind) => kind & 1 == 1,
+        Err(_) => false,
+    }
+}
+
+/// Returns true if the decoded content of a save is binary.
+/// Binary content starts with the `EU4bin` header, or has a NUL byte near the start.
+/// Text saves never contain NUL bytes.
+fn has_binary_content(bytes: &[u8]) -> bool {
+    if bytes.starts_with(EU4_BINARY_HEADER) {
+        return true;
+    }
+    let scanned = &bytes[..bytes.len().min(BINARY_SCAN_LENGTH)];
+    scanned.contains(&0)
+}
+
 /// Reads one entry of a zip archive and returns its raw bytes.
 /// With no entry name, the `gamestate` entry is read, or the first entry if there is none.
 fn read_zip_entry(bytes: Vec<u8>, entry: Option<&str>) -> Result<Vec<u8>, SaveFileError> {
@@ -82,6 +121,8 @@ pub enum SaveFileError {
     IoError(std::io::Error),
     ParseError(&'static str),
     DecompressionError(ZipError),
+    /// The save is binary encoded (ironman), only text saves are supported.
+    BinaryFormat,
 }
 
 impl Debug for SaveFileError {
@@ -90,6 +131,16 @@ impl Debug for SaveFileError {
             SaveFileError::IoError(e) => write!(f, "IO error: {}", e),
             SaveFileError::ParseError(s) => write!(f, "Parse error: {}", s),
             SaveFileError::DecompressionError(e) => write!(f, "Decompression error: {}", e),
+            SaveFileError::BinaryFormat => write!(f, "{}", BINARY_FORMAT_MESSAGE),
+        }
+    }
+}
+
+impl std::fmt::Display for SaveFileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SaveFileError::BinaryFormat => write!(f, "{}", BINARY_FORMAT_MESSAGE),
+            _ => write!(f, "{:?}", self),
         }
     }
 }
@@ -154,11 +205,19 @@ impl SaveFile {
     /// `entry` selects the zip entry to read, `None` means the default entry.
     fn load(filename: &str, entry: Option<&str>) -> Result<SaveFile, SaveFileError> {
         let bytes = fs::read(filename).map_err(SaveFileError::IoError)?;
-        let contents = if entry.is_some() || contains_archive_header(&bytes) {
-            decode_save_bytes(read_zip_entry(bytes, entry)?)
+        // A CK3 header is checked on the raw file, before any zip extraction.
+        if has_binary_ck3_header(&bytes) {
+            return Err(SaveFileError::BinaryFormat);
+        }
+        let content_bytes = if entry.is_some() || contains_archive_header(&bytes) {
+            read_zip_entry(bytes, entry)?
         } else {
-            decode_save_bytes(bytes)
+            bytes
         };
+        if has_binary_content(&content_bytes) {
+            return Err(SaveFileError::BinaryFormat);
+        }
+        let contents = decode_save_bytes(content_bytes);
         Ok(SaveFile {
             contents: Rc::new(contents),
             offset: Shared::wrap(0),
@@ -824,5 +883,68 @@ multi_player=no
         let mut save_file = SaveFile::open(path.to_str().unwrap()).unwrap();
         let section = save_file.next().unwrap();
         assert_eq!(section.get_name(), "g");
+    }
+
+    /// Writes raw bytes to a file in a fresh directory and returns the open error.
+    fn open_error(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> SaveFileError {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        match SaveFile::open(path.to_str().unwrap()) {
+            Ok(_) => panic!("binary save was opened"),
+            Err(err) => err,
+        }
+    }
+
+    #[test]
+    fn test_binary_ck3_header_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = open_error(&dir, "save.ck3", b"SAV0101\x00\x01binary gamestate");
+        assert!(matches!(err, SaveFileError::BinaryFormat));
+    }
+
+    #[test]
+    fn test_binary_eu4_header_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = open_error(&dir, "save.eu4", b"EU4bin\x01\x02\x03");
+        assert!(matches!(err, SaveFileError::BinaryFormat));
+    }
+
+    #[test]
+    fn test_binary_eu4_header_inside_zip_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("save.eu4");
+        write_zip(
+            &path,
+            &[
+                ("meta", &b"EU4txt\nm={\n a=1\n}\n"[..]),
+                ("gamestate", &b"EU4bin\x01\x02\x03"[..]),
+            ],
+        );
+        let err = match SaveFile::open(path.to_str().unwrap()) {
+            Ok(_) => panic!("binary save was opened"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, SaveFileError::BinaryFormat));
+    }
+
+    #[test]
+    fn test_nul_byte_is_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = open_error(&dir, "save.eu4", b"EU4txt\nname=\"a\x00b\"\n");
+        assert!(matches!(err, SaveFileError::BinaryFormat));
+    }
+
+    #[test]
+    fn test_text_saves_are_not_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let eu4 = dir.path().join("text.eu4");
+        std::fs::write(&eu4, "EU4txt\ndate=1821.2.2\nfoo={\n a=1\n}\n").unwrap();
+        let mut save_file = SaveFile::open(eu4.to_str().unwrap()).unwrap();
+        assert_eq!(save_file.next().unwrap().get_name(), "foo");
+
+        let ck3 = dir.path().join("text.ck3");
+        std::fs::write(&ck3, "SAV01000000\nfoo={\n a=1\n}\n").unwrap();
+        let mut save_file = SaveFile::open(ck3.to_str().unwrap()).unwrap();
+        assert_eq!(save_file.next().unwrap().get_name(), "foo");
     }
 }

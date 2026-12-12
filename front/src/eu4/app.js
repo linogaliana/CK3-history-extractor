@@ -57,6 +57,9 @@ export function resolveRoute(segs, search = '') {
   if (kind === 'classements' && n === 1) {
     return { load: () => import('./views/rankings.js'), params: {} };
   }
+  if (kind === 'chronique' && n === 1) {
+    return { load: () => import('./views/chronicle.js'), params: {} };
+  }
   return null;
 }
 
@@ -82,6 +85,7 @@ export function sidebarSections() {
       'ul',
       { class: 'sidebar-links' },
       navLink('Portail EU4', '#/eu4'),
+      navLink('Chronique', '#/eu4/chronique'),
       navLink('Pays', '#/eu4/countries'),
       navLink('Guerres', '#/guerres?jeu=eu4'),
       navLink('Diplomatie', '#/eu4/diplomatie'),

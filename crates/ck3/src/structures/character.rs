@@ -7,7 +7,7 @@ use super::{
             TreeNode,
         },
         jinja_env::C_TEMPLATE_NAME,
-        parser::{GameObjectMap, GameState, GameString, SaveFileValue},
+        parser::{GameObjectMap, GameState, GameString, SaveFileObject, SaveFileValue},
         types::{OneOrMany, Wrapper, WrapperMut},
     },
     serialize_array, Artifact, Culture, DerivedRef, DummyInit, Dynasty, Faith, GameId,
@@ -330,6 +330,20 @@ fn process_currency(currency_node: Option<&SaveFileValue>) -> f32 {
     }
 }
 
+/// Reads a numeric save value, either as a plain string (`gold=101.5`)
+/// or as an object holding it in `value` (`gold={ value=101 }`, the 1.17 format).
+/// Returns 0.0 when neither form parses.
+fn parse_number_or_value(v: &SaveFileValue) -> f32 {
+    match v {
+        SaveFileValue::String(s) => s.parse::<f32>().unwrap_or(0.0),
+        SaveFileValue::Object(SaveFileObject::Map(m)) => match m.get("value") {
+            Some(SaveFileValue::String(s)) => s.parse::<f32>().unwrap_or(0.0),
+            _ => 0.0,
+        },
+        _ => 0.0,
+    }
+}
+
 /// Parses the alive_data field of the character
 fn parse_alive_data(
     base: &GameObjectMap,
@@ -353,7 +367,7 @@ fn parse_alive_data(
             }
         }
         if let Some(gold_node) = alive_data.get("gold") {
-            *gold = gold_node.as_string().parse::<f32>().unwrap();
+            *gold = parse_number_or_value(gold_node);
         }
         for l in alive_data.get_object_ref("languages").as_array() {
             languages.push(l.as_string());
@@ -390,10 +404,10 @@ fn get_landed_data(
     if let Some(landed_data_node) = base.get("landed_data") {
         let landed_data = landed_data_node.as_object().as_map();
         if let Some(dread_node) = landed_data.get("dread") {
-            *dread = dread_node.as_string().parse::<f32>().unwrap();
+            *dread = parse_number_or_value(dread_node);
         }
         if let Some(strength_node) = landed_data.get("strength") {
-            *strength = strength_node.as_string().parse::<f32>().unwrap();
+            *strength = parse_number_or_value(strength_node);
         }
         if let Some(titles_node) = landed_data.get("domain") {
             for t in titles_node.as_object().as_array() {
