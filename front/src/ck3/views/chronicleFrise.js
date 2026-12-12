@@ -7,9 +7,53 @@
 //   - Guerres: one dot per war, coloured by outcome, stacked when they collide.
 //   - Batailles: one vertical tick per battle, green if won, red if lost.
 //
-// All visible text is in French; code comments are in English.
+// Visible text comes from the per-language dictionary below; code comments are in English.
 
 import './chronicleFrise.css';
+import { makeT, fmtNum } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    'track.reigns': 'Souverains',
+    'track.titles': 'Titres majeurs',
+    'track.wars': 'Guerres',
+    'track.battles': 'Batailles',
+    'realm.labelTop': 'Étendue du',
+    'realm.labelBottom': 'royaume',
+    'realm.unit': 'comtés',
+    'tip.gain': 'Acquisition',
+    'tip.loss': 'Perte',
+    'tip.title': '{kind} : {name} ({year})',
+    'legend.warWon': 'Guerre remportée',
+    'legend.warLost': 'Guerre perdue',
+    'legend.warUnknown': 'Guerre, issue inconnue',
+    'legend.titleGain': 'Acquisition de titre',
+    'legend.titleLoss': 'Perte de titre',
+    'legend.battleWon': 'Bataille remportée',
+    'legend.battleLost': 'Bataille perdue',
+    'aria.label': 'Frise chronologique de {from} à {to}',
+  },
+  en: {
+    'track.reigns': 'Rulers',
+    'track.titles': 'Major titles',
+    'track.wars': 'Wars',
+    'track.battles': 'Battles',
+    'realm.labelTop': 'Realm',
+    'realm.labelBottom': 'size',
+    'realm.unit': 'counties',
+    'tip.gain': 'Gained',
+    'tip.loss': 'Lost',
+    'tip.title': '{kind}: {name} ({year})',
+    'legend.warWon': 'War won',
+    'legend.warLost': 'War lost',
+    'legend.warUnknown': 'War, outcome unknown',
+    'legend.titleGain': 'Title gained',
+    'legend.titleLoss': 'Title lost',
+    'legend.battleWon': 'Battle won',
+    'legend.battleLost': 'Battle lost',
+    'aria.label': 'Chronological timeline from {from} to {to}',
+  },
+});
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -39,8 +83,6 @@ const REALM_STROKE = '#36c';
 // Rough glyph widths (SVG units) used to decide whether a label fits.
 const BAND_CHAR_W = 6.5;   // font-size 12
 const SMALL_CHAR_W = 6;    // font-size 11
-
-const NARROW_NBSP = ' ';
 
 // Creates an SVG element. Null, undefined and false attributes/children are skipped.
 function svgEl(tag, attrs, ...children) {
@@ -86,11 +128,6 @@ function toRoman(n) {
     }
   }
   return out;
-}
-
-// French thousands grouping with a narrow no-break space: 1234 -> "1 234".
-function formatCount(n) {
-  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, NARROW_NBSP);
 }
 
 // Rough width of a text string for a given per-glyph width.
@@ -153,7 +190,7 @@ function reignsTrack(reigns, ctx) {
         : svgEl('g', { class: 'cf-band' }, children);
     });
 
-  return { label: ['Souverains'], height: BAND_H, render };
+  return { label: [t('track.reigns')], height: BAND_H, render };
 }
 
 // realmLabel: track label lines; realmUnit: unit of the counts (peak label and legend).
@@ -216,7 +253,7 @@ function realmTrack(realmSize, reigns, ctx, realmLabel, realmUnit) {
           'font-size': 11,
           class: 'cf-realm-max',
         },
-        `${formatCount(maxCounties)} ${realmUnit}`,
+        `${fmtNum(maxCounties)} ${realmUnit}`,
       ),
     ];
   };
@@ -255,7 +292,7 @@ function titlesTrack(titles, ctx) {
       const points = isGain
         ? `${x},${cy - 5} ${x - 4},${cy + 3} ${x + 4},${cy + 3}`
         : `${x},${cy + 5} ${x - 4},${cy - 3} ${x + 4},${cy - 3}`;
-      const tooltip = `${isGain ? 'Acquisition' : 'Perte'} : ${item.name} (${item.year})`;
+      const tooltip = t('tip.title', { kind: isGain ? t('tip.gain') : t('tip.loss'), name: item.name, year: item.year });
 
       return svgEl(
         'a',
@@ -278,7 +315,7 @@ function titlesTrack(titles, ctx) {
       );
     });
 
-  return { label: ['Titres majeurs'], height, render };
+  return { label: [t('track.titles')], height, render };
 }
 
 function warsTrack(wars, ctx) {
@@ -327,7 +364,7 @@ function warsTrack(wars, ctx) {
         : svgEl('g', { class: 'cf-war' }, tooltip, dot);
     });
 
-  return { label: ['Guerres'], height, render };
+  return { label: [t('track.wars')], height, render };
 }
 
 function battlesTrack(battles, ctx) {
@@ -350,7 +387,7 @@ function battlesTrack(battles, ctx) {
       );
     });
 
-  return { label: ['Batailles'], height: BATTLE_H, render };
+  return { label: [t('track.battles')], height: BATTLE_H, render };
 }
 
 // Legend: only lists the symbols actually used by the data.
@@ -364,23 +401,23 @@ function buildLegend(data, realmLabel, realmUnit) {
     svgEl('svg', { viewBox: '0 0 12 12', class: 'cf-legend-icon', 'aria-hidden': 'true' }, shapes);
 
   if (wars.some((w) => w.outcome === 'win')) {
-    entries.push(['Guerre remportée', icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: WIN_COLOR }))]);
+    entries.push([t('legend.warWon'), icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: WIN_COLOR }))]);
   }
   if (wars.some((w) => w.outcome === 'loss')) {
-    entries.push(['Guerre perdue', icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: LOSS_COLOR }))]);
+    entries.push([t('legend.warLost'), icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: LOSS_COLOR }))]);
   }
   if (wars.some((w) => w.outcome !== 'win' && w.outcome !== 'loss')) {
-    entries.push(['Guerre, issue inconnue', icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: NEUTRAL_COLOR }))]);
+    entries.push([t('legend.warUnknown'), icon(svgEl('circle', { cx: 6, cy: 6, r: 4, fill: NEUTRAL_COLOR }))]);
   }
   if (titles.some((t) => t.kind === 'gain')) {
     entries.push([
-      'Acquisition de titre',
+      t('legend.titleGain'),
       icon(svgEl('polygon', { points: '6,1 11,10 1,10', fill: WIN_COLOR })),
     ]);
   }
   if (titles.some((t) => t.kind === 'loss')) {
     entries.push([
-      'Perte de titre',
+      t('legend.titleLoss'),
       icon(svgEl('polygon', { points: '6,11 11,2 1,2', fill: LOSS_COLOR })),
     ]);
   }
@@ -392,13 +429,13 @@ function buildLegend(data, realmLabel, realmUnit) {
   }
   if (battles.some((b) => b.won)) {
     entries.push([
-      'Bataille remportée',
+      t('legend.battleWon'),
       icon(svgEl('line', { x1: 6, y1: 1, x2: 6, y2: 11, stroke: WIN_COLOR, 'stroke-width': 2.5 })),
     ]);
   }
   if (battles.some((b) => !b.won)) {
     entries.push([
-      'Bataille perdue',
+      t('legend.battleLost'),
       icon(svgEl('line', { x1: 6, y1: 1, x2: 6, y2: 11, stroke: LOSS_COLOR, 'stroke-width': 2.5 })),
     ]);
   }
@@ -424,8 +461,8 @@ export function frise(data) {
   const titles = data.titles ?? [];
   const wars = data.wars ?? [];
   const battles = data.battles ?? [];
-  const realmLabel = data.realmLabel ?? ['Étendue du', 'royaume'];
-  const realmUnit = data.realmUnit ?? 'comtés';
+  const realmLabel = data.realmLabel ?? [t('realm.labelTop'), t('realm.labelBottom')];
+  const realmUnit = data.realmUnit ?? t('realm.unit');
 
   // Empty tracks are skipped entirely; the reign track is always shown.
   const tracks = [reignsTrack(reigns, ctx)];
@@ -502,7 +539,7 @@ export function frise(data) {
       viewBox: `0 0 ${VIEW_W} ${totalHeight}`,
       class: 'cf-svg',
       role: 'group',
-      'aria-label': `Frise chronologique de ${firstYear} à ${lastYear}`,
+      'aria-label': t('aria.label', { from: firstYear, to: lastYear }),
     },
     parts,
   );
