@@ -15,7 +15,7 @@ use paradox_core::types;
 
 /// A submodule that handles save file parsing
 mod parser;
-use parser::{process_section, GameState, SaveFile};
+use parser::{process_section, GameState, SaveFile, SaveFileError};
 
 /// A submodule that provides [GameObjectDerived](crate::structures::GameObjectDerived) objects which are serialized and rendered into HTML.
 /// You can think of them like frontend DB view objects into parsed save files.
@@ -127,7 +127,17 @@ fn main() {
     }
     localizer.resolve();
     //initialize the save file
-    let save = SaveFile::open(args.filename.as_str()).unwrap();
+    let save = match SaveFile::open(args.filename.as_str()) {
+        Ok(save) => save,
+        Err(SaveFileError::BinaryFormat) => {
+            eprintln!("{}", SaveFileError::BinaryFormat);
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("cannot open {}: {:?}", args.filename, e);
+            std::process::exit(1);
+        }
+    };
     // the bookmark date is the game's start date, a top level scalar that the section iterator skips
     let bookmark_date = save
         .top_level_scalars()
