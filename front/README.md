@@ -6,7 +6,7 @@ dans le navigateur grâce à DuckDB-WASM.
 
 ## 1. Générer les données
 
-Depuis la racine du dépôt, compiler les extracteurs puis exporter les données de vos sauvegardes. Chaque jeu a son propre dossier, lu côte à côte ; un sélecteur de jeu apparaît dans l'en-tête lorsque plusieurs jeux sont présents :
+Depuis la racine du dépôt, compiler les extracteurs puis exporter les données de vos sauvegardes. Chaque jeu a son propre dossier ; lorsque les deux sont présents, le site les réunit dans une même encyclopédie (voir plus bas) :
 
 ```sh
 cargo +stable-x86_64-pc-windows-msvc build --release -p ck3_history_extractor

@@ -124,7 +124,7 @@ export async function render(root, params) {
   const lead = h(
     'p',
     null,
-    `Le ${tierLabel} de ${st.ck3Name} de Crusader Kings III se poursuit dans Europa Universalis IV`,
+    `${tierLabel === 'empire' ? 'L’empire' : `Le ${tierLabel}`} de ${st.ck3Name} de Crusader Kings III se poursuit dans Europa Universalis IV`,
     eu4Name !== st.ck3Name ? ` sous le nom de ${eu4Name}` : '',
     '.',
   );

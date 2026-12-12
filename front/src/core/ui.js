@@ -255,7 +255,7 @@ export function article(title, opts, ...sections) {
     'article',
     { class: 'wiki-article' },
     h('h1', { class: 'firstHeading' }, title),
-    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique CK3.'),
+    h('div', { class: 'siteSub' }, o.tagline ?? 'Un article de la Chronique.'),
     h(
       'div',
       { class: 'wiki-body' },

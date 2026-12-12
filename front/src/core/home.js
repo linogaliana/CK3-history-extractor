@@ -198,7 +198,7 @@ function buildIntro(ck3, eu4) {
 
   if (eu4 && eu4Start !== null) {
     sentences.push(
-      `La partie Europa Universalis IV de ${eu4.playerName || 'le joueur'} dirige ${eu4.country} ` +
+      `La partie Europa Universalis IV de ${eu4.playerName || 'le joueur'} dirige « ${eu4.country} » ` +
         `de ${eu4Start} à ${eu4End ?? '…'}.`,
     );
   }
@@ -487,8 +487,9 @@ async function factProvinceFlips() {
 
 async function factOldestMonarch() {
   const rows = await query(
-    "SELECT tag, monarch_name, birth_date, death_date FROM eu4_rulers " +
-      "WHERE kind = 'monarch' AND birth_date IS NOT NULL AND death_date IS NOT NULL",
+    "SELECT r.tag, r.name, c.name AS country, r.birth_date, r.death_date FROM eu4_rulers r " +
+      "LEFT JOIN eu4_countries c ON c.tag = r.tag " +
+      "WHERE r.kind = 'monarch' AND r.name IS NOT NULL AND r.birth_date IS NOT NULL AND r.death_date IS NOT NULL",
   );
   let best = null;
   for (const r of rows) {
@@ -496,6 +497,8 @@ async function factOldestMonarch() {
     const died = ckYear(r.death_date);
     if (born === null || died === null) continue;
     const age = died - born;
+    // Some scripted EU4 histories carry implausible dates: ignore them.
+    if (age > 105) continue;
     if (best === null || age > best.age) best = { ...r, age };
   }
   if (!best || best.age <= 0) return null;
@@ -503,8 +506,8 @@ async function factOldestMonarch() {
     'li',
     null,
     'Le souverain qui a vécu le plus longtemps : ',
-    maybeLink(best.tag ? `#/eu4/country/${best.tag}` : null, best.monarch_name || 'inconnu'),
-    ` (${best.tag ?? '?'}), mort à ${best.age} ans.`,
+    maybeLink(best.tag ? `#/eu4/country/${best.tag}` : null, best.name),
+    ` (${best.country || best.tag || '?'}), mort à ${best.age} ans.`,
   );
 }
 
@@ -550,7 +553,10 @@ async function loadDatedEvents() {
       : [],
     hasGame('eu4') ? query('SELECT war_id, name, date FROM eu4_battles') : [],
     hasGame('eu4') ? query('SELECT id, name, start_date FROM eu4_wars') : [],
-    hasGame('eu4') ? query("SELECT tag, monarch_name, date FROM eu4_rulers WHERE kind = 'monarch'") : [],
+    hasGame('eu4') ? query(
+          "SELECT r.tag, r.name, c.name AS country, r.date FROM eu4_rulers r " +
+            "LEFT JOIN eu4_countries c ON c.tag = r.tag WHERE r.kind = 'monarch'",
+        ) : [],
   ]);
 
   const events = [];
@@ -573,7 +579,7 @@ async function loadDatedEvents() {
   for (const m of monarchs) {
     events.push({
       date: m.date,
-      text: `Avènement de ${m.monarch_name ?? '?'}${m.tag ? ` (${m.tag})` : ''}`,
+      text: `Avènement de ${m.name ?? '?'}${m.country || m.tag ? ` (${m.country || m.tag})` : ''}`,
       href: m.tag ? `#/eu4/country/${m.tag}` : null,
     });
   }

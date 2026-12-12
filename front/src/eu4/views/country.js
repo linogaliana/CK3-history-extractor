@@ -6,7 +6,7 @@ import { provinceLink, warLink, colorSwatch } from '../links.js';
 import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
 import { loadCountry, loadRulers, monarchsTable, relativesTable } from '../shared.js';
 import { GAME_INFO } from '../../core/games.js';
-import { stateForEu4Tag, stateLink, dynastyForEu4Name, dynastyLink } from '../../core/world.js';
+import { stateForEu4Tag, stateLink, dynastyForEu4Name } from '../../core/world.js';
 
 // Accepts only plausible EU4 tags before they reach SQL (the value is also escaped).
 const TAG_RE = /^[A-Z0-9-]{3}$/;
@@ -28,7 +28,7 @@ async function commonLinks(tag, monarchs) {
   ]);
   const dynastyLinks = new Map();
   names.forEach((name, i) => {
-    if (dynastyIds[i]) dynastyLinks.set(name, dynastyLink(dynastyIds[i], name));
+    if (dynastyIds[i]) dynastyLinks.set(name, dynastyIds[i]);
   });
   return { stateTag, dynastyLinks };
 }

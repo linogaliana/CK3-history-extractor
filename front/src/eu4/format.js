@@ -1,7 +1,7 @@
 // Display helpers shared by the EU4 views: number formatting, French labels and small text builders.
 import { h, ckDate } from '../core/ui.js';
 
-export const TAGLINE = 'Un article de la Chronique EU4.';
+export const TAGLINE = 'Un article de la Chronique.';
 
 const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 

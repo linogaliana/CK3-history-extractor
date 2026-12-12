@@ -4,6 +4,7 @@ import { ckDate, wikitable } from '../core/ui.js';
 import { DATE_KEY, coalesceSql } from './sql.js';
 import { provinceLink, warLink, battleSide } from './links.js';
 import { num, label, winnerText } from './format.js';
+import { dynastyLink } from '../core/world.js';
 
 const ACCESSION_LABEL = {
   monarch_heir: 'héritier',
@@ -64,13 +65,13 @@ export function loadRulers(tag, kinds) {
   );
 }
 
-// dynastyLinks: optional Map from dynasty name to a node (a link to the common dynasty page).
+// dynastyLinks: optional Map from dynasty name to its common dynasty page id (a fresh link is built per row).
 export function monarchsTable(rows, dynastyLinks = new Map()) {
   return wikitable(
     ['Nom', 'Dynastie', 'Règne', 'ADM', 'DIP', 'MIL', 'Accession'],
     rows.map((r) => [
       rulerName(r),
-      (r.dynasty && dynastyLinks.get(r.dynasty)) || r.dynasty || '—',
+      (r.dynasty && dynastyLinks.has(r.dynasty) ? dynastyLink(dynastyLinks.get(r.dynasty), r.dynasty) : r.dynasty) || '—',
       `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : 'en cours'}`,
       num(r.adm),
       num(r.dip),
