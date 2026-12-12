@@ -146,7 +146,9 @@ fn array_of<T: FromStr>(map: &GameObjectMap, key: &str) -> Vec<T> {
 /// Removes the localisation markup from a war name: the `ONCLICK:` and `TOOLTIP:` tokens, the
 /// `L;` and `E;` markers and every `!` run, then collapses the whitespace and trims.
 pub fn clean_war_name(raw: &str) -> String {
-    raw.replace("L;", " ")
+    // The save separates the markup with U+0015 control characters: they become spaces first.
+    raw.replace('\u{15}', " ")
+        .replace("L;", " ")
         .replace("E;", " ")
         .split_whitespace()
         .filter(|token| !token.starts_with("ONCLICK:") && !token.starts_with("TOOLTIP:"))
@@ -286,5 +288,8 @@ mod tests {
             clean_war_name(raw),
             "Conquête comtale ndenyian de Cheikat de Attié"
         );
+        // As the save writes it: the markup is delimited by U+0015 characters.
+        let raw = "\u{15} \u{15}TOOLTIP:GAME_CONCEPT,holy_war Guerre sainte\u{15}\u{15} pour \u{15}ONCLICK:TITLE,4183 \u{15}TOOLTIP:LANDED_TITLE,4183 \u{15} Cheikat de Sebur\u{15}\u{15}\u{15}";
+        assert_eq!(clean_war_name(raw), "Guerre sainte pour Cheikat de Sebur");
     }
 }
