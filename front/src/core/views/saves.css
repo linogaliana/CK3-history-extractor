@@ -20,7 +20,14 @@
 
 /* Folder table of a game: label, status mark, folder control. */
 .saves-folders {
+  width: 100%;
   margin: 0 0 1em;
+}
+
+/* Last cell takes the remaining width and may shrink below the path's length. */
+.saves-folders td:last-child {
+  width: 100%;
+  max-width: 0;
 }
 
 .saves-folders th {
@@ -36,6 +43,8 @@
 
 .saves-folders .saves-field {
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Status mark: green check when the folder is valid, red cross otherwise. */
