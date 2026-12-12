@@ -953,6 +953,24 @@ fn resolve_character_text(text: &str, female: bool, localization: &mut Localizer
 
 /// Resolves the content of one `[...]` call (without the brackets) for the given sex.
 /// Calls that are not recognised resolve to an empty string.
+/// Feminine/masculine word pairs of the game's `Get<Feminine><Masculine>` scripted calls.
+const GENDERED_PAIRS: [(&str, &str); 14] = [
+    ("Her", "His"),
+    ("Her", "Him"),
+    ("Hers", "His"),
+    ("Herself", "Himself"),
+    ("She", "He"),
+    ("Woman", "Man"),
+    ("Women", "Men"),
+    ("Daughter", "Son"),
+    ("Queen", "King"),
+    ("Mother", "Father"),
+    ("Sister", "Brother"),
+    ("Wife", "Husband"),
+    ("Girl", "Boy"),
+    ("Lady", "Lord"),
+];
+
 fn resolve_bracket_call(call: &str, female: bool) -> String {
     // Spaces are optional inside the call, so compare without them.
     let compact: String = call.chars().filter(|c| !c.is_whitespace()).collect();
@@ -970,8 +988,11 @@ fn resolve_bracket_call(call: &str, female: bool) -> String {
         .trim();
     if let Some(words) = name.strip_prefix("Get") {
         if let Some((first, second)) = split_two_words(words) {
-            let word = if female { first } else { second };
-            return word.to_lowercase();
+            // Only feminine/masculine pairs: GetFirstName, GetTitledName… are not gendered words.
+            if GENDERED_PAIRS.contains(&(first, second)) {
+                let word = if female { first } else { second };
+                return word.to_lowercase();
+            }
         }
     }
     String::new()
@@ -1197,5 +1218,7 @@ mod tests {
         assert_eq!(resolve_character_text("a [CHARACTER.Foo]  b ", true, &mut loc), "a b");
         assert_eq!(resolve_character_text("[GetTrait(x).GetName()] died", true, &mut loc), "died");
         assert_eq!(resolve_character_text("unclosed [CHARACTER", true, &mut loc), "unclosed [CHARACTER");
+        // Two-word getters that are not gendered pairs are removed, not split into words.
+        assert_eq!(resolve_character_text("by [CHARACTER.GetFirstName] himself", false, &mut loc), "by himself");
     }
 }
