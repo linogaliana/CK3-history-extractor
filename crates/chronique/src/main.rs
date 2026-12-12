@@ -3,6 +3,7 @@
 
 mod assets;
 mod discovery;
+mod folder_picker;
 mod game;
 mod jobs;
 mod server;

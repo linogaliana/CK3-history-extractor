@@ -471,6 +471,17 @@ export async function render(root, params) {
     id: Number(c.id),
     buildFacts: () => characterFacts(c, ctx),
     bio: storedBio,
+    onGenerated: () => {
+      // The older "Biographie" section is superseded by the new bio: drop it and its table-of-contents entry.
+      bioSec?.remove();
+      if (bioSec?.id) {
+        root.querySelector(`.toc a[href="#${bioSec.id}"]`)?.closest('li')?.remove();
+        // Renumber the remaining entries so the visible numbering has no gap.
+        root.querySelectorAll('.toc .tocnumber').forEach((node, index) => {
+          node.textContent = String(index + 1);
+        });
+      }
+    },
   });
 
   root.append(
@@ -484,7 +495,7 @@ export async function render(root, params) {
         lead: leadPara,
       },
       aiSec,
-      bioSec,
+      storedBio ? null : bioSec,
       titlesSec,
       familySec,
       skillsSec,

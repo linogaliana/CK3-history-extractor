@@ -305,6 +305,12 @@ impl Localizer {
         }
     }
 
+    /// Returns true if the localization data contains `key`.
+    /// Unlike [Localizer::localize], it never inserts a demangled fallback.
+    pub fn has(&self, key: &str) -> bool {
+        self.data.contains_key(key)
+    }
+
     /// Localizes a string.
     pub fn localize(&mut self, key: &str) -> GameString {
         if let Some(d) = self.data.get(key) {

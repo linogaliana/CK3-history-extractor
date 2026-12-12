@@ -9,7 +9,7 @@ import { makeT, lang as siteLang, locale } from './i18n.js';
 const t = makeT({
   fr: {
     notConfigured: "Configurez d'abord un fournisseur IA dans la page ",
-    savesPage: 'Sauvegardes',
+    settingsPage: 'Paramètres',
     noBio: 'Aucune biographie rédigée pour ce personnage.',
     generate: 'Générer la biographie',
     bioLanguage: 'Langue de la biographie',
@@ -23,7 +23,7 @@ const t = makeT({
   },
   en: {
     notConfigured: 'First configure an AI provider on the ',
-    savesPage: 'Saves',
+    settingsPage: 'Settings',
     noBio: 'No biography written for this character.',
     generate: 'Generate the biography',
     bioLanguage: 'Biography language',
@@ -229,12 +229,17 @@ function dateLabel(iso) {
   return date.toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+// replaceChildren() turns null, undefined and false into the text "null", "undefined" or "false": drop them first.
+function present(nodes) {
+  return nodes.filter((node) => node !== null && node !== undefined && node !== false);
+}
+
 function notConfiguredNote() {
   return h(
     'p',
     { class: 'bio-notice' },
     t('notConfigured'),
-    h('a', { href: '#/sauvegardes' }, t('savesPage')),
+    h('a', { href: '#/parameters' }, t('settingsPage')),
     '.',
   );
 }
@@ -242,13 +247,15 @@ function notConfiguredNote() {
 // Body of the section when there is no bio yet (launcher only).
 function renderEmpty(body, ctx, notes = []) {
   body.replaceChildren(
-    ...notes,
-    h('p', { class: 'muted' }, t('noBio')),
-    h(
-      'button',
-      { type: 'button', class: 'bio-button', onclick: () => onGenerate(body, ctx, null) },
-      t('generate'),
-    ),
+    ...present([
+      ...notes,
+      h('p', { class: 'muted' }, t('noBio')),
+      h(
+        'button',
+        { type: 'button', class: 'bio-button', onclick: () => onGenerate(body, ctx, null) },
+        t('generate'),
+      ),
+    ]),
   );
 }
 
@@ -307,7 +314,7 @@ function renderBio(body, bio, ctx, { notes = [], lang = readLang() } = {}) {
       : null,
   );
 
-  body.replaceChildren(...notes, toolbar, banner, content, footer);
+  body.replaceChildren(...present([...notes, toolbar, banner, content, footer]));
 }
 
 // Asks the LLM for a bio, stores it, then shows it. On failure shows the error next to the previous state.
@@ -322,7 +329,7 @@ async function onGenerate(body, ctx, existing) {
   }
 
   body.replaceChildren(
-    h('button', { type: 'button', class: 'bio-button', disabled: true }, t('writing')),
+    ...present([h('button', { type: 'button', class: 'bio-button', disabled: true }, t('writing'))]),
   );
   try {
     const facts = await ctx.buildFacts();
@@ -342,6 +349,7 @@ async function onGenerate(body, ctx, existing) {
     };
     await saveBio(ctx.game, ctx.kind, ctx.id, bio);
     renderBio(body, bio, ctx);
+    ctx.onGenerated?.();
   } catch (err) {
     fallback([errorBox(err)]);
   }
@@ -350,9 +358,10 @@ async function onGenerate(body, ctx, existing) {
 // The "Récit biographique" section of an entity page. Pass `bio` when the page already loaded it
 // (loadBio), so a missing bio outside the launcher gives null and the section never enters the table
 // of contents. Without `bio`, the section is returned at once, filled asynchronously, and removed when empty.
-export function bioSection({ game, kind, id, buildFacts, bio }) {
+// `onGenerated` is called once after a bio was generated and saved from this section.
+export function bioSection({ game, kind, id, buildFacts, bio, onGenerated }) {
   if (bio === null && !isLauncher()) return null;
-  const ctx = { game, kind, id, buildFacts };
+  const ctx = { game, kind, id, buildFacts, onGenerated };
   const body = h('div', { class: 'bio-body' }, loading());
   const node = section(t('bioTitle'), body);
   node.classList.add('bio-section');

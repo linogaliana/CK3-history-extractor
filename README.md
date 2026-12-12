@@ -16,10 +16,10 @@ Chronique is a local launcher that runs everything from one window: it reads you
 
 1. Download `Chronique-<version>-windows-x64.zip` from the [latest release](https://github.com/TCA166/CK3-history-extractor/releases/latest) and unzip it anywhere.
 2. Double-click `chronique.exe`. Your browser opens on `http://127.0.0.1:8642/`.
-3. Go to the **Sauvegardes** page and pick a save file (CK3 or EU4). Chronique runs the extraction, then builds the coats of arms, the map and the flags from your game installation.
+3. Go to the **Settings** (Paramètres) page and pick a save file (CK3 or EU4). Chronique runs the extraction, then builds the coats of arms, the map and the flags from your game installation.
 4. Your data is stored in `Documents\Chronique\`: settings in `chronique.json`, one folder per campaign under `campagnes\`, and the images generated from the game under `assets\`. Close the Chronique window to stop it.
 
-Steam installs and save folders are detected automatically. Both can be changed from the Sauvegardes page, and you can switch between campaigns there.
+Steam installs and save folders are detected automatically. Both can be changed from the Settings page, and you can switch between campaigns there.
 
 Each save is extracted twice, once with French and once with English names, into `campagnes\<nom>\data\fr\` and `data\en\`, which roughly doubles the extraction time. The site has a FR/EN switch in its header.
 
