@@ -9,20 +9,28 @@ Chronique turns your **Crusader Kings III** and **Europa Universalis IV** save f
 
 When both games are present, Chronique merges them into one encyclopedia. A CK3 kingdom and the EU4 country of the same name share a page, so a dynasty's story can run from 1066 to 1821.
 
-The project started as a fork of [TCA166/CK3-history-extractor](https://github.com/TCA166/CK3-history-extractor). Its Rust save parser now exports Parquet tables, and a static web site reads them in the browser with DuckDB-WASM.
-
 ![Home page of the encyclopedia](docs/screenshots/home.png)
 
 ## Contents
 
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Quick start: the Chronique launcher](#quick-start-the-chronique-launcher)
-- [Save files](#save-files)
-- [Command-line extractors](#command-line-extractors)
-- [Mod support](#mod-support)
-- [Development](#development)
-- [Credits and license](#credits-and-license)
+- [Chronique: CK3 \& EU4 history extractor](#chronique-ck3--eu4-history-extractor)
+  - [Contents](#contents)
+  - [Screenshots](#screenshots)
+  - [Features](#features)
+  - [Quick start: the Chronique launcher](#quick-start-the-chronique-launcher)
+    - [Publishing a static copy](#publishing-a-static-copy)
+    - [Launcher options](#launcher-options)
+  - [Save files](#save-files)
+    - [De-ironmanning a CK3 save](#de-ironmanning-a-ck3-save)
+  - [Command-line extractors](#command-line-extractors)
+    - [CK3: `ck3_history_extractor`](#ck3-ck3_history_extractor)
+    - [EU4: `eu4_history_extractor`](#eu4-eu4_history_extractor)
+  - [Mod support](#mod-support)
+  - [Development](#development)
+    - [Repository layout](#repository-layout)
+    - [Building](#building)
+    - [Release package](#release-package)
+  - [Credits and license](#credits-and-license)
 
 ## Screenshots
 
