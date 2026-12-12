@@ -75,6 +75,7 @@ const t = makeT({
     ironmanTitle: 'Sauvegardes Ironman non prises en charge',
     ironmanWarning:
       'Chronique ne lit que les sauvegardes au format texte. Les sauvegardes Ironman (format binaire) sont refusées. Pour Crusader Kings III, lancez le jeu en mode debug (option de lancement -debug_mode), chargez la sauvegarde et laissez passer un mois : le jeu la réenregistre en texte. Pour Europa Universalis IV, jouez une partie sans Ironman.',
+    ironmanLink: 'Explications détaillées',
   },
   en: {
     docTitle: 'Settings — Chronique',
@@ -133,8 +134,12 @@ const t = makeT({
     ironmanTitle: 'Ironman saves are not supported',
     ironmanWarning:
       'Chronique only reads text saves. Ironman (binary) saves are refused. For Crusader Kings III, start the game in debug mode (launch option -debug_mode), load the save and let one month pass: the game saves it again as text. For Europa Universalis IV, play a non-Ironman game.',
+    ironmanLink: 'Detailed explanation',
   },
 });
+
+// Page explaining how to turn an Ironman save into a text save.
+const IRONMAN_HELP_URL = 'https://github.com/TCA166/CK3-history-extractor';
 
 const GAME_ORDER = ['ck3', 'eu4'];
 const POLL_MS = 1000;
@@ -730,7 +735,17 @@ function draw(state, status, results) {
       'div',
       { class: 'saves-warning', role: 'note' },
       h('strong', { class: 'saves-warning-title' }, t('ironmanTitle')),
-      h('p', null, t('ironmanWarning')),
+      h(
+        'p',
+        null,
+        t('ironmanWarning'),
+        ' ',
+        h(
+          'a',
+          { href: IRONMAN_HELP_URL, target: '_blank', rel: 'noopener noreferrer' },
+          t('ironmanLink'),
+        ),
+      ),
     ),
     panel,
     campaignSection(state, status),
