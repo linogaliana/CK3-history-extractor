@@ -15,6 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::parquet_export::{rows_from_map, write_table};
+use crate::title_names::TitleNames;
 
 use std::{error::Error, fs, path::Path};
 
@@ -427,6 +428,14 @@ impl GameState {
     /// Returns a iterator over the titles
     pub fn get_title_iter(&self) -> HashMapIter<GameId, Shared<Title>> {
         self.titles.iter()
+    }
+
+    /// Replaces the default title names from the save with the names in the extraction language.
+    /// Meant to run after [Localizable::localize], which does not touch names that are not keys.
+    pub fn retranslate_titles(&mut self, names: &TitleNames) {
+        for (_, title) in &mut self.titles {
+            title.get_internal_mut().retranslate_name(names);
+        }
     }
 
     /// Writes every entity table of the game state as a Parquet file into `dir`.
