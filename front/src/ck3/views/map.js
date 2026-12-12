@@ -1,6 +1,6 @@
 import './map.css';
 import { query } from '../../core/db.js';
-import { h, link, article, section, wikitable } from '../../core/ui.js';
+import { h, link, plainLink, article, section, wikitable } from '../../core/ui.js';
 import { toId, parseHistories, loadHouses, holderAt, buildRealmIndex, NO_HOUSE } from '../realm.js';
 
 // Province ids fit in 16 bits.
@@ -819,7 +819,7 @@ function buildMap(data, modeKey) {
         'li',
         null,
         h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
-        link('title', { id: realm, name }),
+        plainLink('title', { id: realm, name }),
       );
     });
   }
@@ -841,7 +841,7 @@ function buildMap(data, modeKey) {
         'li',
         null,
         h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
-        link('house', { id: house, name }),
+        plainLink('house', { id: house, name }),
       );
     });
   }

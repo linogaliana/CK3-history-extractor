@@ -1,6 +1,6 @@
 import './titles.css';
 import { query, sqlId } from '../../core/db.js';
-import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
+import { h, link, plainLink, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { dynastyForCk3Dynasty, dynastyLink } from '../../core/world.js';
 import { commonLine, communeLine } from '../common.js';
@@ -145,7 +145,7 @@ export async function render(root, params) {
                   'li',
                   null,
                   small,
-                  link('house', m),
+                  plainLink('house', m),
                   m.members != null ? h('span', { class: 'muted' }, ` — ${countText(m.members, 'membre', 'membres')}`) : null,
                 );
               }),

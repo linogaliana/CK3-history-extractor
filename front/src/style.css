@@ -420,6 +420,25 @@ em {
   margin-right: 0.3em;
 }
 
+/* Small coat of arms before a name (coaIcon in ck3/coa.js). */
+.coa-icon {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 4px;
+  line-height: 0;
+}
+
+.coa-icon canvas {
+  display: block;
+}
+
+/* A link with its coat of arms: icon then link, kept on one line. */
+.ref-with-coa {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
 /* Wikitable */
 
 .wikitable,

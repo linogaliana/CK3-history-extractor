@@ -1,6 +1,6 @@
 import './wars.css';
 import { query } from '../db.js';
-import { h, ckDate, ckYear, article, section } from '../ui.js';
+import { h, ckDate, ckYear, article, section, linkDecoration } from '../ui.js';
 import { GAME_INFO, hasGame } from '../games.js';
 import { gameBadges } from '../badge.js';
 import { ck3Wars } from '../ck3wars.js';
@@ -90,6 +90,8 @@ async function loadCk3Wars() {
       end: w.end_date ? ckDate(w.end_date) : w.active ? 'en cours' : '—',
       attacker: w.attacker.name,
       defender: w.defender.name,
+      attackerId: w.attacker.id,
+      defenderId: w.defender.id,
       casus_belli: w.casus_belli ?? null,
       issue: w.active ? 'en cours' : (CK3_OUTCOME[w.outcome] ?? '—'),
     }),
@@ -297,8 +299,8 @@ export async function render(root, params) {
       h('td', null, h('a', { class: 'ref ref-war', href: row.href }, row.name)),
       h('td', null, ckDate(row.start_date)),
       h('td', null, row.end),
-      h('td', null, row.attacker || '—'),
-      h('td', null, row.defender || '—'),
+      h('td', null, linkDecoration('character', row.attackerId), row.attacker || '—'),
+      h('td', null, linkDecoration('character', row.defenderId), row.defender || '—'),
       h('td', null, row.casus_belli ?? '—'),
       h('td', null, row.issue),
     );
