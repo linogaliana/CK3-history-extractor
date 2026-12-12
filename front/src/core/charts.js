@@ -236,10 +236,13 @@ export function lineChart({ series, yLabel, format, height } = {}) {
       tracks.push({ pts, el });
     }
   }
-  for (const s of list) {
+  // Marker at each series' first point, shown once the pointer year has reached it.
+  const starts = list.map((s) => {
     const first = s.points[0];
-    highlight.append(svgEl('circle', { cx: sx(first.x), cy: sy(first.y), r: 3, fill: s.color }));
-  }
+    const el = svgEl('circle', { cx: sx(first.x), cy: sy(first.y), r: 3, fill: s.color });
+    highlight.append(el);
+    return { x: first.x, el };
+  });
 
   // Pointer layer: vertical rule, year caret and year text above the plot.
   const pointer = svgEl('g', { class: 'chart-pointer', visibility: 'hidden' });
@@ -307,7 +310,8 @@ export function lineChart({ series, yLabel, format, height } = {}) {
 
     // Flip the labels to the left of the rule when they would overflow the right edge.
     for (const { text, x } of texts) {
-      const width = text.getComputedTextLength();
+      // Before the svg is laid out (first render) the measured length is 0: estimate it from the text.
+      const width = text.getComputedTextLength() || text.textContent.length * 7;
       if (x + LABEL_OFFSET + width > plotRight) {
         text.setAttribute('text-anchor', 'end');
         text.setAttribute('x', x - LABEL_OFFSET);
@@ -315,25 +319,22 @@ export function lineChart({ series, yLabel, format, height } = {}) {
     }
   };
 
+  // At rest the pointer sits on the last year: lines fully highlighted, rule and values of the last year shown.
   const render = () => {
-    const cutoff = pointerYear ?? xMax;
+    const year = pointerYear ?? years[years.length - 1];
     for (const t of tracks) {
-      t.el.setAttribute('d', pathOf(t.pts.filter((p) => p.x <= cutoff)));
+      t.el.setAttribute('d', pathOf(t.pts.filter((p) => p.x <= year)));
     }
-    if (pointerYear === null) {
-      pointer.setAttribute('visibility', 'hidden');
-      labels.replaceChildren();
-      return;
-    }
-    const x = sx(pointerYear);
+    for (const st of starts) st.el.setAttribute('visibility', st.x <= year ? 'visible' : 'hidden');
+    const x = sx(year);
     rule.setAttribute('x1', x);
     rule.setAttribute('x2', x);
     caret.setAttribute('points', `${x - 5},${plotTop - 6} ${x + 5},${plotTop - 6} ${x},${plotTop}`);
     yearText.setAttribute('x', x);
     yearText.setAttribute('y', plotTop - 9);
-    yearText.textContent = String(pointerYear);
+    yearText.textContent = String(year);
     pointer.setAttribute('visibility', 'visible');
-    drawLabels(pointerYear);
+    drawLabels(year);
   };
 
   const setPointerYear = (year) => {
