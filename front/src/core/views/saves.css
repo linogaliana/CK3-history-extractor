@@ -1,4 +1,4 @@
-/* Launcher page "Sauvegardes": job panel, forms, one column per game. */
+/* Launcher page "Paramètres" (saves.js): job panel, forms, one column per game. */
 
 /* One column per game; collapses to one column on narrow windows. */
 .saves-games {
@@ -143,6 +143,71 @@
   align-items: center;
   gap: 0.5em;
   margin: 0.4em 0;
+}
+
+/* Folder picker: a bordered box that opens the native folder dialog. */
+.saves-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  flex: 1 1 14em;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.35em 0.5em;
+  font: inherit;
+  font-size: 0.875em;
+  text-align: left;
+  color: #202122;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.saves-folder:hover:not(:disabled) {
+  border-color: #3366cc;
+  background: #f8f9fa;
+}
+
+.saves-folder:disabled {
+  color: #72777d;
+  cursor: wait;
+}
+
+.saves-folder-icon {
+  flex: 0 0 auto;
+}
+
+/* The path ends with an ellipsis; the full path is in the button's title attribute. */
+.saves-folder-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}
+
+.saves-folder-auto {
+  font-family: inherit;
+  color: #72777d;
+}
+
+/* Reset link next to a folder picker. */
+.saves-link-button {
+  padding: 0;
+  font: inherit;
+  font-size: 0.875em;
+  color: #3366cc;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.saves-link-button:disabled {
+  color: #72777d;
+  cursor: default;
 }
 
 .saves-field > span {

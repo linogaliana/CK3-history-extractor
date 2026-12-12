@@ -8,7 +8,7 @@ import { LANGS, lang, setLang, makeT } from './core/i18n.js';
 
 const t = makeT({
   fr: {
-    launcherDataHint: 'Aucune donnée : ouvrez la page Sauvegardes pour extraire une partie.',
+    launcherDataHint: 'Aucune donnée : ouvrez la page Paramètres pour extraire une partie.',
     pageNotFound: 'Page introuvable',
     searchLabel: 'Rechercher dans la Chronique',
     searchButton: 'Rechercher',
@@ -18,11 +18,11 @@ const t = makeT({
     commonPages: 'Pages communes',
     wars: 'Guerres',
     search: 'Recherche',
-    saves: 'Sauvegardes',
+    settings: 'Paramètres',
     languageSwitch: 'Langue',
   },
   en: {
-    launcherDataHint: 'No data: open the Saves page to extract a campaign.',
+    launcherDataHint: 'No data: open the Settings page to extract a campaign.',
     pageNotFound: 'Page not found',
     searchLabel: 'Search the Chronicle',
     searchButton: 'Search',
@@ -32,7 +32,7 @@ const t = makeT({
     commonPages: 'Common pages',
     wars: 'Wars',
     search: 'Search',
-    saves: 'Saves',
+    settings: 'Settings',
     languageSwitch: 'Language',
   },
 });
@@ -107,7 +107,7 @@ async function discoverGames() {
     if (bases[i] !== null) found.set(key, bases[i]);
   });
   if (found.size > 0) return found;
-  // Served by the launcher without any game data: the Sauvegardes page is the only one usable.
+  // Served by the launcher without any game data: the Parameters page is the only one usable.
   if (isLauncher()) return found;
 
   // Legacy layout: data/game.json says eu4 for the old EU4 datasets; anything else (or no file) means CK3.
@@ -156,7 +156,7 @@ function dispatch(segs, search) {
     if (!hasGame('ck3')) return null;
     return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
   }
-  if (kind === 'sauvegardes' && n === 1) {
+  if (kind === 'parameters' && n === 1) {
     if (!isLauncher()) return null;
     return { load: () => import('./core/views/saves.js'), params: {}, games: [] };
   }
@@ -187,9 +187,14 @@ async function renderRoute() {
   window.scrollTo(0, 0);
 
   const { segs, search } = splitHash(window.location.hash);
-  // Launcher without game data: every page but Sauvegardes would fail, so go there instead.
-  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'sauvegardes') {
-    window.location.hash = '#/sauvegardes';
+  // The former launcher page address: old links and bookmarks move to the renamed page.
+  if (segs[0] === 'sauvegardes' && segs.length === 1) {
+    window.location.replace('#/parameters');
+    return;
+  }
+  // Launcher without game data: every page but Parameters would fail, so go there instead.
+  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'parameters') {
+    window.location.hash = '#/parameters';
     return;
   }
   const route = dispatch(segs, search);
@@ -261,7 +266,7 @@ function buildHeader() {
       launcherStatus?.active_campaign
         ? h(
             'a',
-            { class: 'header-campaign', href: '#/sauvegardes' },
+            { class: 'header-campaign', href: '#/parameters' },
             t('campaign', { name: launcherStatus.active_campaign }),
           )
         : null,
@@ -309,7 +314,7 @@ function buildSidebar() {
     commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, t('search'))));
   }
   if (isLauncher()) {
-    commonLinks.push(h('li', null, h('a', { href: '#/sauvegardes' }, t('saves'))));
+    commonLinks.push(h('li', null, h('a', { href: '#/parameters' }, t('settings'))));
   }
 
   const children = [

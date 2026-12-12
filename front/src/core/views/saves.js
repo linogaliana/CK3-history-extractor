@@ -1,5 +1,6 @@
-// Launcher page "Sauvegardes" (route #/sauvegardes): active campaign, per-game detection and saves,
-// extraction and job progress. Only reachable when the launcher API is present (see main.js).
+// Launcher page "Paramètres" / "Settings" (route #/parameters): active campaign, per-game detection and
+// folders, saves, extraction and job progress. Only reachable when the launcher API is present (see main.js).
+// The file keeps its historical name; the route used to be #/sauvegardes and main.js still redirects it.
 import './saves.css';
 import { h, article, section, subsection, wikitable, errorBox, ckDate } from '../ui.js';
 import { GAME_INFO } from '../games.js';
@@ -11,13 +12,14 @@ import {
   startExtract,
   activateCampaign,
   saveSettings,
+  pickFolder,
   getJob,
 } from '../launcher.js';
 
 const t = makeT({
   fr: {
-    docTitle: 'Sauvegardes — Chronique',
-    pageTitle: 'Sauvegardes',
+    docTitle: 'Paramètres — Chronique',
+    pageTitle: 'Paramètres',
     tagline: 'Gestion des sauvegardes et des campagnes.',
     sizeMb: '{size} Mo',
     binaryNote:
@@ -54,8 +56,11 @@ const t = makeT({
     installFolder: 'Dossier d’installation',
     savesFolder: 'Dossier des sauvegardes',
     settings: 'Réglages',
-    save: 'Enregistrer',
-    emptyFolderHelp: 'Laissez un dossier vide pour la détection automatique.',
+    pickInstallTitle: ({ game }) => `Dossier d’installation de ${game}`,
+    pickSaveTitle: ({ game }) => `Dossier des sauvegardes de ${game}`,
+    choosing: 'Sélection en cours…',
+    pickerHint: 'La fenêtre de sélection s’ouvre sur le bureau.',
+    reset: 'Réinitialiser',
     extract: 'Extraire',
     gameDate: 'Date du jeu : {date}',
     olderSaves: ({ count }) =>
@@ -77,8 +82,8 @@ const t = makeT({
     launcherOnly: 'Cette page n’est disponible qu’avec le lanceur Chronique.',
   },
   en: {
-    docTitle: 'Saves — Chronique',
-    pageTitle: 'Saves',
+    docTitle: 'Settings — Chronique',
+    pageTitle: 'Settings',
     tagline: 'Managing saves and campaigns.',
     sizeMb: '{size} MB',
     binaryNote:
@@ -115,8 +120,11 @@ const t = makeT({
     installFolder: 'Installation folder',
     savesFolder: 'Saves folder',
     settings: 'Settings',
-    save: 'Save',
-    emptyFolderHelp: 'Leave a folder empty for automatic detection.',
+    pickInstallTitle: ({ game }) => `Installation folder of ${game}`,
+    pickSaveTitle: ({ game }) => `Saves folder of ${game}`,
+    choosing: 'Choosing…',
+    pickerHint: 'The folder dialog opens on the desktop.',
+    reset: 'Reset',
     extract: 'Extract',
     gameDate: 'Game date: {date}',
     olderSaves: ({ count }) => (count === 1 ? '+1 older save' : `+${count} older saves`),
@@ -454,57 +462,86 @@ function campaignSection(state, status) {
   return section(t('activeCampaign'), ...children);
 }
 
+// One folder of one game: a button showing the current folder (or the automatic detection), a reset link,
+// and the native folder dialog opened by the button. Each chosen folder is saved on its own.
+// The reset link sends null, which puts the folder back to automatic detection.
+function folderField(state, game, key, field, label, pickerTitle, error) {
+  const current = game[field] ?? null;
+  const shown = current ?? t('autoDetect');
+  const pathNode = h('span', { class: current ? 'saves-folder-path' : 'saves-folder-path saves-folder-auto' }, shown);
+  const hint = h('p', { class: 'muted saves-form-help', hidden: true }, t('pickerHint'));
+
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: 'saves-folder',
+      title: shown,
+      onclick: async () => {
+        error.replaceChildren();
+        button.disabled = true;
+        reset.disabled = true;
+        pathNode.textContent = t('choosing');
+        hint.hidden = false;
+        try {
+          const { path } = await pickFolder(current, pickerTitle);
+          if (path === null) return; // dialog cancelled: nothing to save
+          await saveSettings({ games: { [key]: { [field]: path } } });
+          await load(state);
+        } catch (err) {
+          error.replaceChildren(errorBox(err));
+        } finally {
+          // Restores the control after a cancel or an error; after a save, load() has replaced it anyway.
+          button.disabled = false;
+          reset.disabled = false;
+          pathNode.textContent = shown;
+          hint.hidden = true;
+        }
+      },
+    },
+    h('span', { class: 'saves-folder-icon', 'aria-hidden': 'true' }, '📁'),
+    pathNode,
+  );
+
+  const reset = h(
+    'button',
+    {
+      type: 'button',
+      class: 'saves-link-button',
+      onclick: async () => {
+        error.replaceChildren();
+        try {
+          await saveSettings({ games: { [key]: { [field]: null } } });
+          await load(state);
+        } catch (err) {
+          error.replaceChildren(errorBox(err));
+        }
+      },
+    },
+    t('reset'),
+  );
+
+  return h(
+    'div',
+    { class: 'saves-folder-field' },
+    h('div', { class: 'saves-field' }, h('span', null, label), button, reset),
+    hint,
+  );
+}
+
 function settingsForm(state, game, key) {
-  const installInitial = game.install_dir ?? '';
-  const saveInitial = game.save_dir ?? '';
-  const installInput = h('input', {
-    type: 'text',
-    class: 'saves-input',
-    name: 'install_dir',
-    value: installInitial,
-    placeholder: t('autoDetect'),
-  });
-  const saveInput = h('input', {
-    type: 'text',
-    class: 'saves-input',
-    name: 'save_dir',
-    value: saveInitial,
-    placeholder: t('autoDetect'),
-  });
   const error = h('div', { class: 'saves-form-error' });
+  const name = gameLabel(key);
 
   return h(
     'details',
     { class: 'saves-settings' },
     h('summary', null, t('settings')),
     h(
-      'form',
-      {
-        class: 'saves-settings-form',
-        onsubmit: async (event) => {
-          event.preventDefault();
-          error.replaceChildren();
-          // Only changed folders are sent, so an override the user did not touch is left alone.
-          // An empty value means auto-detection.
-          const gamePatch = {};
-          const install = installInput.value.trim();
-          const saves = saveInput.value.trim();
-          if (install !== installInitial) gamePatch.install_dir = install;
-          if (saves !== saveInitial) gamePatch.save_dir = saves;
-          const patch = {};
-          if (Object.keys(gamePatch).length > 0) patch.games = { [key]: gamePatch };
-          try {
-            await saveSettings(patch);
-            await load(state);
-          } catch (err) {
-            error.replaceChildren(errorBox(err));
-          }
-        },
-      },
-      h('label', { class: 'saves-field' }, h('span', null, t('installFolder')), installInput),
-      h('label', { class: 'saves-field' }, h('span', null, t('savesFolder')), saveInput),
-      h('p', { class: 'muted saves-form-help' }, t('emptyFolderHelp')),
-      h('div', { class: 'saves-actions' }, h('button', { type: 'submit', class: 'saves-button saves-button-primary', 'data-busy': '' }, t('save'))),
+      'div',
+      { class: 'saves-settings-form' },
+      folderField(state, game, key, 'install_dir', t('installFolder'), t('pickInstallTitle', { game: name }), error),
+      folderField(state, game, key, 'save_dir', t('savesFolder'), t('pickSaveTitle', { game: name }), error),
       error,
     ),
   );
