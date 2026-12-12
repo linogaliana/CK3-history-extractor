@@ -52,7 +52,7 @@ function sideCells(p, side, war, maxLosses) {
   const losses = lossesOf(p);
   return [
     h('td', null, countryWithFlag(p.tag, p.country_name, p.map_color)),
-    h('td', null, h('em', null, `${ckDate(p.joined)} – ${end}`)),
+    h('td', null, h('em', null, end ? `${ckDate(p.joined)} – ${end}` : ckDate(p.joined))),
     h('td', { class: 'eu4-num' }, num(p.losses)),
     h('td', { class: 'eu4-part-bar-cell' }, lossBar(losses, maxLosses, side)),
   ];
