@@ -12,9 +12,14 @@ export const TABLES = [
   'wars',
   'war_participants',
   'battles',
+  // Added later to the extractor: optional so that older extractions still load.
+  'diplomacy',
+  'country_relations',
+  'country_economy',
+  'ledger',
 ];
 
-export const OPTIONAL_TABLES = new Set();
+export const OPTIONAL_TABLES = new Set(['diplomacy', 'country_relations', 'country_economy', 'ledger']);
 
 export const FOOTER_TEXT = 'Cette page a été générée à partir d’une sauvegarde d’Europa Universalis IV.';
 
