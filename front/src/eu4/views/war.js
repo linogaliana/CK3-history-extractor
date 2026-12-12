@@ -9,7 +9,7 @@ import { loadBattles, battlesTable } from '../shared.js';
 function participants(id) {
   return query(
     `SELECT p.tag, p.side, p.joined, p."left" AS left_date, p.losses, c.name AS country_name ` +
-      `FROM war_participants p LEFT JOIN countries c ON c.tag = p.tag ` +
+      `FROM eu4_war_participants p LEFT JOIN eu4_countries c ON c.tag = p.tag ` +
       `WHERE p.war_id = ${id} ` +
       `ORDER BY ${DATE_KEY('p.joined')} NULLS LAST, p.tag`,
   );
@@ -28,9 +28,9 @@ export async function render(container, params) {
   const [w] = await query(
     `SELECT w.id, w.name, w.active, w.start_date, w.end_date, w.outcome, w.casus_belli, w.war_goal, ` +
       `w.original_attacker, w.original_defender, oa.name AS attacker_name, od.name AS defender_name ` +
-      `FROM wars w ` +
-      `LEFT JOIN countries oa ON oa.tag = w.original_attacker ` +
-      `LEFT JOIN countries od ON od.tag = w.original_defender ` +
+      `FROM eu4_wars w ` +
+      `LEFT JOIN eu4_countries oa ON oa.tag = w.original_attacker ` +
+      `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
       `WHERE w.id = ${sid}`,
   );
   if (!w) throw new Error('Guerre introuvable');

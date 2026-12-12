@@ -10,21 +10,21 @@ function dash() {
 
 export function countryLink(tag, name) {
   if (!tag) return dash();
-  return h('a', { class: 'ref ref-country', href: `#/country/${encodeURIComponent(tag)}` }, name || tag);
+  return h('a', { class: 'ref ref-country', href: `#/eu4/country/${encodeURIComponent(tag)}` }, name || tag);
 }
 
 export function provinceLink(id, name) {
   if (id === null || id === undefined || id === '') return dash();
   return h(
     'a',
-    { class: 'ref ref-province', href: `#/province/${encodeURIComponent(id)}` },
+    { class: 'ref ref-province', href: `#/eu4/province/${encodeURIComponent(id)}` },
     name || `Province ${id}`,
   );
 }
 
 export function warLink(id, name) {
   if (id === null || id === undefined || id === '') return dash();
-  return h('a', { class: 'ref ref-war', href: `#/war/${encodeURIComponent(id)}` }, name || `Guerre ${id}`);
+  return h('a', { class: 'ref ref-war', href: `#/eu4/war/${encodeURIComponent(id)}` }, name || `Guerre ${id}`);
 }
 
 // Colour swatch from a map_color value; returns null when the value is not a #rrggbb colour.

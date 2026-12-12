@@ -5,6 +5,7 @@ import { DATE_KEY } from '../sql.js';
 import { countryLink, provinceLink, warLink, colorSwatch } from '../links.js';
 import { num, label, endText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
 import { loadCountry, loadRulers, monarchsTable } from '../shared.js';
+import { GAME_INFO } from '../../core/games.js';
 
 const TOP_COUNT = 15;
 
@@ -12,7 +13,7 @@ const TOP_COUNT = 15;
 function playerWars(tag) {
   return query(
     `SELECT w.id, w.name, w.active, w.start_date, w.end_date, p.side ` +
-      `FROM war_participants p JOIN wars w ON w.id = p.war_id ` +
+      `FROM eu4_war_participants p JOIN eu4_wars w ON w.id = p.war_id ` +
       `WHERE p.tag = ${sqlString(tag)} ` +
       `ORDER BY ${DATE_KEY('w.start_date')} DESC NULLS LAST, w.id DESC`,
   );
@@ -20,7 +21,7 @@ function playerWars(tag) {
 
 export async function render(container) {
   const [meta] = await query(
-    'SELECT player_tag, player_country_name, start_date, "date" AS game_date FROM meta LIMIT 1',
+    'SELECT player_tag, player_country_name, start_date, "date" AS game_date FROM eu4_meta LIMIT 1',
   );
   if (!meta) throw new Error('Données de partie introuvables');
 
@@ -30,13 +31,15 @@ export async function render(container) {
     tag ? loadRulers(tag, ['monarch']) : [],
     tag ? playerWars(tag) : [],
     query(
-      `SELECT c.tag, c.name, c.num_of_cities FROM countries c ` +
+      `SELECT c.tag, c.name, c.num_of_cities FROM eu4_countries c ` +
         `ORDER BY c.num_of_cities DESC NULLS LAST, c.name LIMIT ${TOP_COUNT}`,
     ),
   ]);
 
   const name = country?.name || meta.player_country_name || tag || 'Pays du joueur';
-  document.title = `${name} — Chronique`;
+  // Portal title: the game first, then the player's country.
+  const title = `${GAME_INFO.eu4.label} — ${name}`;
+  document.title = `${title} — Chronique`;
 
   const period =
     meta.start_date && meta.game_date
@@ -66,7 +69,7 @@ export async function render(container) {
 
   container.append(
     article(
-      name,
+      title,
       {
         tagline: TAGLINE,
         infobox: infobox(name, infoRows, {

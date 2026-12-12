@@ -83,10 +83,10 @@ async function loadAssets() {
 // Owner changes and metadata. Province names and country colours are loaded once.
 async function loadTables() {
   const [ownerRows, countryRows, metaRows, provinceRows] = await Promise.all([
-    query('SELECT province_id, date, owner FROM province_owners'),
-    query('SELECT tag, name, map_color FROM countries'),
-    query('SELECT date FROM meta').catch(() => []),
-    query('SELECT id, name FROM provinces').catch(() => []),
+    query('SELECT province_id, date, owner FROM eu4_province_owners'),
+    query('SELECT tag, name, map_color FROM eu4_countries'),
+    query('SELECT date FROM eu4_meta').catch(() => []),
+    query('SELECT id, name FROM eu4_provinces').catch(() => []),
   ]);
   const year = Number(/^(-?\d+)\./.exec(String(metaRows[0]?.date ?? ''))?.[1]);
   return { ownerRows, countryRows, provinceRows, maxYear: Number.isFinite(year) ? year : MIN_YEAR };
@@ -444,7 +444,7 @@ function buildPage(model) {
     }
     const hit = pick(e.clientX, e.clientY);
     if (!hit || provinces.get(hit.id)?.kind !== 'land') return;
-    window.location.hash = `#/province/${hit.id}`;
+    window.location.hash = `#/eu4/province/${hit.id}`;
   });
 
   // The viewport has no size until it is attached: the view is fitted on the first real size.

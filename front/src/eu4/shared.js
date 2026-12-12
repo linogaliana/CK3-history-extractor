@@ -26,10 +26,10 @@ function rulerName(r) {
 // Column list for countries. Culture, religion, government and technology group prefer the localised
 // *_name columns when the extractor provides them.
 export async function countryColumns(p = 'c.') {
-  const culture = await coalesceSql('countries', 'culture_name', 'primary_culture', p);
-  const religion = await coalesceSql('countries', 'religion_name', 'religion', p);
-  const government = await coalesceSql('countries', 'government_name', 'government', p);
-  const techGroup = await coalesceSql('countries', 'technology_group_name', 'technology_group', p);
+  const culture = await coalesceSql('eu4_countries', 'culture_name', 'primary_culture', p);
+  const religion = await coalesceSql('eu4_countries', 'religion_name', 'religion', p);
+  const government = await coalesceSql('eu4_countries', 'government_name', 'government', p);
+  const techGroup = await coalesceSql('eu4_countries', 'technology_group_name', 'technology_group', p);
   return [
     `${p}tag`,
     `${p}name`,
@@ -50,7 +50,7 @@ export async function countryColumns(p = 'c.') {
 export async function loadCountry(tag) {
   const cols = await countryColumns('c.');
   const rows = await query(
-    `SELECT ${cols}, pr.name AS capital_name FROM countries c LEFT JOIN provinces pr ON pr.id = c.capital WHERE c.tag = ${sqlString(tag)}`,
+    `SELECT ${cols}, pr.name AS capital_name FROM eu4_countries c LEFT JOIN eu4_provinces pr ON pr.id = c.capital WHERE c.tag = ${sqlString(tag)}`,
   );
   return rows[0] ?? null;
 }
@@ -60,16 +60,17 @@ export function loadRulers(tag, kinds) {
   const list = kinds.map((k) => sqlString(k)).join(', ');
   return query(
     `SELECT name, monarch_name, dynasty, kind, accession, "date", reign_end, birth_date, death_date, adm, dip, mil ` +
-      `FROM rulers WHERE tag = ${sqlString(tag)} AND kind IN (${list}) ORDER BY ${DATE_KEY('"date"')}, name`,
+      `FROM eu4_rulers WHERE tag = ${sqlString(tag)} AND kind IN (${list}) ORDER BY ${DATE_KEY('"date"')}, name`,
   );
 }
 
-export function monarchsTable(rows) {
+// dynastyLinks: optional Map from dynasty name to a node (a link to the common dynasty page).
+export function monarchsTable(rows, dynastyLinks = new Map()) {
   return wikitable(
     ['Nom', 'Dynastie', 'Règne', 'ADM', 'DIP', 'MIL', 'Accession'],
     rows.map((r) => [
       rulerName(r),
-      r.dynasty || '—',
+      (r.dynasty && dynastyLinks.get(r.dynasty)) || r.dynasty || '—',
       `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : 'en cours'}`,
       num(r.adm),
       num(r.dip),
@@ -101,11 +102,11 @@ export function loadBattles(where) {
       `b.attacker_infantry, b.attacker_cavalry, b.attacker_artillery, b.attacker_losses, ` +
       `b.defender_country, cd.name AS defender_name, b.defender_commander, ` +
       `b.defender_infantry, b.defender_cavalry, b.defender_artillery, b.defender_losses ` +
-      `FROM battles b ` +
-      `LEFT JOIN wars w ON w.id = b.war_id ` +
-      `LEFT JOIN provinces pr ON pr.id = b.location ` +
-      `LEFT JOIN countries ca ON ca.tag = b.attacker_country ` +
-      `LEFT JOIN countries cd ON cd.tag = b.defender_country ` +
+      `FROM eu4_battles b ` +
+      `LEFT JOIN eu4_wars w ON w.id = b.war_id ` +
+      `LEFT JOIN eu4_provinces pr ON pr.id = b.location ` +
+      `LEFT JOIN eu4_countries ca ON ca.tag = b.attacker_country ` +
+      `LEFT JOIN eu4_countries cd ON cd.tag = b.defender_country ` +
       `WHERE ${where} ORDER BY ${DATE_KEY('b."date"')}, b.name`,
   );
 }
