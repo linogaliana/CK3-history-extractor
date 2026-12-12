@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
 use crate::discovery;
+use crate::folder_picker::{self, PickError};
 use crate::game::Game;
 use crate::state::{write_json_atomic, ApiError, AppState, GamePatch, LANGUAGES};
 
@@ -361,7 +362,8 @@ fn dispatch_api(
             settings_update(state, &body)
         }
         (Method::Post, ["bios"]) => bios_save(state, request),
-        (_, ["status"] | ["job"] | ["saves"] | ["extract"] | ["assets"] | ["campaigns", "activate"] | ["settings"] | ["bios"]) => {
+        (Method::Post, ["pick-folder"]) => pick_folder_route(request),
+        (_, ["status"] | ["job"] | ["saves"] | ["extract"] | ["assets"] | ["campaigns", "activate"] | ["settings"] | ["bios"] | ["pick-folder"]) => {
             Err(ApiError::method_not_allowed())
         }
         _ => Err(ApiError::not_found("Route API inconnue.")),
@@ -434,6 +436,41 @@ fn bios_save(state: &AppState, request: &mut Request) -> Result<(u16, Value), Ap
         .join(format!("{id}.json"));
     write_json_atomic(&path, bio).map_err(ApiError::internal)?;
     Ok((200, json!({ "ok": true })))
+}
+
+/// `POST /api/pick-folder` : ouvre le sélecteur de dossier natif et renvoie
+/// `{ "path": ... }` (`null` si annulé). Ne modifie aucun réglage : le front envoie
+/// ensuite le chemin via `POST /api/settings`. La boîte de dialogue bloque le thread
+/// de travail tant qu'elle est ouverte ; les 4 threads du serveur gardent les autres
+/// requêtes servies.
+fn pick_folder_route(request: &mut Request) -> Result<(u16, Value), ApiError> {
+    let body = read_body(request)?;
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("Corps de requête invalide."))?;
+    // Un dossier initial qui n'existe pas est ignoré plutôt que refusé.
+    let initial = obj
+        .get("initial")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir());
+    let title = obj
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Choisir un dossier");
+
+    match folder_picker::pick_folder(initial.as_deref(), title) {
+        Ok(path) => Ok((200, json!({ "path": path.map(|p| p.display().to_string()) }))),
+        Err(PickError::Unsupported) => Err(ApiError {
+            status: 501,
+            message: PickError::Unsupported.to_string(),
+        }),
+        Err(e) => Err(ApiError::internal(e.to_string())),
+    }
 }
 
 /// Valide la charge utile de `POST /api/bios` : jeu, type, identifiant entier
