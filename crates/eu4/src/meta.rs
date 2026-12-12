@@ -2,8 +2,8 @@
 //!
 //! The date, the player's country name and the player tag fallback come from the top-level
 //! scalars of the save's `meta` entry (or of the file itself for plain-text saves). The start
-//! date comes from the gamestate scalars. The player name and tag come from the
-//! `players_countries` block of the gamestate.
+//! date comes from the gamestate scalars. The player tag comes from the `players_countries`
+//! block of the gamestate.
 
 use paradox_core::parser::SaveFileObject;
 use serde::Serialize;
@@ -13,7 +13,8 @@ use crate::util::as_str;
 /// One row of the meta table.
 #[derive(Serialize)]
 pub struct MetaRow {
-    /// The name of the player, as written in `players_countries`.
+    /// Always `None`: the account name in `players_countries` is never written to the output
+    /// (privacy). The field is kept so the eu4_meta schema is unchanged.
     pub player_name: Option<String>,
     /// The tag of the player country: from `players_countries`, else the `player` scalar.
     pub player_tag: Option<String>,
@@ -27,8 +28,9 @@ pub struct MetaRow {
 
 /// Builds the meta row.
 ///
-/// `players` is the parsed `players_countries` block: a flat list of `name tag` pairs, of which
-/// only the first pair is used. `meta_scalars` are the top-level `key=value` pairs of the meta
+/// `players` is the parsed `players_countries` block: a flat list of `account_name tag` pairs, of
+/// which only the first pair's tag is used; the account name is deliberately dropped, so
+/// `player_name` is always `None`. `meta_scalars` are the top-level `key=value` pairs of the meta
 /// entry, and `start_date` is the start date from the gamestate.
 pub fn meta_row(
     players: Option<&SaveFileObject>,
@@ -51,7 +53,8 @@ pub fn meta_row(
             .filter(|v| !v.is_empty())
     };
     MetaRow {
-        player_name: items.first().cloned(),
+        // Never output the account name from `players_countries` (privacy).
+        player_name: None,
         player_tag: items.get(1).cloned().or_else(|| scalar("player")),
         player_country_name: scalar("displayed_country_name"),
         date: scalar("date"),
@@ -76,7 +79,7 @@ mod tests {
             ),
         ];
         let meta = meta_row(Some(&body), &scalars, Some("1444.11.11".to_string()));
-        assert_eq!(meta.player_name.as_deref(), Some("France"));
+        assert_eq!(meta.player_name, None);
         assert_eq!(meta.player_tag.as_deref(), Some("FRA"));
         assert_eq!(
             meta.player_country_name.as_deref(),
