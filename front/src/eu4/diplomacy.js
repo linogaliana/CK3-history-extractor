@@ -3,7 +3,7 @@
 // eu4_country_relations and eu4_countries; they may be absent in older extractions (callers catch errors).
 import { query, sqlString } from '../core/db.js';
 import { h, ckDate, section, subsection, wikitable } from '../core/ui.js';
-import { countryLink } from './links.js';
+import { countryWithFlag } from './links.js';
 import { num, muted } from './format.js';
 
 export const MISSING_DIPLOMACY = 'Données diplomatiques absentes : relancez l’extracteur EU4.';
@@ -91,7 +91,7 @@ export function attitudeLabel(raw) {
 // One row per relation, with the names of both sides (null when the tag has no country row).
 const RELATION_SELECT =
   'SELECT d.kind, d."first", d."second", d.start_date, d.end_date, d.subject_type, d.subject_type_name, ' +
-  'd.cb_type, d.cb_type_name, a.name AS first_name, b.name AS second_name ' +
+  'd.cb_type, d.cb_type_name, a.name AS first_name, b.name AS second_name, a.map_color AS first_map_color, b.map_color AS second_map_color ' +
   'FROM eu4_diplomacy d ' +
   'LEFT JOIN eu4_countries a ON a.tag = d."first" ' +
   'LEFT JOIN eu4_countries b ON b.tag = d."second"';
@@ -134,7 +134,7 @@ export async function diplomaticClasses(tag) {
 // Opinion of tag towards each other country: Map target -> { name, opinion (number), attitude (raw key or null) }.
 export async function opinionsOf(tag) {
   const rows = await query(
-    `SELECT r.target, r.opinion, r.attitude, c.name AS name FROM eu4_country_relations r ` +
+    `SELECT r.target, r.opinion, r.attitude, c.name AS name, c.map_color AS map_color FROM eu4_country_relations r ` +
       `LEFT JOIN eu4_countries c ON c.tag = r.target WHERE r.tag = ${sqlString(tag)}`,
   );
   const opinions = new Map();
@@ -143,6 +143,7 @@ export async function opinionsOf(tag) {
     const target = String(row.target);
     opinions.set(target, {
       name: row.name || target,
+      mapColor: row.map_color,
       opinion: Number(row.opinion),
       attitude: row.attitude ?? null,
     });
@@ -156,7 +157,7 @@ function signed(v) {
 
 // One list item: the other country, an optional detail, and the start date when known.
 function item(row, other, detail) {
-  const parts = [countryLink(other.tag, other.name)];
+  const parts = [countryWithFlag(other.tag, other.name, other.mapColor)];
   if (detail) parts.push(` (${detail})`);
   if (row.start_date) parts.push(` — depuis ${ckDate(row.start_date)}`);
   return h('li', null, parts);
@@ -200,8 +201,8 @@ export async function diplomacySection(tag) {
     const incoming = row.second === tag;
     if (outgoing === incoming) continue; // self relation, or a row that does not involve the tag
     const other = outgoing
-      ? { tag: row.second, name: row.second_name }
-      : { tag: row.first, name: row.first_name };
+      ? { tag: row.second, name: row.second_name, mapColor: row.second_map_color }
+      : { tag: row.first, name: row.first_name, mapColor: row.first_map_color };
 
     switch (row.kind) {
       case 'alliance':
@@ -267,7 +268,7 @@ export async function diplomacySection(tag) {
     const best = ranked.slice(0, 5);
     const worst = ranked.slice(best.length).slice(-5).reverse();
     const opinionRows = [...best, ...worst].map(([target, o]) => [
-      countryLink(target, o.name),
+      countryWithFlag(target, o.name, o.mapColor),
       signed(o.opinion),
       attitudeLabel(o.attitude),
     ]);

@@ -1,7 +1,7 @@
 import '../eu4.css';
 import { h, ckDate, article, section, wikitable } from '../../core/ui.js';
 import { normalizeName } from '../../core/world.js';
-import { countryLink } from '../links.js';
+import { countryWithFlag } from '../links.js';
 import { muted, TAGLINE } from '../format.js';
 import { loadAllRelations, kindLabel, kindName, MISSING_DIPLOMACY } from '../diplomacy.js';
 
@@ -15,8 +15,8 @@ function relationRow(row) {
     'tr',
     null,
     h('td', null, kindLabel(row)),
-    h('td', null, countryLink(row.first, row.first_name)),
-    h('td', null, countryLink(row.second, row.second_name)),
+    h('td', null, countryWithFlag(row.first, row.first_name, row.first_map_color)),
+    h('td', null, countryWithFlag(row.second, row.second_name, row.second_map_color)),
     h('td', null, ckDate(row.start_date)),
     h('td', null, ckDate(row.end_date)),
   );

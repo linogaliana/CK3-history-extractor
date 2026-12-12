@@ -2,7 +2,7 @@ import '../eu4.css';
 import { query, sqlString } from '../../core/db.js';
 import { h, ckDate, article, section, infobox, wikitable } from '../../core/ui.js';
 import { DATE_KEY } from '../sql.js';
-import { provinceLink, warLink, colorSwatch } from '../links.js';
+import { provinceLink, warLink, colorSwatch, flag } from '../links.js';
 import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
 import { loadCountry, loadRulers, monarchsTable, relativesTable } from '../shared.js';
 import { GAME_INFO } from '../../core/games.js';
@@ -145,7 +145,7 @@ export async function render(container, params) {
         tagline: TAGLINE,
         infobox: infobox(name, infoRows, {
           subtitle: 'Pays',
-          image: colorSwatch(c.map_color, true),
+          image: flag(c.tag, { size: 96, mapColor: c.map_color }) ?? colorSwatch(c.map_color, true),
         }),
         lead: commonLine ? h('div', null, lead, commonLine) : lead,
       },
