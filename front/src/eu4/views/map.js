@@ -1,15 +1,32 @@
 import './map.css';
 import { query } from '../../core/db.js';
 import { h, link, article, section, loading, errorBox } from '../../core/ui.js';
+import { countryLink } from '../links.js';
+import { diplomaticClasses, opinionsOf, MISSING_DIPLOMACY } from '../diplomacy.js';
 
 // Province ids fit in 16 bits.
 const N = 65536;
 const TITLE = 'Carte politique';
 const LEAD =
-  'Carte politique d’Europa Universalis IV : chaque province terrestre est colorée selon son propriétaire à l’année choisie. Le curseur et la lecture automatique parcourent le temps à partir de 1444.';
+  'Carte politique d’Europa Universalis IV : chaque province terrestre est colorée selon son propriétaire à l’année choisie. Le curseur et la lecture automatique parcourent le temps à partir de 1444. Le mode Diplomatie colore les pays selon leurs relations avec un pays sélectionné.';
 const CAPTION =
   'Propriétaires des provinces à l’année choisie : les terres sans propriétaire sont grises, les mers et les lacs sont bleus.';
 const HINT = 'Molette : zoom. Glisser : déplacement. Clic sur une province terrestre : ouvre sa fiche.';
+const DIPLO_CAPTION =
+  'Relations avec le pays sélectionné à l’année choisie. Clic sur une province terrestre : sélectionne son propriétaire. Molette : zoom. Glisser : déplacement.';
+const MODE_LABEL = { politique: 'Politique', diplomatie: 'Diplomatie' };
+const SUB_MODE_LABEL = { relations: 'Relations', opinion: 'Opinion' };
+const SELECT_HINT = 'Cliquez sur un pays pour afficher ses relations.';
+// Diplomatic palette: at most three colours plus grey. Opinion scale is diverging, clamped to ±OPINION_MAX.
+const GREY = [0xc8, 0xcc, 0xd1];
+const SELECTED = [0x20, 0x21, 0x22, 153]; // #202122 at ~60% alpha
+const ALLY = parseHex('#257de0');
+const SUBJECT = parseHex('#00b894');
+const RIVAL = parseHex('#f47230');
+const OPINION_LOW = parseHex('#ec4647');
+const OPINION_MID = parseHex('#e4e6e9');
+const OPINION_HIGH = parseHex('#257de0');
+const OPINION_MAX = 200;
 const MIN_YEAR = 1444;
 const YEAR_STEP = 2;
 const PLAY_DELAY = 150;
@@ -173,6 +190,64 @@ function fillLut(lut8, model, owners) {
   }
 }
 
+// Diverging opinion colour: OPINION_LOW at -OPINION_MAX, OPINION_MID at 0, OPINION_HIGH at +OPINION_MAX.
+function opinionRgb(value) {
+  const v = Math.min(OPINION_MAX, Math.max(-OPINION_MAX, value));
+  const [from, to, t] = v < 0 ? [OPINION_LOW, OPINION_MID, (v + OPINION_MAX) / OPINION_MAX] : [OPINION_MID, OPINION_HIGH, v / OPINION_MAX];
+  return from.map((c, i) => Math.round(c + (to[i] - c) * t));
+}
+
+// Fills the 65536-entry colour table for the diplomatic mode. colourOf(owner tag or null) gives [r, g, b, a].
+function fillDiploLut(lut8, model, owners, colourOf) {
+  lut8.fill(0);
+  for (const id of model.provIds) {
+    const isLand = model.provinces.get(id).kind === 'land';
+    const rgba = isLand ? colourOf(owners.get(id) ?? null) : [...WATER, 255];
+    const o = id * 4;
+    lut8[o] = rgba[0];
+    lut8[o + 1] = rgba[1];
+    lut8[o + 2] = rgba[2];
+    lut8[o + 3] = rgba[3];
+  }
+}
+
+// Segmented control: buttons with aria-pressed. Returns the node and a sync(current) function.
+function segmentedControl(options, ariaLabel, onPick) {
+  const buttons = Object.entries(options).map(([key, text]) =>
+    h('button', { type: 'button', 'data-value': key, onclick: () => onPick(key) }, text),
+  );
+  const node = h('div', { class: 'eu4-map-segmented', role: 'group', 'aria-label': ariaLabel }, buttons);
+  const sync = (current) => {
+    for (const button of buttons) {
+      const on = button.dataset.value === current;
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.classList.toggle('is-active', on);
+    }
+  };
+  return { node, sync };
+}
+
+// Legend entry with a colour swatch; the colour is a fixed palette value, never data.
+function swatchItem(rgb, alpha, text) {
+  const [r, g, b] = rgb;
+  return h(
+    'li',
+    null,
+    h('span', { class: 'eu4-map-swatch', style: `background:rgba(${r},${g},${b},${alpha})` }),
+    text,
+  );
+}
+
+function captionFor(mode) {
+  return mode === 'diplomatie' ? DIPLO_CAPTION : `${CAPTION} ${HINT}`;
+}
+
+// Starting mode: #/eu4/map?mode=diplomatie (or params.mode) opens the diplomatic view.
+function initialMode(params) {
+  const search = new URLSearchParams(params.search ?? '');
+  return params.mode === 'diplomatie' || search.get('mode') === 'diplomatie' ? 'diplomatie' : 'politique';
+}
+
 function notice(...children) {
   return h('div', { class: 'eu4-map-notice', role: 'note' }, ...children);
 }
@@ -195,10 +270,23 @@ function assetsNotice(error) {
 }
 
 // The map canvas, the year controls and the legend of the countries with the most provinces.
-function buildPage(model) {
+function buildPage(model, startMode) {
   const { W, H, ids, provinces, countries, names } = model;
   const minYear = Math.min(MIN_YEAR, model.maxYear);
-  const state = { year: model.maxYear, owners: new Map(), hoverId: 0 };
+  // Diplomatic mode: mode 'politique' | 'diplomatie', sub 'relations' | 'opinion', selected = tag or null.
+  // classes / opinions are the selected country's data (null when the tables are absent).
+  const state = {
+    year: model.maxYear,
+    owners: new Map(),
+    hoverId: 0,
+    mode: startMode,
+    sub: 'relations',
+    selected: null,
+    classes: null,
+    opinions: null,
+    loaded: false,
+    token: 0,
+  };
   const view = { x: 0, y: 0, k: 1 };
   let kmin = 0;
   let ready = false;
@@ -238,9 +326,17 @@ function buildPage(model) {
   });
   const playBtn = h('button', { type: 'button', class: 'eu4-map-play', onclick: () => togglePlay() }, PLAY_LABEL);
   const controls = h('div', { class: 'eu4-map-controls', role: 'group', 'aria-label': 'Année' }, range, yearLabel, playBtn);
-  const caption = h('p', { class: 'eu4-map-caption' }, `${CAPTION} ${HINT}`);
+  const caption = h('p', { class: 'eu4-map-caption' }, captionFor(state.mode));
   const legend = h('ul', { class: 'eu4-map-legend' });
-  const wrapper = h('div', { class: 'eu4-map-wrap' }, controls, viewport, caption, legend);
+  const panel = h('div', { class: 'eu4-map-panel', role: 'status' });
+  const modeSeg = segmentedControl(MODE_LABEL, 'Mode de carte', (key) => setMode(key));
+  const subSeg = segmentedControl(SUB_MODE_LABEL, 'Sous-mode diplomatique', (key) => setSub(key));
+  subSeg.node.hidden = state.mode !== 'diplomatie';
+  const modes = h('div', { class: 'eu4-map-modes' }, modeSeg.node, subSeg.node);
+  modeSeg.sync(state.mode);
+  subSeg.sync(state.sub);
+  panel.hidden = state.mode !== 'diplomatie';
+  const wrapper = h('div', { class: 'eu4-map-wrap' }, modes, controls, viewport, panel, caption, legend);
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -335,6 +431,99 @@ function buildPage(model) {
       });
   }
 
+  // Colour of a country in the diplomatic mode, as [r, g, b, a]. Grey when no country is selected or no data.
+  function diploColour(tag) {
+    if (state.selected === null || tag === null) return [...GREY, 255];
+    if (tag === state.selected) return SELECTED;
+    if (state.sub === 'opinion') {
+      const entry = state.opinions?.get(tag);
+      return entry ? [...opinionRgb(entry.opinion), 255] : [...GREY, 255];
+    }
+    const cls = state.classes?.get(tag);
+    if (cls === 'ally') return [...ALLY, 255];
+    if (cls === 'subject') return [...SUBJECT, 255];
+    if (cls === 'rival') return [...RIVAL, 255];
+    return [...GREY, 255];
+  }
+
+  function diploLegendItems() {
+    if (state.sub === 'opinion') {
+      return [
+        swatchItem(OPINION_LOW, 1, `Hostile (-${OPINION_MAX})`),
+        swatchItem(OPINION_MID, 1, 'Neutre (0)'),
+        swatchItem(OPINION_HIGH, 1, `Amical (+${OPINION_MAX})`),
+        swatchItem(GREY, 1, 'Pas de donnée'),
+        swatchItem(SELECTED, 0.6, 'Pays sélectionné'),
+      ];
+    }
+    return [
+      swatchItem(SELECTED, 0.6, 'Pays sélectionné'),
+      swatchItem(ALLY, 1, 'Alliés et mariages royaux'),
+      swatchItem(SUBJECT, 1, 'Suzerain et sujets'),
+      swatchItem(RIVAL, 1, 'Rivaux'),
+      swatchItem(GREY, 1, 'Autres pays'),
+    ];
+  }
+
+  function refreshLegend() {
+    legend.replaceChildren(...(state.mode === 'diplomatie' ? diploLegendItems() : legendItems(state.owners)));
+  }
+
+  // Panel under the map (diplomatic mode): the selected country, or the hint, plus missing-data notes.
+  function refreshPanel() {
+    const nodes = [];
+    if (state.selected === null) {
+      nodes.push(h('p', null, SELECT_HINT));
+    } else {
+      const name = countries.get(state.selected)?.name || state.selected;
+      nodes.push(h('p', null, h('b', null, name), ' — ', countryLink(state.selected, 'Voir la page du pays')));
+      if (state.loaded) {
+        const missing = state.sub === 'opinion' ? state.opinions === null : state.classes === null;
+        if (missing) nodes.push(h('p', { class: 'muted' }, MISSING_DIPLOMACY));
+      }
+    }
+    panel.replaceChildren(...nodes);
+  }
+
+  // Loads the relations of a newly selected country; a stale load (another selection since) is dropped.
+  async function selectCountry(tag) {
+    state.selected = tag;
+    state.loaded = false;
+    state.classes = null;
+    state.opinions = null;
+    const token = ++state.token;
+    refreshPanel();
+    requestPaint();
+    const [classes, opinions] = await Promise.all([
+      diplomaticClasses(tag).catch((err) => (console.warn(err), null)),
+      opinionsOf(tag).catch((err) => (console.warn(err), null)),
+    ]);
+    if (token !== state.token) return;
+    state.classes = classes;
+    state.opinions = opinions;
+    state.loaded = true;
+    refreshPanel();
+    requestPaint();
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    modeSeg.sync(mode);
+    subSeg.node.hidden = mode !== 'diplomatie';
+    panel.hidden = mode !== 'diplomatie';
+    caption.textContent = captionFor(mode);
+    hideTip();
+    refreshPanel();
+    requestPaint();
+  }
+
+  function setSub(sub) {
+    state.sub = sub;
+    subSeg.sync(sub);
+    refreshPanel();
+    requestPaint();
+  }
+
   // Repaints the map for state.year. Coalesced: at most one repaint per animation frame.
   function requestPaint() {
     if (!queued) queued = requestAnimationFrame(paint);
@@ -344,10 +533,14 @@ function buildPage(model) {
     queued = 0;
     const owners = ownersAt(model, state.year);
     state.owners = owners;
-    fillLut(lut8, model, owners);
+    if (state.mode === 'diplomatie') {
+      fillDiploLut(lut8, model, owners, diploColour);
+    } else {
+      fillLut(lut8, model, owners);
+    }
     for (let i = 0; i < ids.length; i++) out32[i] = lut32[ids[i]];
     ctx.putImageData(image, 0, 0);
-    legend.replaceChildren(...legendItems(owners));
+    refreshLegend();
   }
 
   function setYear(year) {
@@ -444,6 +637,11 @@ function buildPage(model) {
     }
     const hit = pick(e.clientX, e.clientY);
     if (!hit || provinces.get(hit.id)?.kind !== 'land') return;
+    if (state.mode === 'diplomatie') {
+      const owner = state.owners.get(hit.id);
+      if (owner) selectCountry(owner);
+      return;
+    }
     window.location.hash = `#/eu4/province/${hit.id}`;
   });
 
@@ -463,12 +661,12 @@ function buildPage(model) {
   });
   ro.observe(viewport);
 
+  refreshPanel();
   setYear(model.maxYear);
   return wrapper;
 }
 
 export async function render(root, params = {}) {
-  void params;
   document.title = `${TITLE} — Chronique`;
   root.replaceChildren(loading());
   const assetsPromise = loadAssets().then(
@@ -492,5 +690,5 @@ export async function render(root, params = {}) {
     return;
   }
   const model = buildModel(assets.value, tables.value);
-  root.replaceChildren(article(TITLE, { lead }, section('Carte', buildPage(model))));
+  root.replaceChildren(article(TITLE, { lead }, section('Carte', buildPage(model, initialMode(params)))));
 }
