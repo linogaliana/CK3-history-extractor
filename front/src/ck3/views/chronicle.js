@@ -1,11 +1,13 @@
 import './chronicle.css';
-import { query, sqlId, sqlString } from '../../core/db.js';
+import { query, sqlId } from '../../core/db.js';
 import { h, link, ckDate, ckYear, article, section, subsection, parseJson } from '../../core/ui.js';
 import { filterTable } from '../../core/filterTable.js';
 import { makeT, lang } from '../../core/i18n.js';
 import { loadRealmData } from '../realm.js';
 import { linkedRealmMaps } from '../locator.js';
 import { frise } from './chronicleFrise.js';
+import { memoryKind, memoryTypeSql } from '../../core/ck3wars.js';
+import { columnsOf } from '../../eu4/sql.js';
 
 const t = makeT({
   fr: {
@@ -148,10 +150,8 @@ const t = makeT({
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const FRISE_TIERS = ['Empire', 'Kingdom'];
-const RESULT_TYPES = { 'guerre remportée': 'Victoire', 'guerre perdue': 'Défaite' };
-const START_TYPES = ['guerre offensive', 'guerre défensive'];
-// White peace memories have a templated type: matched on this fragment (French extraction).
-const WHITE_PEACE = 'paix blanche';
+// Outcome written for each result memory kind (see memoryKind in ck3wars.js).
+const RESULT_OUTCOMES = { won: 'Victoire', lost: 'Défaite' };
 // Internal outcome values (kept in French as they come from the extraction) and their label keys.
 const OUTCOME_KEYS = {
   Victoire: 'outcome.won',
@@ -284,13 +284,6 @@ function outcomeNode(outcome) {
   return h('span', { class: outcome === 'Victoire' ? 'outcome-won' : 'outcome-lost' }, outcomeLabel(outcome));
 }
 
-function memoryKind(type) {
-  if (Object.prototype.hasOwnProperty.call(RESULT_TYPES, type)) return 'result';
-  if (START_TYPES.includes(type)) return 'start';
-  if (String(type ?? '').includes(WHITE_PEACE)) return 'peace';
-  return null;
-}
-
 // Per-ruler reign data. The last reign ends at the current game year.
 function buildReigns(rulers, currentYear) {
   return rulers.map((ruler, index) => {
@@ -348,13 +341,13 @@ function analyseReign(reign, titles, memories) {
   const results = new Map();
   const starts = new Map();
   for (const mem of memories) {
-    const kind = memoryKind(mem.type);
+    const kind = memoryKind(mem);
     if (kind === null || !inReign(reign, dateKey(mem.date))) continue;
     const parts = (parseJson(mem.participants) ?? []).filter(Array.isArray);
     // war_attacker: the character who declared the war (null when absent from the extraction).
     const attackerId = holderId(mem.attacker);
 
-    if (kind === 'start') {
+    if (kind === 'offensive' || kind === 'defensive') {
       // A start memory names only the "Other party". Selected memories are either the ruler's own offensive
       // war (war_attacker is the ruler, the other party the defender) or an enemy's memory whose other party is
       // the ruler: an enemy's offensive war (he attacked the ruler) or defensive war (the ruler attacked him;
@@ -364,13 +357,13 @@ function analyseReign(reign, titles, memories) {
       let enemy = null;
       let role;
       if (otherId === rid) {
-        if (mem.type === 'guerre offensive') {
+        if (kind === 'offensive') {
           enemy = mem.attacker;
           role = 'Défenseur';
         } else {
           role = 'Attaquant';
         }
-      } else if (attackerId === rid && mem.type === 'guerre offensive') {
+      } else if (attackerId === rid && kind === 'offensive') {
         enemy = other ? other[1] : null;
         role = 'Attaquant';
       } else {
@@ -388,7 +381,7 @@ function analyseReign(reign, titles, memories) {
     const sideOf = (enemy) =>
       attackerId === null ? null : attackerId === rid ? 'Attaquant' : attackerId === holderId(enemy) ? 'Défenseur' : null;
 
-    if (kind === 'peace') {
+    if (kind === 'white_peace') {
       // White peace: the participants are the Attacker and the Defender; the enemy is the other one.
       if (role !== 'Attacker' && role !== 'Defender') continue;
       const opp = parts.find(([r, who]) => r !== role && (r === 'Attacker' || r === 'Defender') && who);
@@ -397,7 +390,7 @@ function analyseReign(reign, titles, memories) {
       if (!results.has(key)) {
         results.set(key, { key: dateKey(mem.date), date: mem.date, enemy, outcome: 'Paix blanche', role: sideOf(enemy) });
       }
-    } else if (kind === 'result') {
+    } else if (kind === 'won' || kind === 'lost') {
       const won = role === 'Winner';
       if (!won && role !== 'Loser') continue;
       const opposite = won ? 'Loser' : 'Winner';
@@ -409,7 +402,7 @@ function analyseReign(reign, titles, memories) {
           key: dateKey(mem.date),
           date: mem.date,
           enemy,
-          outcome: RESULT_TYPES[mem.type],
+          outcome: RESULT_OUTCOMES[kind],
           role: sideOf(enemy),
         });
       }
@@ -497,20 +490,27 @@ function battlesOfReigns(reigns, rows) {
 
 // War memories of the lineage: starts, results and white peaces naming a ruler, plus the rulers' own offensive
 // wars (they name only the defender; war_attacker is the ruler). war_attacker is recent: without it the
-// query is repeated with NULL in its place. Each row gets `attacker`, the declarer as { id, name } or null.
+// query is repeated with NULL in its place. type_key is recent too: without it only the French labels are matched.
+// Each row gets `attacker`, the declarer as { id, name } or null.
 async function queryWarMemories(ids, participantsClause) {
-  const typeList = [...Object.keys(RESULT_TYPES), ...START_TYPES].map(sqlString).join(', ');
+  const keyColumn = (await columnsOf('memories')).has('type_key') ? 'type_key' : null;
+  const warTypeSql = memoryTypeSql(
+    ['offensive', 'defensive', 'won', 'lost', 'white_peace'],
+    "(type IN ('guerre offensive', 'guerre défensive', 'guerre remportée', 'guerre perdue') OR type LIKE '%paix blanche%')",
+    { keyColumn },
+  );
+  const offensiveSql = memoryTypeSql(['offensive'], "type = 'guerre offensive'", { keyColumn });
   const idList = ids.map(sqlId).join(', ');
   const run = (attacker, ownClause) =>
     query(`
-      SELECT id, date, type, participants, ${attacker} AS war_attacker
+      SELECT id, date, type, ${keyColumn ?? 'NULL'} AS type_key, participants, ${attacker} AS war_attacker
       FROM memories
-      WHERE (type IN (${typeList}) OR type LIKE ${sqlString(`%${WHITE_PEACE}%`)})
+      WHERE ${warTypeSql}
         AND (${participantsClause}${ownClause})
     `);
   let rows;
   try {
-    rows = await run('war_attacker', ` OR (type = 'guerre offensive' AND war_attacker IN (${idList}))`);
+    rows = await run('war_attacker', ` OR (${offensiveSql} AND war_attacker IN (${idList}))`);
   } catch {
     rows = await run('NULL', '');
   }
@@ -529,12 +529,14 @@ async function queryWarMemories(ids, participantsClause) {
 // Battle memories of the lineage (Ruler side), one query: the location column is recent, so without it the query
 // is repeated with NULL in its place.
 async function queryBattles(ids) {
+  const keyColumn = (await columnsOf('memories')).has('type_key') ? 'type_key' : null;
+  const typeSql = memoryTypeSql(['battle'], "type LIKE 'Bataille%'", { keyColumn });
   const rulerClause = ids.map((id) => `participants LIKE '%"Ruler",{"id":${id},%'`).join(' OR ');
   const run = (location) =>
     query(`
-      SELECT date, type, participants, ${location} AS location
+      SELECT date, type, ${keyColumn ?? 'NULL'} AS type_key, participants, ${location} AS location
       FROM memories
-      WHERE type LIKE 'Bataille%' AND (${rulerClause})
+      WHERE ${typeSql} AND (${rulerClause})
     `);
   try {
     return await run('location');

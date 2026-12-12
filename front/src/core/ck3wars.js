@@ -4,10 +4,11 @@
 //   memories in that window. When the memories carry their war fields (war_*), the identity of a war (attacker,
 //   target title, casus belli) tells its memories apart; otherwise the pair of characters does.
 // - the wars in progress, read from the save (active_wars tables, optional).
-import { query, sqlId } from './db.js';
+import { query, sqlId, sqlString } from './db.js';
 import { hasGame } from './games.js';
 import { parseJson } from './ui.js';
 import { lang, makeT } from './i18n.js';
+import { columnsOf } from '../eu4/sql.js';
 
 const t = makeT({
   fr: {
@@ -23,8 +24,51 @@ const t = makeT({
 });
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
-const START_TYPES = new Set(['guerre offensive', 'guerre défensive']);
-const RESULT_TYPES = new Set(['guerre remportée', 'guerre perdue']);
+
+// Raw game keys of the memory kinds (the `type_key` field, written by extractions from the version that has it).
+export const MEMORY_KEYS = {
+  offensive: ['offensive_war'],
+  defensive: ['defensive_war'],
+  won: ['war_won'],
+  lost: ['war_lost'],
+  white_peace: ['war_white_peace_attacker', 'war_white_peace_defender'],
+  joined: ['joined_allys_war'],
+  battle: ['battle_won_memory', 'battle_lost_memory'],
+};
+// French labels of the memory types, for extractions without `type_key` (exact labels, except the fragments below).
+const FRENCH_TYPES = {
+  'guerre offensive': 'offensive',
+  'guerre défensive': 'defensive',
+  'guerre remportée': 'won',
+  'guerre perdue': 'lost',
+};
+const START_KINDS = new Set(['offensive', 'defensive']);
+const RESULT_KINDS = new Set(['won', 'lost']);
+
+// Canonical kind of a memory row ({ type, type_key }): 'offensive', 'defensive', 'won', 'lost', 'white_peace',
+// 'joined', 'battle', or null. The raw key wins when present; the French label is the fallback.
+export function memoryKind(mem) {
+  if (mem.type_key) {
+    for (const [kind, keys] of Object.entries(MEMORY_KEYS)) {
+      if (keys.includes(mem.type_key)) return kind;
+    }
+    return null;
+  }
+  const type = String(mem.type ?? '');
+  if (Object.prototype.hasOwnProperty.call(FRENCH_TYPES, type)) return FRENCH_TYPES[type];
+  if (type.includes('paix blanche')) return 'white_peace';
+  if (type.includes('participation à la guerre')) return 'joined';
+  if (type.startsWith('Bataille')) return 'battle';
+  return null;
+}
+
+// SQL condition on memories of the given kinds: the raw keys OR the French condition (frenchSql). Without a key
+// column (keyColumn null: extractions from before type_key) only the French condition is used.
+export function memoryTypeSql(kinds, frenchSql, { keyColumn = null } = {}) {
+  if (!keyColumn) return `(${frenchSql})`;
+  const keys = kinds.flatMap((kind) => MEMORY_KEYS[kind]).map(sqlString).join(', ');
+  return `(${keyColumn} IN (${keys}) OR ${frenchSql})`;
+}
 // The save writes "no character" and "no title" as this id.
 const NONE_ID = 4294967295;
 const NO_ALLIES = { attacker: [], defender: [] };
@@ -159,10 +203,10 @@ function identityOf(row) {
   return { key: `${attacker ?? ''}|${title ?? ''}|${cb ?? ''}`, attacker, title, cb };
 }
 
-// Peace memories: the French type text varies, so the participant roles (Attacker, Defender) tell them apart.
-function isWhitePeace(type, parts) {
+// Peace memories: the kind comes from the type; the participant roles (Attacker, Defender) also tell them apart.
+function isWhitePeace(kind, parts) {
   return (
-    String(type ?? '').includes('paix blanche') ||
+    kind === 'white_peace' ||
     (parts.some((p) => p.role === 'Attacker') && parts.some((p) => p.role === 'Defender'))
   );
 }
@@ -174,33 +218,44 @@ function pushTo(map, key, item) {
 }
 
 // Memories of every character, owner included: owner_id is the character who remembers the event.
-// The war_* fields are optional (older extractions): from_json gives NULL for them.
+// The war_* fields are optional (older extractions): from_json gives NULL for them, and so does type_key.
+// The LIKE pre-filter matches the French labels (older extractions) and the raw keys (newer ones) in the JSON text.
 async function queryWarMemories() {
+  const warKinds = ['offensive', 'defensive', 'won', 'lost', 'white_peace', 'joined'];
+  const typeSql = memoryTypeSql(
+    warKinds,
+    "(x.type IN ('guerre offensive', 'guerre défensive', 'guerre remportée', 'guerre perdue') " +
+      "OR x.type LIKE '%paix blanche%' OR x.type LIKE '%participation à la guerre%')",
+    { keyColumn: 'x.type_key' },
+  );
   return query(`
     WITH m AS (
       SELECT c.id AS owner_id, c.name AS owner_name,
-        unnest(from_json(c.memories, '[{"date":"VARCHAR","type":"VARCHAR","participants":"JSON",' ||
+        unnest(from_json(c.memories, '[{"date":"VARCHAR","type":"VARCHAR","type_key":"VARCHAR","participants":"JSON",' ||
           '"war_cb":"VARCHAR","war_attacker":"BIGINT","war_title":"BIGINT","war_claimant":"BIGINT","war_ally":"BIGINT"}]')) AS x
       FROM characters c
       WHERE c.memories LIKE '%guerre%' OR c.memories LIKE '%paix blanche%'
+        OR c.memories LIKE '%offensive_war%' OR c.memories LIKE '%defensive_war%' OR c.memories LIKE '%war_won%'
+        OR c.memories LIKE '%war_lost%' OR c.memories LIKE '%war_white_peace%' OR c.memories LIKE '%joined_allys_war%'
     )
-    SELECT owner_id, owner_name, x.date, x.type, x.participants,
+    SELECT owner_id, owner_name, x.date, x.type, x.type_key, x.participants,
       x.war_cb, x.war_attacker, x.war_title, x.war_claimant, x.war_ally
     FROM m
-    WHERE x.type IN ('guerre offensive', 'guerre défensive', 'guerre remportée', 'guerre perdue')
-      OR x.type LIKE '%paix blanche%'
-      OR x.type LIKE '%participation à la guerre%'
+    WHERE ${typeSql}
       OR x.war_cb IS NOT NULL OR x.war_attacker IS NOT NULL OR x.war_title IS NOT NULL
   `);
 }
 
 // Battle memories. The location column is recent: without it the query runs with NULL in its place.
+// type_key is recent too: without it the query matches the French label only.
 async function queryBattles() {
+  const keyColumn = (await columnsOf('memories')).has('type_key') ? 'type_key' : null;
+  const typeSql = memoryTypeSql(['battle'], "type LIKE 'Bataille de %'", { keyColumn });
   const run = (location) =>
     query(`
-      SELECT date, ${location} AS location, participants
+      SELECT date, type, ${keyColumn ?? 'NULL'} AS type_key, ${location} AS location, participants
       FROM memories
-      WHERE type LIKE 'Bataille de %'
+      WHERE ${typeSql}
     `);
   try {
     return await run('location');
@@ -348,12 +403,13 @@ function buildIdentityWars(rows) {
     if (key === null || identity === null) continue;
     const owner = Number(row.owner_id);
     const parts = participantsOf(row.participants);
+    const kind = memoryKind(row);
 
-    if (START_TYPES.has(row.type)) {
+    if (START_KINDS.has(kind)) {
       const enemy = parts.find((p) => p.role === 'Other party') ?? null;
       let attackerId = identity.attacker;
       if (attackerId === null) {
-        attackerId = row.type === 'guerre offensive' ? owner : (enemy?.id ?? null);
+        attackerId = kind === 'offensive' ? owner : (enemy?.id ?? null);
       }
       if (attackerId === null) continue;
       const otherId = enemy && enemy.id !== attackerId ? enemy.id : null;
@@ -374,10 +430,10 @@ function buildIdentityWars(rows) {
           claimantId,
         });
       }
-    } else if (RESULT_TYPES.has(row.type) || isWhitePeace(row.type, parts)) {
-      const white = !RESULT_TYPES.has(row.type);
+    } else if (RESULT_KINDS.has(kind) || isWhitePeace(kind, parts)) {
+      const white = !RESULT_KINDS.has(kind);
       let winnerId = parts.find((p) => p.role === 'Winner')?.id ?? null;
-      if (!white && winnerId === null && row.type === 'guerre remportée') winnerId = owner;
+      if (!white && winnerId === null && kind === 'won') winnerId = owner;
       pushTo(resultsByIdentity, identity.key, { key, date: row.date, winnerId, white });
     } else {
       // Joined ally: the owner joined the war of its ally.
@@ -423,18 +479,19 @@ function buildPairWars(rows) {
     if (key === null) continue;
     const owner = Number(row.owner_id);
     const parts = participantsOf(row.participants);
-    if (START_TYPES.has(row.type)) {
+    const kind = memoryKind(row);
+    if (START_KINDS.has(kind)) {
       const enemy = parts.find((p) => p.role === 'Other party');
       if (!enemy) continue;
-      const offensive = row.type === 'guerre offensive';
+      const offensive = kind === 'offensive';
       const attackerId = offensive ? owner : enemy.id;
       const defenderId = offensive ? enemy.id : owner;
       const id = `${attackerId}|${defenderId}|${row.date}`;
       if (!startsByKey.has(id)) startsByKey.set(id, { key, date: row.date, attackerId, defenderId });
-    } else if (RESULT_TYPES.has(row.type)) {
+    } else if (RESULT_KINDS.has(kind)) {
       const winner = parts.find((p) => p.role === 'Winner');
       let winnerId = winner ? winner.id : null;
-      if (winnerId === null && row.type === 'guerre remportée') winnerId = owner;
+      if (winnerId === null && kind === 'won') winnerId = owner;
       results.push({ key, date: row.date, ids: new Set(parts.map((p) => p.id)), winnerId, white: false });
     }
   }
