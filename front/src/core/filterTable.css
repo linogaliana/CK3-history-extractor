@@ -1,0 +1,87 @@
+/* ==========================================================================
+   Filterable table: filter chips above a wikitable, with a "show all" link.
+   Colours match the literal values used in front/src/style.css.
+   ========================================================================== */
+
+.filter-table {
+  margin: 0.5em 0;
+}
+
+/* Filter bar: groups wrap on small screens. */
+.ft-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1em;
+  margin-bottom: 0.4em;
+}
+
+.ft-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3em;
+}
+
+.ft-label {
+  font-size: 0.85em;
+  color: #54595d;
+  margin-right: 0.2em;
+}
+
+/* Chip: small rounded button; unpressed is dim, pressed is filled with the link colour. */
+.ft-chip {
+  font: inherit;
+  font-size: 0.8em;
+  line-height: 1.4;
+  padding: 0.1em 0.6em;
+  color: #72777d;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ft-chip:hover {
+  background: #eaecf0;
+}
+
+.ft-chip[aria-pressed='true'] {
+  color: #3366cc;
+  background: #eaf3ff;
+  border-color: #3366cc;
+}
+
+.ft-chip:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
+
+/* "N sur M" line above the table. */
+.ft-count {
+  display: block;
+  font-size: 0.85em;
+  color: #72777d;
+  margin-bottom: 0.2em;
+}
+
+/* Expand / collapse button, styled as a link. */
+.ft-more {
+  display: inline-block;
+  margin-top: 0.3em;
+  padding: 0;
+  font: inherit;
+  font-size: 0.9em;
+  color: #3366cc;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.ft-more:hover {
+  text-decoration: underline;
+}
+
+.ft-more:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 1px;
+}
