@@ -1,13 +1,71 @@
-// CK3 wars, reconstructed from the memories of the characters: the save keeps no war history.
-// A war is an offensive (or defensive) start seen by a character; its end is the first later result memory
-// between the same two characters; its battles are the battle memories in that window involving either side.
-import { query } from './db.js';
+// CK3 wars, from two sources:
+// - the wars reconstructed from the memories of the characters, since the save keeps no war history. A war starts
+//   with an offensive or defensive memory, ends with the first later result memory, and its battles are the battle
+//   memories in that window. When the memories carry their war fields (war_*), the identity of a war (attacker,
+//   target title, casus belli) tells its memories apart; otherwise the pair of characters does.
+// - the wars in progress, read from the save (active_wars tables, optional).
+import { query, sqlId } from './db.js';
 import { hasGame } from './games.js';
 import { parseJson } from './ui.js';
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 const START_TYPES = new Set(['guerre offensive', 'guerre défensive']);
 const RESULT_TYPES = new Set(['guerre remportée', 'guerre perdue']);
+// The save writes "no character" and "no title" as this id.
+const NONE_ID = 4294967295;
+const NO_ALLIES = { attacker: [], defender: [] };
+// A war without an end memory is only attributed battles for this many years after its start: otherwise an
+// unfinished war (an independence war of 1419, say) would collect the battles of much later wars between its sides.
+const MAX_UNENDED_YEARS = 10;
+
+// French labels of the casus belli keys: war memories (war_memory_cb_*) and wars in progress (cb_type).
+const CB_LABELS = {
+  war_memory_cb_conquest: 'Conquête',
+  war_memory_cb_tyranny: 'Tyrannie',
+  war_memory_cb_holy_war: 'Guerre sainte',
+  war_memory_cb_claim: 'Revendication',
+  war_memory_cb_peasant: 'Révolte paysanne',
+  war_memory_cb_liberty: 'Faction pour la liberté',
+  war_memory_cb_fallback: 'Autre',
+  war_memory_cb_populist: 'Révolte populiste',
+  war_memory_cb_artifact: 'Artefact',
+  war_memory_cb_invasion: 'Invasion',
+  war_memory_cb_vassalization: 'Vassalisation',
+  war_memory_cb_ghw: 'Grande guerre sainte',
+  war_memory_cb_independence: 'Indépendance',
+  war_memory_cb_fracture: 'Fracture du royaume',
+  war_memory_cb_de_jure: 'Revendication de jure',
+  war_memory_cb_expel: 'Expulsion',
+  war_memory_cb_regent: 'Régence',
+  war_memory_cb_border: 'Conflit frontalier',
+  county_conquest_cb: 'Conquête comtale',
+  county_struggle_cb: 'Lutte comtale',
+  minor_religious_war: 'Guerre sainte (comté)',
+  religious_war: 'Guerre sainte (duché)',
+  major_religious_war: 'Guerre sainte (royaume)',
+  refused_liege_demand_war: 'Refus d’une exigence du suzerain',
+  peasant_war: 'Révolte paysanne',
+  artifact_war: 'Artefact',
+  claimant_faction_war: 'Faction de prétendant',
+  reclaim_relic_artifact_war: 'Reconquête d’une relique',
+  populist_war: 'Révolte populiste',
+  war_memory_cb_county_struggle: 'Lutte comtale',
+  liberty_faction_war: 'Faction pour la liberté',
+  independence_faction_war: 'Faction pour l’indépendance',
+};
+
+// French label of a casus belli key; unknown keys are read from their name.
+function cbLabel(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (Object.prototype.hasOwnProperty.call(CB_LABELS, raw)) return CB_LABELS[raw];
+  const text = String(raw)
+    .replace(/^war_memory_cb_/, '')
+    .replace(/(_cb|_war)$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+  if (!text) return null;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 // Sortable integer key for a "Y.M.D" date (null when unparseable).
 function dateKey(s) {
@@ -28,18 +86,60 @@ function participantsOf(text) {
   return out;
 }
 
+// Integer id from a save value; null for missing values and for the "none" id.
+function idOf(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n >= 0 && n !== NONE_ID ? n : null;
+}
+
+function numOrNull(value) {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+// Identity of a war memory: attacker, target title and casus belli. Null for memories without war fields.
+function identityOf(row) {
+  const attacker = idOf(row.war_attacker);
+  const title = idOf(row.war_title);
+  const cb = row.war_cb ? String(row.war_cb) : null;
+  if (attacker === null && title === null && cb === null) return null;
+  return { key: `${attacker ?? ''}|${title ?? ''}|${cb ?? ''}`, attacker, title, cb };
+}
+
+// Peace memories: the French type text varies, so the participant roles (Attacker, Defender) tell them apart.
+function isWhitePeace(type, parts) {
+  return (
+    String(type ?? '').includes('paix blanche') ||
+    (parts.some((p) => p.role === 'Attacker') && parts.some((p) => p.role === 'Defender'))
+  );
+}
+
+// Adds an item to the list of its key in a Map.
+function pushTo(map, key, item) {
+  if (!map.has(key)) map.set(key, []);
+  map.get(key).push(item);
+}
+
 // Memories of every character, owner included: owner_id is the character who remembers the event.
+// The war_* fields are optional (older extractions): from_json gives NULL for them.
 async function queryWarMemories() {
   return query(`
     WITH m AS (
       SELECT c.id AS owner_id, c.name AS owner_name,
-        unnest(from_json(c.memories, '[{"date":"VARCHAR","type":"VARCHAR","participants":"JSON"}]')) AS x
+        unnest(from_json(c.memories, '[{"date":"VARCHAR","type":"VARCHAR","participants":"JSON",' ||
+          '"war_cb":"VARCHAR","war_attacker":"BIGINT","war_title":"BIGINT","war_claimant":"BIGINT","war_ally":"BIGINT"}]')) AS x
       FROM characters c
-      WHERE c.memories LIKE '%guerre%'
+      WHERE c.memories LIKE '%guerre%' OR c.memories LIKE '%paix blanche%'
     )
-    SELECT owner_id, owner_name, x.date, x.type, x.participants
+    SELECT owner_id, owner_name, x.date, x.type, x.participants,
+      x.war_cb, x.war_attacker, x.war_title, x.war_claimant, x.war_ally
     FROM m
     WHERE x.type IN ('guerre offensive', 'guerre défensive', 'guerre remportée', 'guerre perdue')
+      OR x.type LIKE '%paix blanche%'
+      OR x.type LIKE '%participation à la guerre%'
+      OR x.war_cb IS NOT NULL OR x.war_attacker IS NOT NULL OR x.war_title IS NOT NULL
   `);
 }
 
@@ -58,6 +158,38 @@ async function queryBattles() {
   }
 }
 
+// Wars in progress from the save. Null when the tables are missing (older extractions).
+async function queryActiveWars() {
+  try {
+    const [wars, participants, battles] = await Promise.all([
+      // SELECT *: the Parquet writer drops the columns that are empty in a save, so every column is optional.
+      query(`SELECT * FROM active_wars`),
+      query(`SELECT * FROM active_war_participants`),
+      query(`SELECT * FROM active_war_battles`),
+    ]);
+    return { wars, participants, battles };
+  } catch (err) {
+    console.warn('Guerres en cours indisponibles :', err?.message ?? err);
+    return null;
+  }
+}
+
+// Names known from the memories: owners and participants of the war and battle memories.
+function namesOf(memRows, battleRows) {
+  const names = new Map();
+  const remember = (id, name) => {
+    if (name && !names.has(id)) names.set(id, name);
+  };
+  for (const row of memRows) {
+    remember(Number(row.owner_id), row.owner_name);
+    for (const p of participantsOf(row.participants)) remember(p.id, p.name);
+  }
+  for (const row of battleRows) {
+    for (const p of participantsOf(row.participants)) remember(p.id, p.name);
+  }
+  return names;
+}
+
 // Battles, one per (date, location); several commanders remember the same battle.
 function buildBattles(rows) {
   const battles = new Map();
@@ -65,53 +197,181 @@ function buildBattles(rows) {
     const key = dateKey(row.date);
     if (key === null) continue;
     const parts = participantsOf(row.participants);
-    const winner = parts.find((p) => p.role === 'Winner') ?? null;
-    const loser = parts.find((p) => p.role === 'Loser') ?? null;
-    const location = row.location === null || row.location === undefined ? null : Number(row.location);
-    const id = location !== null
-      ? `${row.date}|${location}`
-      : `${row.date}|${winner?.id ?? ''}|${loser?.id ?? ''}`;
-    const entry = {
-      key,
-      date: row.date,
-      location,
-      winner: winner ? { id: winner.id, name: winner.name } : null,
-      loser: loser ? { id: loser.id, name: loser.name } : null,
-      ids: new Set(parts.map((p) => p.id)),
-    };
+    const winnerId = parts.find((p) => p.role === 'Winner')?.id ?? null;
+    const loserId = parts.find((p) => p.role === 'Loser')?.id ?? null;
+    const location = idOf(row.location);
+    const id = location !== null ? `${row.date}|${location}` : `${row.date}|${winnerId ?? ''}|${loserId ?? ''}`;
     const known = battles.get(id);
     if (!known) {
-      battles.set(id, entry);
+      battles.set(id, {
+        key,
+        date: row.date,
+        location,
+        winnerId,
+        loserId,
+        ids: new Set(parts.map((p) => p.id)),
+      });
     } else {
       // Keep the first record, but take the winner or loser from a later commander's memory when missing.
-      known.winner = known.winner ?? entry.winner;
-      known.loser = known.loser ?? entry.loser;
+      known.winnerId = known.winnerId ?? winnerId;
+      known.loserId = known.loserId ?? loserId;
+      for (const p of parts) known.ids.add(p.id);
     }
   }
   return [...battles.values()];
 }
 
-async function buildWars() {
-  const [memRows, battleRows] = await Promise.all([queryWarMemories(), queryBattles()]);
+// The first result memory strictly inside (start, nextKey), or null.
+function firstResultAfter(results, startKey, nextKey) {
+  let best = null;
+  for (const r of results) {
+    if (r.key <= startKey || r.key >= nextKey) continue;
+    if (best === null || r.key < best.key) best = r;
+  }
+  return best;
+}
 
-  const names = new Map();
-  const rememberName = (id, name) => {
-    if (name && !names.has(id)) names.set(id, name);
+// Outcome of a war from its end memory: 'white_peace', 'attacker', 'defender', or null when unknown.
+function outcomeOf(end, attackerId, defenderId) {
+  if (end.white) return 'white_peace';
+  if (end.winnerId === null || end.winnerId === undefined) return null;
+  if (end.winnerId === attackerId) return 'attacker';
+  if (end.winnerId === defenderId) return 'defender';
+  return null;
+}
+
+// Allies of a war: the owners of the joined-ally memories inside the window, deduplicated. An owner joins the side
+// of its ally (attacker side when the ally is the attacker or already on that side, defender side otherwise).
+function alliesOf(joins, war) {
+  const attackers = new Set([war.attackerId]);
+  const defenders = new Set([war.defenderId]);
+  const sides = { attacker: [], defender: [] };
+  const inWindow = joins
+    .filter((j) => j.key >= war.windowStart && j.key < war.windowEnd)
+    .sort((a, b) => a.key - b.key);
+  for (const j of inWindow) {
+    if (attackers.has(j.ownerId) || defenders.has(j.ownerId)) continue;
+    if (j.allyId === war.attackerId || attackers.has(j.allyId)) {
+      attackers.add(j.ownerId);
+      sides.attacker.push({ id: j.ownerId, date: j.date });
+    } else {
+      defenders.add(j.ownerId);
+      sides.defender.push({ id: j.ownerId, date: j.date });
+    }
+  }
+  return sides;
+}
+
+// Common shape of a reconstructed war (names are resolved later). The leader of each side joins at the start.
+function warRecord(start, end, nextKey, extra) {
+  const { cbKey = null, claimantId = null, titleId = null, joins = null } = extra;
+  const war = {
+    key: start.key,
+    start_date: start.date,
+    end_date: end ? end.date : null,
+    attackerId: start.attackerId,
+    defenderId: start.defenderId,
+    outcome: end ? outcomeOf(end, start.attackerId, start.defenderId) : null,
+    windowStart: start.key,
+    // Key arithmetic: a year is 10000 in dateKey, so the cap is start + MAX_UNENDED_YEARS years.
+    windowEnd: end ? end.key : Math.min(nextKey, start.key + MAX_UNENDED_YEARS * 10000),
+    cbKey,
+    claimantId,
+    titleIds: titleId === null ? [] : [titleId],
   };
+  const allies = joins ? alliesOf(joins, war) : NO_ALLIES;
+  war.attackerSide = [{ id: start.attackerId, date: start.date }, ...allies.attacker];
+  war.defenderSide = [{ id: start.defenderId, date: start.date }, ...allies.defender];
+  return war;
+}
 
-  // Starts: an offensive memory of A and a defensive memory of B on the same date describe the same war.
+// Wars of the memories that carry war fields: the identity separates the wars.
+function buildIdentityWars(rows) {
+  const starts = new Map();
+  const resultsByIdentity = new Map();
+  const joinsByIdentity = new Map();
+
+  for (const row of rows) {
+    const key = dateKey(row.date);
+    const identity = identityOf(row);
+    if (key === null || identity === null) continue;
+    const owner = Number(row.owner_id);
+    const parts = participantsOf(row.participants);
+
+    if (START_TYPES.has(row.type)) {
+      const enemy = parts.find((p) => p.role === 'Other party') ?? null;
+      let attackerId = identity.attacker;
+      if (attackerId === null) {
+        attackerId = row.type === 'guerre offensive' ? owner : (enemy?.id ?? null);
+      }
+      if (attackerId === null) continue;
+      const otherId = enemy && enemy.id !== attackerId ? enemy.id : null;
+      const defenderId = otherId ?? (owner !== attackerId ? owner : null);
+      if (defenderId === null) continue;
+      const startKey = `${identity.key}|${row.date}`;
+      const claimantId = idOf(row.war_claimant);
+      const known = starts.get(startKey);
+      if (known) {
+        known.claimantId = known.claimantId ?? claimantId;
+      } else {
+        starts.set(startKey, {
+          identity,
+          key,
+          date: row.date,
+          attackerId,
+          defenderId,
+          claimantId,
+        });
+      }
+    } else if (RESULT_TYPES.has(row.type) || isWhitePeace(row.type, parts)) {
+      const white = !RESULT_TYPES.has(row.type);
+      let winnerId = parts.find((p) => p.role === 'Winner')?.id ?? null;
+      if (!white && winnerId === null && row.type === 'guerre remportée') winnerId = owner;
+      pushTo(resultsByIdentity, identity.key, { key, date: row.date, winnerId, white });
+    } else {
+      // Joined ally: the owner joined the war of its ally.
+      const ally = parts.find((p) => p.role === 'Ally') ?? null;
+      const allyId = ally ? ally.id : idOf(row.war_ally);
+      if (allyId !== null && allyId !== owner) {
+        pushTo(joinsByIdentity, identity.key, { key, date: row.date, ownerId: owner, allyId });
+      }
+    }
+  }
+
+  // Starts grouped by identity, in date order: the next start of the same identity closes the previous war.
+  const byIdentity = new Map();
+  for (const start of starts.values()) pushTo(byIdentity, start.identity.key, start);
+
+  const wars = [];
+  for (const [identityKey, list] of byIdentity) {
+    list.sort((a, b) => a.key - b.key);
+    list.forEach((start, index) => {
+      const nextKey = index + 1 < list.length ? list[index + 1].key : Infinity;
+      const end = firstResultAfter(resultsByIdentity.get(identityKey) ?? [], start.key, nextKey);
+      wars.push(
+        warRecord(start, end, nextKey, {
+          cbKey: start.identity.cb,
+          claimantId: start.claimantId,
+          titleId: start.identity.title,
+          joins: joinsByIdentity.get(identityKey) ?? [],
+        }),
+      );
+    });
+  }
+  return wars;
+}
+
+// Wars of the memories without war fields: the pair of characters tells them apart (first reconstruction).
+function buildPairWars(rows) {
   const startsByKey = new Map();
-  // Results: any war-end memory, with the id set of its participants and its winner when known.
   const results = [];
 
-  for (const row of memRows) {
-    const owner = Number(row.owner_id);
-    rememberName(owner, row.owner_name);
-    const parts = participantsOf(row.participants);
-    for (const p of parts) rememberName(p.id, p.name);
+  // Starts: an offensive memory of A and a defensive memory of B on the same date describe the same war.
+  for (const row of rows) {
     const key = dateKey(row.date);
     if (key === null) continue;
-
+    const owner = Number(row.owner_id);
+    const parts = participantsOf(row.participants);
     if (START_TYPES.has(row.type)) {
       const enemy = parts.find((p) => p.role === 'Other party');
       if (!enemy) continue;
@@ -119,28 +379,22 @@ async function buildWars() {
       const attackerId = offensive ? owner : enemy.id;
       const defenderId = offensive ? enemy.id : owner;
       const id = `${attackerId}|${defenderId}|${row.date}`;
-      if (!startsByKey.has(id)) {
-        startsByKey.set(id, { key, date: row.date, attackerId, defenderId });
-      }
+      if (!startsByKey.has(id)) startsByKey.set(id, { key, date: row.date, attackerId, defenderId });
     } else if (RESULT_TYPES.has(row.type)) {
       const winner = parts.find((p) => p.role === 'Winner');
       let winnerId = winner ? winner.id : null;
       if (winnerId === null && row.type === 'guerre remportée') winnerId = owner;
-      results.push({ key, date: row.date, ids: new Set(parts.map((p) => p.id)), winnerId });
+      results.push({ key, date: row.date, ids: new Set(parts.map((p) => p.id)), winnerId, white: false });
     }
   }
 
   // Group the starts by pair of characters, in date order: a pair's next start closes the previous war.
   const pairs = new Map();
-  for (const start of startsByKey.values()) {
-    const pairKey = `${start.attackerId}|${start.defenderId}`;
-    if (!pairs.has(pairKey)) pairs.set(pairKey, []);
-    pairs.get(pairKey).push(start);
-  }
-  for (const list of pairs.values()) list.sort((a, b) => a.key - b.key);
+  for (const start of startsByKey.values()) pushTo(pairs, `${start.attackerId}|${start.defenderId}`, start);
 
   const wars = [];
   for (const list of pairs.values()) {
+    list.sort((a, b) => a.key - b.key);
     list.forEach((start, index) => {
       const nextKey = index + 1 < list.length ? list[index + 1].key : Infinity;
       // First result after the start (and before the next start of the same pair) between the two sides.
@@ -150,77 +404,275 @@ async function buildWars() {
         if (!r.ids.has(start.attackerId) || !r.ids.has(start.defenderId)) continue;
         if (end === null || r.key < end.key) end = r;
       }
-      const endKey = end ? end.key : nextKey;
-      wars.push({
-        key: start.key,
-        start_date: start.date,
-        end_date: end ? end.date : null,
-        attackerId: start.attackerId,
-        defenderId: start.defenderId,
-        outcome:
-          end === null || end.winnerId === null
-            ? null
-            : end.winnerId === start.attackerId
-              ? 'attacker'
-              : end.winnerId === start.defenderId
-                ? 'defender'
-                : null,
-        windowStart: start.key,
-        windowEnd: endKey,
-      });
+      wars.push(warRecord(start, end, nextKey, {}));
     });
   }
+  return wars;
+}
 
-  // Battles are indexed by participant so each war only looks at its two sides.
+// Battle memories of a reconstructed war: those in its window involving one of its sides.
+function battlesOfWar(war, battlesById) {
+  const attackers = new Set(war.attackerSide.map((p) => p.id));
+  const defenders = new Set(war.defenderSide.map((p) => p.id));
+  const seen = new Set();
+  const found = [];
+  for (const id of [...attackers, ...defenders]) {
+    for (const battle of battlesById.get(id) ?? []) {
+      if (seen.has(battle) || battle.key < war.windowStart || battle.key > war.windowEnd) continue;
+      seen.add(battle);
+      found.push(battle);
+    }
+  }
+  found.sort((a, b) => a.key - b.key);
+  return found.map((b) => ({
+    date: b.date,
+    location: b.location,
+    winnerId: b.winnerId,
+    loserId: b.loserId,
+    attackerWon: sideWon(b.winnerId, attackers, defenders),
+    warScore: null,
+  }));
+}
+
+// True when the winner is on the attacker side, false on the defender side, null when unknown.
+function sideWon(winnerId, attackers, defenders) {
+  if (winnerId === null || winnerId === undefined) return null;
+  if (attackers.has(winnerId)) return true;
+  if (defenders.has(winnerId)) return false;
+  return null;
+}
+
+// Wars in progress, from the save's tables: ids only (names are resolved later).
+function parseActive(data) {
+  const partsByWar = new Map();
+  for (const p of data.participants) pushTo(partsByWar, Number(p.war_id), p);
+  const battlesByWar = new Map();
+  for (const b of data.battles) pushTo(battlesByWar, Number(b.war_id), b);
+  const list = (v) => (Array.isArray(v) ? v : []);
+  // Missing columns and values read as null (or 0 for the position, which only orders the battles).
+  const positionOf = (b) => Number(b.position ?? 0);
+  const uniqueById = (items) => {
+    const seen = new Set();
+    return items.filter((item) => {
+      if (seen.has(item.id)) return false;
+      seen.add(item.id);
+      return true;
+    });
+  };
+
+  const wars = [];
+  for (const w of data.wars) {
+    const id = Number(w.id);
+    const attackerId = idOf(w.attacker);
+    const defenderId = idOf(w.defender);
+    if (attackerId === null || defenderId === null) continue;
+    const parts = partsByWar.get(id) ?? [];
+    const sideEntries = (side) =>
+      parts
+        .filter((p) => p.side === side)
+        .map((p) => ({ id: idOf(p.character), date: null }))
+        .filter((p) => p.id !== null);
+
+    wars.push({
+      id: `a${id}`,
+      name: w.name || null,
+      active: true,
+      start_date: w.start_date ?? null,
+      end_date: null,
+      outcome: null,
+      cbKey: w.cb_type ?? null,
+      attackerId,
+      defenderId,
+      claimantId: idOf(w.claimant),
+      titleIds: list(w.targeted_titles).map(idOf).filter((v) => v !== null),
+      attackerSide: uniqueById([{ id: attackerId, date: null }, ...sideEntries('attacker')]),
+      defenderSide: uniqueById([{ id: defenderId, date: null }, ...sideEntries('defender')]),
+      // Battles in position order; their dates come later (dateActiveBattles).
+      battles: (battlesByWar.get(id) ?? [])
+        .slice()
+        .sort((a, b) => positionOf(a) - positionOf(b))
+        .map((b) => {
+          const attackerWon = typeof b.attacker_won === 'boolean' ? b.attacker_won : null;
+          const attackerCommander = idOf(b.attacker_commander);
+          const defenderCommander = idOf(b.defender_commander);
+          return {
+            date: null,
+            location: idOf(b.province),
+            position: positionOf(b),
+            attackerCommander,
+            defenderCommander,
+            winnerId: attackerWon === null ? null : attackerWon ? attackerCommander : defenderCommander,
+            loserId: attackerWon === null ? null : attackerWon ? defenderCommander : attackerCommander,
+            attackerWon,
+            warScore: numOrNull(b.war_score),
+          };
+        }),
+      attacker_war_score: numOrNull(w.attacker_war_score),
+      defender_war_score: numOrNull(w.defender_war_score),
+    });
+  }
+  return wars;
+}
+
+// Fills the names still missing from a table (characters or titles). A failure keeps the fallback names.
+async function loadNames(table, ids, known) {
+  const missing = [...new Set(ids)].filter((id) => id !== null && id !== undefined && !known.has(id));
+  if (missing.length === 0) return;
+  try {
+    const rows = await query(`SELECT id, name FROM ${table} WHERE id IN (${missing.map(sqlId).join(', ')})`);
+    for (const row of rows) {
+      if (row.name) known.set(Number(row.id), row.name);
+    }
+  } catch (err) {
+    console.warn(`Noms de la table « ${table} » indisponibles :`, err?.message ?? err);
+  }
+}
+
+// Battles of a war in progress: date first, nulls last, then position.
+function compareBattles(a, b) {
+  const ka = dateKey(a.date);
+  const kb = dateKey(b.date);
+  if (ka !== kb) {
+    if (ka === null) return 1;
+    if (kb === null) return -1;
+    return ka - kb;
+  }
+  return a.position - b.position;
+}
+
+// Dates the battles of the wars in progress, which the save does not date. Per province, the k-th battle of a war
+// takes the k-th battle memory there (dated on or after the war start) that involves one of the war's commanders
+// at that province; the candidates are in date order. Battles without a match keep a null date.
+function dateActiveBattles(wars, battles) {
+  for (const war of wars) {
+    const startKey = dateKey(war.start_date);
+    const byProvince = new Map();
+    for (const b of war.battles) {
+      if (b.location !== null) pushTo(byProvince, b.location, b);
+    }
+    for (const [province, list] of byProvince) {
+      const commanders = new Set();
+      for (const b of list) {
+        if (b.attackerCommander !== null) commanders.add(b.attackerCommander);
+        if (b.defenderCommander !== null) commanders.add(b.defenderCommander);
+      }
+      const candidates = battles
+        .filter(
+          (m) =>
+            m.location === province &&
+            (startKey === null || m.key >= startKey) &&
+            [...commanders].some((c) => m.ids.has(c)),
+        )
+        .sort((a, b) => a.key - b.key);
+      list.forEach((b, k) => {
+        if (k < candidates.length) b.date = candidates[k].date;
+      });
+    }
+    war.battles.sort(compareBattles);
+  }
+}
+
+async function buildWars() {
+  const [memRows, battleRows, activeData] = await Promise.all([
+    queryWarMemories(),
+    queryBattles(),
+    queryActiveWars(),
+  ]);
+  const names = namesOf(memRows, battleRows);
+  const identityRows = memRows.filter((row) => identityOf(row) !== null);
+  const pairRows = memRows.filter((row) => identityOf(row) === null);
+  const active = activeData ? parseActive(activeData) : [];
+
+  // A reconstructed war with the sides and start of a war in progress is that war: the save's entry is kept.
+  const reconstructed = [...buildIdentityWars(identityRows), ...buildPairWars(pairRows)]
+    .filter(
+      (war) =>
+        !active.some(
+          (a) => a.attackerId === war.attackerId && a.defenderId === war.defenderId && a.start_date === war.start_date,
+        ),
+    )
+    .sort((a, b) => a.key - b.key || a.attackerId - b.attackerId || a.defenderId - b.defenderId);
+
+  // Battles are indexed by participant so each war only looks at its own sides.
   const battles = buildBattles(battleRows);
   const battlesById = new Map();
   for (const battle of battles) {
-    for (const id of battle.ids) {
-      if (!battlesById.has(id)) battlesById.set(id, []);
-      battlesById.get(id).push(battle);
-    }
+    for (const id of battle.ids) pushTo(battlesById, id, battle);
   }
+  dateActiveBattles(active, battles);
 
-  wars.sort(
-    (a, b) => a.key - b.key || a.attackerId - b.attackerId || a.defenderId - b.defenderId,
-  );
+  const reconstructedRaw = reconstructed.map((war, index) => ({
+    ...war,
+    id: `c${index}`,
+    active: false,
+    battles: battlesOfWar(war, battlesById),
+    attacker_war_score: null,
+    defender_war_score: null,
+  }));
+  const all = [...reconstructedRaw, ...active];
+
+  // Names: the memories first, then the characters and titles tables.
+  const characterIds = [];
+  const titleIds = [];
+  for (const war of all) {
+    characterIds.push(war.attackerId, war.defenderId, war.claimantId);
+    for (const p of [...war.attackerSide, ...war.defenderSide]) characterIds.push(p.id);
+    for (const b of war.battles) characterIds.push(b.winnerId, b.loserId);
+    titleIds.push(...war.titleIds);
+  }
+  const titleNames = new Map();
+  await loadNames('characters', characterIds, names);
+  await loadNames('titles', titleIds, titleNames);
 
   const nameOf = (id) => names.get(id) ?? `Personnage ${id}`;
-  return wars.map((war, index) => {
-    const seen = new Set();
-    const warBattles = [];
-    for (const id of [war.attackerId, war.defenderId]) {
-      for (const battle of battlesById.get(id) ?? []) {
-        if (seen.has(battle) || battle.key < war.windowStart || battle.key > war.windowEnd) continue;
-        seen.add(battle);
-        warBattles.push(battle);
-      }
-    }
-    warBattles.sort((a, b) => a.key - b.key);
+  const person = (id) => ({ id, name: nameOf(id) });
+  const titleOf = (id) => ({ id, name: titleNames.get(id) ?? `Titre ${id}` });
+  const sideOf = (list) => list.map((p) => ({ ...person(p.id), date: p.date ?? null }));
+  const battleOf = (b) => ({
+    date: b.date,
+    location: b.location,
+    winner: b.winnerId === null ? null : person(b.winnerId),
+    loser: b.loserId === null ? null : person(b.loserId),
+    attackerWon: b.attackerWon,
+    warScore: b.warScore,
+  });
 
-    const attacker = { id: war.attackerId, name: nameOf(war.attackerId) };
-    const defender = { id: war.defenderId, name: nameOf(war.defenderId) };
+  const wars = all.map((war) => {
+    const attacker = person(war.attackerId);
+    const defender = person(war.defenderId);
+    const participants = {
+      attacker: sideOf(war.attackerSide),
+      defender: sideOf(war.defenderSide),
+    };
     return {
-      id: `c${index}`,
-      name: `Guerre de ${attacker.name} contre ${defender.name}`,
+      id: war.id,
+      name: war.name || `Guerre de ${attacker.name} contre ${defender.name}`,
+      active: war.active,
       start_date: war.start_date,
       end_date: war.end_date,
       attacker,
       defender,
       outcome: war.outcome,
-      battles: warBattles.map((b) => ({
-        date: b.date,
-        location: b.location,
-        winner: b.winner,
-        loser: b.loser,
-      })),
+      casus_belli: cbLabel(war.cbKey),
+      cb_key: war.cbKey,
+      claimant: war.claimantId === null ? null : person(war.claimantId),
+      targets: war.titleIds.map(titleOf),
+      participants,
+      sides: {
+        attackers: participants.attacker.map((p) => p.id),
+        defenders: participants.defender.map((p) => p.id),
+      },
+      battles: war.battles.map(battleOf),
+      attacker_war_score: war.attacker_war_score,
+      defender_war_score: war.defender_war_score,
     };
   });
+  return wars.sort((a, b) => (dateKey(a.start_date) ?? 0) - (dateKey(b.start_date) ?? 0));
 }
 
 let winsPromise = null;
 
-// All reconstructed CK3 wars, sorted by start date. Cached for the page session; [] without CK3 data.
+// All CK3 wars (reconstructed and in progress), sorted by start date. Cached for the page session; [] without CK3 data.
 export async function ck3Wars() {
   if (!hasGame('ck3')) return [];
   if (!winsPromise) {
@@ -232,7 +684,7 @@ export async function ck3Wars() {
   return winsPromise;
 }
 
-// One reconstructed war by its id ('c<n>'), or null.
+// One CK3 war by its id ('c<n>' reconstructed, 'a<id>' in progress), or null.
 export async function ck3War(id) {
   const wars = await ck3Wars();
   return wars.find((war) => war.id === String(id)) ?? null;

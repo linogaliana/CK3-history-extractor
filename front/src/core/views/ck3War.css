@@ -1,0 +1,18 @@
+/* CK3 war page: participants table, one table for both sides. Light mode, like the other wiki pages. */
+
+/* Horizontal scroll on narrow screens. */
+@media (max-width: 700px) {
+  .ck3-participants {
+    overflow-x: auto;
+  }
+}
+
+.ck3-participants-table em {
+  color: #54595d;
+  white-space: nowrap;
+}
+
+/* Thin vertical separator between the attackers and the defenders. */
+.ck3-participants-table .ck3-side-start {
+  border-left: 1px solid #a2a9b1;
+}
