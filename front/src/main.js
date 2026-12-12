@@ -99,6 +99,13 @@ function dispatch(segs, search) {
     const q = new URLSearchParams(search).get('q') ?? '';
     return { load: () => import('./core/search.js'), params: { q }, games: everyGame };
   }
+  if (kind === 'guerres' && n === 1) {
+    return { load: () => import('./core/views/wars.js'), params: { search }, games: everyGame };
+  }
+  if (kind === 'ck3' && segs[1] === 'guerre' && n === 3) {
+    if (!hasGame('ck3')) return null;
+    return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
+  }
   if (kind === 'etats' && n === 1) {
     return { load: () => import('./core/views/commons.js'), params: {}, games: BOTH_GAMES };
   }
@@ -206,6 +213,7 @@ function buildSidebar() {
   if (games.length === BOTH_GAMES.length) {
     commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
   }
+  commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, 'Guerres')));
   commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
 
   const children = [

@@ -20,7 +20,7 @@ export const FOOTER_TEXT = 'Cette page a été générée à partir d’une sauv
 
 // Maps path segments after 'eu4' (already decoded) to a view module and its params, or null.
 // The empty list is the EU4 portal.
-export function resolveRoute(segs) {
+export function resolveRoute(segs, search = '') {
   const [kind, id] = segs;
   const n = segs.length;
 
@@ -37,13 +37,20 @@ export function resolveRoute(segs) {
     return { load: () => import('./views/province.js'), params: { id } };
   }
   if (kind === 'wars' && n === 1) {
-    return { load: () => import('./views/wars.js'), params: {} };
+    // The common wars page, filtered on EU4 (it lists both games' wars).
+    return { load: () => import('../core/views/wars.js'), params: { search: 'jeu=eu4' }, games: ['ck3', 'eu4'] };
   }
   if (kind === 'war' && n === 2) {
     return { load: () => import('./views/war.js'), params: { id } };
   }
   if (kind === 'map' && n === 1) {
-    return { load: () => import('./views/map.js'), params: {} };
+    return { load: () => import('./views/map.js'), params: { search } };
+  }
+  if (kind === 'diplomatie' && n === 1) {
+    return { load: () => import('./views/diplomacy.js'), params: { search } };
+  }
+  if (kind === 'classements' && n === 1) {
+    return { load: () => import('./views/rankings.js'), params: {} };
   }
   return null;
 }
@@ -71,8 +78,11 @@ export function sidebarSections() {
       { class: 'sidebar-links' },
       navLink('Portail EU4', '#/eu4'),
       navLink('Pays', '#/eu4/countries'),
-      navLink('Guerres', '#/eu4/wars'),
+      navLink('Guerres', '#/guerres?jeu=eu4'),
+      navLink('Diplomatie', '#/eu4/diplomatie'),
+      navLink('Classements', '#/eu4/classements'),
       navLink('Carte politique', '#/eu4/map'),
+      navLink('Carte diplomatique', '#/eu4/map?mode=diplomatie'),
     ),
     date,
   ];

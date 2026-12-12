@@ -36,7 +36,7 @@ function signed(v) {
   return sign + dec(Math.abs(n), 1);
 }
 
-// EU4 manpower and sailors are stored in thousands of men; returns men, or null.
+// EU4 manpower is stored in thousands of men (sailors are plain counts); returns men, or null.
 function men(v) {
   return v === null || v === undefined ? null : Number(v) * 1000;
 }
@@ -58,7 +58,7 @@ function balanceStats(e) {
     stat('Emprunts', `${num(e.loans)} (dette ${num(e.debt)})`),
     stat('Inflation', e.inflation === null || e.inflation === undefined ? '—' : `${dec(e.inflation, 2)} %`),
     stat('Main-d’œuvre', `${num(men(e.manpower))} / ${num(men(e.max_manpower))} hommes`),
-    stat('Marins', `${num(men(e.sailors))} / ${num(men(e.max_sailors))}`),
+    stat('Marins', `${num(e.sailors)} / ${num(e.max_sailors)}`),
     stat('Développement', num(e.development)),
     stat('Prestige', dec(e.prestige)),
     stat('Stabilité', signed(e.stability)),

@@ -7,6 +7,8 @@ import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.j
 import { loadCountry, loadRulers, monarchsTable, relativesTable } from '../shared.js';
 import { GAME_INFO } from '../../core/games.js';
 import { stateForEu4Tag, stateLink, dynastyForEu4Name } from '../../core/world.js';
+import { diplomacySection } from '../diplomacy.js';
+import { economySection } from '../economy.js';
 
 // Accepts only plausible EU4 tags before they reach SQL (the value is also escaped).
 const TAG_RE = /^[A-Z0-9-]{3}$/;
@@ -71,7 +73,11 @@ export async function render(container, params) {
   const name = c.name || tag;
   document.title = `${name} — Chronique`;
 
-  const { stateTag, dynastyLinks } = await commonLinks(tag, monarchs);
+  const [{ stateTag, dynastyLinks }, diplomacy, economy] = await Promise.all([
+    commonLinks(tag, monarchs),
+    diplomacySection(tag).catch((err) => (console.error(err), null)),
+    economySection(tag).catch((err) => (console.error(err), null)),
+  ]);
   const commonLine = stateTag
     ? h(
         'p',
@@ -151,6 +157,8 @@ export async function render(container, params) {
         'Héritiers et consorts',
         heirs.length ? relativesTable(heirs) : muted('Aucun héritier ou consort connu.'),
       ),
+      economy,
+      diplomacy,
       section('Guerres', warsBody),
       section('Provinces', provincesBody),
     ),

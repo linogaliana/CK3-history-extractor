@@ -640,7 +640,7 @@ const PORTAL_LINKS = {
   eu4: [
     ['Accueil EU4', '#/eu4'],
     ['Pays', '#/eu4/countries'],
-    ['Guerres', '#/eu4/wars'],
+    ['Guerres', '#/guerres?jeu=eu4'],
     ['Carte', '#/eu4/map'],
   ],
 };

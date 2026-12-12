@@ -115,6 +115,7 @@ export function sidebarSections() {
       h('li', null, h('a', { href: '#/lineage' }, 'Lignée des souverains')),
       treeItem,
       h('li', null, h('a', { href: '#/chronicle' }, 'Chronique')),
+      h('li', null, h('a', { href: '#/guerres?jeu=ck3' }, 'Guerres')),
     ),
     h('h2', { class: 'sidebar-heading' }, 'Cartes'),
     h(
