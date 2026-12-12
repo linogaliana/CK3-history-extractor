@@ -30,6 +30,9 @@ mod ledger;
 /// The meta table.
 mod meta;
 
+/// The war_peace_terms table, reconstructed from the traces the peaces leave.
+mod peace;
+
 /// The provinces and province_owners tables.
 mod province;
 
@@ -134,11 +137,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         write_table(&out.join("rulers.parquet"), to_rows(&ruler_rows))?;
     }
 
+    // Kept after the block: the peace terms are built from the owner history.
+    let mut owner_rows = Vec::new();
     if let Some(SaveFileObject::Map(map)) = &provinces {
         println!("Extracting provinces");
-        let (province_rows, owner_rows) = province::extract(map, &mut localizer);
+        let (province_rows, history) = province::extract(map, &mut localizer);
         write_table(&out.join("provinces.parquet"), to_rows(&province_rows))?;
-        write_table(&out.join("province_owners.parquet"), to_rows(&owner_rows))?;
+        write_table(&out.join("province_owners.parquet"), to_rows(&history))?;
+        owner_rows = history;
     }
 
     // Tells the front-end which game the tables belong to.
@@ -168,6 +174,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         diplomacy_table.extend(diplomacy::rival_rows(map));
     }
     write_table(&out.join("diplomacy.parquet"), to_rows(&diplomacy_table))?;
+
+    println!("Extracting peace terms");
+    let peace_table = peace::peace_terms(&tables.participants, &owner_rows, &diplomacy_table);
+    write_table(&out.join("war_peace_terms.parquet"), to_rows(&peace_table))?;
 
     println!("Extracting ledger from {} statistics sections", ledgers.len());
     let mut ledger_table = Vec::new();
