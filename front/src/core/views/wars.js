@@ -5,7 +5,7 @@ import { GAME_INFO, hasGame } from '../games.js';
 import { gameBadges } from '../badge.js';
 import { ck3Wars } from '../ck3wars.js';
 import { columnsOf } from '../../eu4/sql.js';
-import { outcomeText, endText } from '../../eu4/format.js';
+import { outcomeText, endText, num } from '../../eu4/format.js';
 
 const MAX_ROWS = 500;
 const CK3_NOTE =
@@ -54,10 +54,12 @@ async function loadEu4Wars() {
   const rows = await query(
     `SELECT w.id, w.name, w.active, w.start_date, w.end_date, w.outcome, ` +
       `w.original_attacker, w.original_defender, oa.name AS attacker_name, od.name AS defender_name, ` +
-      `${casusBelli} AS casus_belli ` +
+      `${casusBelli} AS casus_belli, l.total_losses, l.n_losses ` +
       `FROM eu4_wars w ` +
       `LEFT JOIN eu4_countries oa ON oa.tag = w.original_attacker ` +
-      `LEFT JOIN eu4_countries od ON od.tag = w.original_defender`,
+      `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
+      `LEFT JOIN (SELECT war_id, SUM(losses) AS total_losses, COUNT(losses) AS n_losses ` +
+      `FROM eu4_war_participants GROUP BY war_id) l ON l.war_id = w.id`,
   );
   return rows.map((w) =>
     prepare({
@@ -72,6 +74,8 @@ async function loadEu4Wars() {
       defender: w.defender_name || w.original_defender || '',
       casus_belli: w.casus_belli || null,
       issue: outcomeText(w.outcome) ?? (w.active ? 'en cours' : '—'),
+      // Total deaths of all participants; null when no participant has a loss count.
+      losses: Number(w.n_losses) > 0 ? Number(w.total_losses) : null,
     }),
   );
 }
@@ -94,6 +98,7 @@ async function loadCk3Wars() {
       defenderId: w.defender.id,
       casus_belli: w.casus_belli ?? null,
       issue: w.active ? 'en cours' : (CK3_OUTCOME[w.outcome] ?? '—'),
+      losses: null,
     }),
   );
 }
@@ -108,6 +113,7 @@ const COLUMNS = [
   { key: 'defender', label: 'Défenseur', value: (r) => r.defender },
   { key: 'cb', label: 'Casus belli', value: (r) => r.casus_belli },
   { key: 'issue', label: 'Issue', value: (r) => r.issue },
+  { key: 'losses', label: 'Pertes', value: (r) => r.losses },
 ];
 
 function compareRows(a, b, column, dir) {
@@ -229,7 +235,7 @@ export async function render(root, params) {
               if (sort.key === column.key) {
                 sort = { key: column.key, dir: -sort.dir };
               } else {
-                sort = { key: column.key, dir: column.key === 'start' ? -1 : 1 };
+                sort = { key: column.key, dir: ['start', 'losses'].includes(column.key) ? -1 : 1 };
               }
               refresh();
             },
@@ -303,6 +309,7 @@ export async function render(root, params) {
       h('td', null, linkDecoration('character', row.defenderId), row.defender || '—'),
       h('td', null, row.casus_belli ?? '—'),
       h('td', null, row.issue),
+      h('td', { class: 'wars-num' }, row.losses == null ? '—' : num(row.losses)),
     );
   }
 
