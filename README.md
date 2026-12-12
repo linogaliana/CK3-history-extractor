@@ -1,4 +1,4 @@
-# Chronique: CK3 & EU4 history extractor
+# Chronique: wikipedia from your CK3 & EU4 games
 
 [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/TCA166/CK3-history-extractor/total)](https://github.com/TCA166/CK3-history-extractor/releases/latest)
 [![Example](https://img.shields.io/badge/GitHub_Pages-Output_Example-fuchsia)](https://tca166.github.io/CK3-history-extractor/TCA166's%20history/index.html)
@@ -8,7 +8,7 @@
 > [!NOTE]
 > Work in progress, under active development. Expect bugs and changes. Bugs and ideas are welcome in the [issues](https://github.com/linogaliana/CK3-history-extractor/issues/new/choose).
 
-Chronique turns your Crusader Kings III and Europa Universalis IV saves into a small wiki of your campaign: rulers, characters, dynasties, titles, wars and maps, all linked together. If you have played both games, the two campaigns end up in the same wiki, so a dynasty can be followed from 1066 to 1821.
+Chronique turns your Crusader Kings III and Europa Universalis IV histories into a small wiki of your campaign: rulers, characters, dynasties, titles, wars and maps, all linked together. If you have played both games, the two campaigns end up in the same wiki, so a dynasty can be followed from 1066 to 1821.
 
 ![Home page](docs/screenshots/home.png)
 
