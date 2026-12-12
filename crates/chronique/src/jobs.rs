@@ -5,11 +5,12 @@
 
 use std::collections::VecDeque;
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -314,7 +315,8 @@ fn run_extract(
     }
     let final_dir = data_dir.join(key);
     remove_dir_if_exists(&final_dir)?;
-    fs::rename(&tmp, &final_dir).map_err(|e| format!("mise en place des données impossible : {e}"))?;
+    retry_io(|| fs::rename(&tmp, &final_dir))
+        .map_err(|e| format!("mise en place des données impossible : {e}"))?;
 
     let game_version = install.as_ref().and_then(|dir| discovery::game_version(game, dir));
     let mut manifest = state.ensure_campaign(campaign)?;
@@ -369,7 +371,8 @@ fn generate_assets(state: &AppState, job: &JobHandle, game: Game) -> Result<(), 
 
     let final_dir = state.assets_root(game);
     remove_dir_if_exists(&final_dir)?;
-    fs::rename(&tmp, &final_dir).map_err(|e| format!("mise en place des images impossible : {e}"))?;
+    retry_io(|| fs::rename(&tmp, &final_dir))
+        .map_err(|e| format!("mise en place des images impossible : {e}"))?;
     match discovery::game_version(game, &install) {
         Some(version) => fs::write(final_dir.join("version.txt"), version)
             .map_err(|e| format!("écriture de version.txt impossible : {e}"))?,
@@ -396,10 +399,36 @@ fn extractor_path(game: Game) -> Result<PathBuf, String> {
     }
 }
 
+/// Nombre maximal de tentatives pour une opération sur le système de fichiers.
+const RETRY_ATTEMPTS: u32 = 10;
+/// Attente entre deux tentatives : antivirus ou indexeur peuvent garder un handle ouvert.
+const RETRY_DELAY: Duration = Duration::from_millis(300);
+
+/// Vrai si l'erreur est transitoire sous Windows (accès refusé, fichier verrouillé).
+fn is_transient_io_error(err: &io::Error) -> bool {
+    err.kind() == io::ErrorKind::PermissionDenied || matches!(err.raw_os_error(), Some(5) | Some(32))
+}
+
+/// Exécute `op` en réessayant (jusqu'à `RETRY_ATTEMPTS` fois) sur les erreurs transitoires.
+fn retry_io<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 1;
+    loop {
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(e) if attempt < RETRY_ATTEMPTS && is_transient_io_error(&e) => {
+                attempt += 1;
+                thread::sleep(RETRY_DELAY);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Supprime un dossier s'il existe.
 fn remove_dir_if_exists(path: &Path) -> Result<(), String> {
     if path.exists() {
-        fs::remove_dir_all(path).map_err(|e| format!("suppression de {} impossible : {e}", path.display()))?;
+        retry_io(|| fs::remove_dir_all(path))
+            .map_err(|e| format!("suppression de {} impossible : {e}", path.display()))?;
     }
     Ok(())
 }
