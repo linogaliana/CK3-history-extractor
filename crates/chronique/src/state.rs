@@ -5,7 +5,7 @@
 //! - `campagnes/<nom>/manifest.json` et `campagnes/<nom>/data/{ck3,eu4}/` ;
 //! - `assets/<clé du jeu>/` : images générées, avec `version.txt`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -168,10 +168,20 @@ pub struct Manifest {
     pub games: BTreeMap<String, CampaignGame>,
 }
 
+/// Résultats de la détection automatique d'un jeu. Chaque champ vaut `None` tant que
+/// la détection n'a pas été faite, puis `Some(résultat)` (où `résultat` peut être vide).
+#[derive(Clone, Debug, Default)]
+struct Detected {
+    install: Option<Option<PathBuf>>,
+    save: Option<Option<PathBuf>>,
+}
+
 /// État partagé de l'application.
 pub struct AppState {
     root: PathBuf,
     settings: Mutex<Settings>,
+    /// Cache de la détection automatique, rempli à la demande (vidé par `apply_settings`).
+    detected: Mutex<HashMap<Game, Detected>>,
     /// Travail de fond en cours ou terminé le plus récemment.
     pub jobs: Jobs,
 }
@@ -182,12 +192,12 @@ impl AppState {
         fs::create_dir_all(&root)
             .map_err(|e| format!("création du dossier {} impossible : {e}", root.display()))?;
         let settings = load_settings(&root.join(SETTINGS_FILE))?;
-        Ok(Self { root, settings: Mutex::new(settings), jobs: Jobs::default() })
-    }
-
-    /// Dossier de données racine.
-    pub fn root(&self) -> &Path {
-        &self.root
+        Ok(Self {
+            root,
+            settings: Mutex::new(settings),
+            detected: Mutex::new(HashMap::new()),
+            jobs: Jobs::default(),
+        })
     }
 
     /// Copie des réglages courants.
@@ -206,6 +216,7 @@ impl AppState {
     }
 
     /// Applique une demande de changement de réglages (langue et dossiers par jeu).
+    /// Vide le cache de détection, pour que « vide = détection automatique » soit relancée.
     pub fn apply_settings(&self, language: Option<String>, patches: &[(Game, GamePatch)]) -> Result<(), String> {
         self.update_settings(|s| {
             if let Some(language) = language {
@@ -220,7 +231,9 @@ impl AppState {
                     target.save_dir = dir.clone();
                 }
             }
-        })
+        })?;
+        lock(&self.detected).clear();
+        Ok(())
     }
 
     /// Nom de la campagne active, si elle existe.
@@ -292,24 +305,30 @@ impl AppState {
         campaigns
     }
 
-    /// Dossier d'installation du jeu : surcharge des réglages, sinon détection.
+    /// Dossier d'installation du jeu : surcharge des réglages, sinon détection (mise en cache).
     pub fn install_dir(&self, game: Game) -> Option<PathBuf> {
-        self.settings()
-            .games
-            .get(game)
-            .install_dir
-            .clone()
-            .or_else(|| discovery::find_install(game))
+        if let Some(dir) = self.settings().games.get(game).install_dir.clone() {
+            return Some(dir);
+        }
+        if let Some(found) = lock(&self.detected).get(&game).and_then(|d| d.install.clone()) {
+            return found;
+        }
+        let found = discovery::find_install(game);
+        lock(&self.detected).entry(game).or_default().install = Some(found.clone());
+        found
     }
 
-    /// Dossier des sauvegardes du jeu : surcharge des réglages, sinon détection.
+    /// Dossier des sauvegardes du jeu : surcharge des réglages, sinon détection (mise en cache).
     pub fn save_dir(&self, game: Game) -> Option<PathBuf> {
-        self.settings()
-            .games
-            .get(game)
-            .save_dir
-            .clone()
-            .or_else(|| discovery::default_save_dir(game))
+        if let Some(dir) = self.settings().games.get(game).save_dir.clone() {
+            return Some(dir);
+        }
+        if let Some(found) = lock(&self.detected).get(&game).and_then(|d| d.save.clone()) {
+            return found;
+        }
+        let found = discovery::default_save_dir(game);
+        lock(&self.detected).entry(game).or_default().save = Some(found.clone());
+        found
     }
 
     /// Racine des images générées de tous les jeux : `<root>/assets`.
@@ -384,7 +403,53 @@ pub fn validate_campaign_name(raw: &str) -> Result<String, String> {
                 .into(),
         );
     }
+    if is_windows_reserved(name) {
+        return Err("Ce nom est réservé par Windows : choisissez un autre nom de campagne.".into());
+    }
     Ok(name.to_string())
+}
+
+/// Vrai si `name` est un nom de périphérique réservé par Windows (CON, PRN, AUX, NUL,
+/// COM1 à COM9, LPT1 à LPT9), sans tenir compte de la casse.
+fn is_windows_reserved(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+        .map_or(false, |n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_plain_and_accented_names() {
+        assert_eq!(validate_campaign_name("Irlande 1066"), Ok("Irlande 1066".to_string()));
+        assert_eq!(validate_campaign_name("  Éire  "), Ok("Éire".to_string()));
+    }
+
+    #[test]
+    fn rejects_invalid_characters_and_lengths() {
+        assert!(validate_campaign_name("a/b").is_err());
+        assert!(validate_campaign_name("..").is_err());
+        assert!(validate_campaign_name("").is_err());
+        assert!(validate_campaign_name(&"a".repeat(65)).is_err());
+        assert!(validate_campaign_name(&"a".repeat(64)).is_ok());
+    }
+
+    #[test]
+    fn rejects_windows_reserved_names() {
+        assert!(validate_campaign_name("con").is_err());
+        assert!(validate_campaign_name("NUL").is_err());
+        assert!(validate_campaign_name("Com1").is_err());
+        assert!(validate_campaign_name("lpt9").is_err());
+        assert!(validate_campaign_name("COM10").is_ok());
+        assert!(validate_campaign_name("conquête").is_ok());
+    }
 }
 
 /// Secondes écoulées depuis l'époque Unix.

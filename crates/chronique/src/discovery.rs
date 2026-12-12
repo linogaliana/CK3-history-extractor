@@ -186,7 +186,7 @@ fn steam_roots() -> Vec<PathBuf> {
 /// `apps` list contains `app_id`, and returns that library's path.
 fn library_for_app(root: &Path, app_id: &str) -> Option<PathBuf> {
     let text = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).ok()?;
-    let vdf = Vdf::parse(&text).ok()?;
+    let vdf = keyvalues_parser::parse(&text).map(Vdf::from).ok()?;
     let libraries = match vdf.value {
         Value::Obj(obj) => obj,
         _ => return None,
@@ -247,9 +247,20 @@ pub fn find_install(game: Game) -> Option<PathBuf> {
 /// Directory holding the game's data files, given its install root.
 ///
 /// CK3 keeps its data under `game/`; EU4 keeps it at the install root.
+///
+/// For CK3, if there is no `game/` subfolder but `install` itself looks like the `game`
+/// folder (it holds `localization/` or `map_data/`), `install` is returned as is.
 pub fn game_data_dir(game: Game, install: &Path) -> PathBuf {
     match game {
-        Game::Ck3 => install.join("game"),
+        Game::Ck3 => {
+            let game_dir = install.join("game");
+            let looks_like_game_dir = install.join("localization").is_dir() || install.join("map_data").is_dir();
+            if !game_dir.is_dir() && looks_like_game_dir {
+                install.to_path_buf()
+            } else {
+                game_dir
+            }
+        }
         Game::Eu4 => install.to_path_buf(),
     }
 }

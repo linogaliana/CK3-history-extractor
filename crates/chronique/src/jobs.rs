@@ -201,9 +201,14 @@ impl Jobs {
 
     /// Lance la génération des images du jeu. Exige un dossier d'installation connu.
     pub fn start_assets(&self, state: &Arc<AppState>, game: Game) -> Result<Value, ApiError> {
-        if state.install_dir(game).is_none() {
+        let Some(install) = state.install_dir(game) else {
             return Err(ApiError::bad_request(
                 "Dossier d'installation du jeu introuvable : indiquez-le dans les réglages.",
+            ));
+        };
+        if !discovery::game_data_dir(game, &install).is_dir() {
+            return Err(ApiError::bad_request(
+                "Dossier du jeu introuvable : vérifiez le dossier d'installation dans les réglages.",
             ));
         }
         let state = state.clone();
@@ -264,8 +269,16 @@ fn run_extract(
         cmd.arg("--no-interaction");
     }
     cmd.arg("--language").arg(&settings.language);
-    if let Some(install) = &install {
-        cmd.arg("--game-path").arg(discovery::game_data_dir(game, install));
+    // Dossier des fichiers du jeu : sans lui, les noms ne sont pas traduits.
+    let game_dir = install.as_ref().map(|dir| discovery::game_data_dir(game, dir));
+    let game_dir_ok = game_dir.as_ref().is_some_and(|dir| dir.is_dir());
+    if let Some(dir) = game_dir.as_ref().filter(|_| game_dir_ok) {
+        cmd.arg("--game-path").arg(dir);
+    } else if let Some(dir) = &game_dir {
+        job.log(format!(
+            "Avertissement : dossier du jeu introuvable ({}) : extraction sans les fichiers du jeu, noms non traduits.",
+            dir.display()
+        ));
     }
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
 
@@ -318,12 +331,18 @@ fn run_extract(
     job.log("Extraction terminée.");
 
     // Les images ne font pas échouer l'extraction : un avertissement suffit.
-    if install.is_some()
-        && (!state.assets_ready(game) || state.stored_asset_version(game) != game_version)
-    {
-        job.log("Génération des images du jeu…");
-        if let Err(message) = generate_assets(state, job, game) {
-            job.log(format!("Avertissement : images non générées : {message}"));
+    let needs_assets = !state.assets_ready(game) || state.stored_asset_version(game) != game_version;
+    if let (Some(dir), true) = (&game_dir, needs_assets) {
+        if game_dir_ok {
+            job.log("Génération des images du jeu…");
+            if let Err(message) = generate_assets(state, job, game) {
+                job.log(format!("Avertissement : images non générées : {message}"));
+            }
+        } else {
+            job.log(format!(
+                "Avertissement : images non générées : dossier du jeu introuvable ({}).",
+                dir.display()
+            ));
         }
     }
     Ok(())
