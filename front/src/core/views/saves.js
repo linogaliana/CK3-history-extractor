@@ -72,6 +72,9 @@ const t = makeT({
     noSaves: 'Aucune sauvegarde dans ce dossier.',
     extractNote: 'Chaque sauvegarde est extraite en français et en anglais.',
     launcherOnly: 'Cette page n’est disponible qu’avec le lanceur Chronique.',
+    ironmanTitle: 'Sauvegardes Ironman non prises en charge',
+    ironmanWarning:
+      'Chronique ne lit que les sauvegardes au format texte. Les sauvegardes Ironman (format binaire) sont refusées. Pour Crusader Kings III, lancez le jeu en mode debug (option de lancement -debug_mode), chargez la sauvegarde et laissez passer un mois : le jeu la réenregistre en texte. Pour Europa Universalis IV, jouez une partie sans Ironman.',
   },
   en: {
     docTitle: 'Settings — Chronique',
@@ -127,6 +130,9 @@ const t = makeT({
     noSaves: 'No saves in this folder.',
     extractNote: 'Each save is extracted in French and in English.',
     launcherOnly: 'This page is only available with the Chronique launcher.',
+    ironmanTitle: 'Ironman saves are not supported',
+    ironmanWarning:
+      'Chronique only reads text saves. Ironman (binary) saves are refused. For Crusader Kings III, start the game in debug mode (launch option -debug_mode), load the save and let one month pass: the game saves it again as text. For Europa Universalis IV, play a non-Ironman game.',
   },
 });
 
@@ -720,6 +726,12 @@ function draw(state, status, results) {
   if (isRunning(state.job)) state.watchedId = state.job.id;
 
   const body = [
+    h(
+      'div',
+      { class: 'saves-warning', role: 'note' },
+      h('strong', { class: 'saves-warning-title' }, t('ironmanTitle')),
+      h('p', null, t('ironmanWarning')),
+    ),
     panel,
     campaignSection(state, status),
     h(
