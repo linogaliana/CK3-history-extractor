@@ -593,28 +593,49 @@ fn ck3_meta(path: &Path) -> Option<SaveMeta> {
     })
 }
 
-/// EU4 metadata from the top-level keys of the `meta` text, plain or inside a zip.
+/// Reads at most [`META_LIMIT`] bytes of the zip entry `name` of a save.
+fn zip_entry_capped(path: &Path, name: &str) -> Option<Vec<u8>> {
+    let file = File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let entry = archive.by_name(name).ok()?;
+    read_capped(entry)
+}
+
+/// EU4 metadata. The `meta` text (plain, or the zip entry of that name) gives the date,
+/// player tag, display name and multiplayer flag. The playthrough key combines the
+/// gamestate's top-level `start_date`, which stays the same across sessions, with the
+/// player tag. A missing `start_date` is written as `?`.
 fn eu4_meta(path: &Path) -> Option<SaveMeta> {
     let head = read_prefix(path, META_LIMIT)?;
-    let text = if head.starts_with(b"PK\x03\x04") {
-        let file = File::open(path).ok()?;
-        let mut archive = zip::ZipArchive::new(file).ok()?;
-        let mut entry = archive.by_name("meta").ok()?;
-        decode_text(&read_capped(&mut entry)?)
+    let (meta_text, gamestate_text) = if head.starts_with(b"PK\x03\x04") {
+        let meta = decode_text(&zip_entry_capped(path, "meta")?);
+        let gamestate = zip_entry_capped(path, "gamestate")
+            .map(|bytes| decode_text(&bytes))
+            .unwrap_or_default();
+        (meta, gamestate)
     } else {
-        decode_text(&head)
+        let text = decode_text(&head);
+        (text.clone(), text)
     };
 
-    let [date, player, displayed, campaign]: [Option<String>; 4] = scan_keys(
-        &text,
-        &["date", "player", "displayed_country_name", "campaign_id"],
+    let [date, player, displayed]: [Option<String>; 3] = scan_keys(
+        &meta_text,
+        &["date", "player", "displayed_country_name"],
         false,
     )
     .try_into()
     .ok()?;
+    let multiplayer = scan_one(&meta_text, "multi_player", false).as_deref() == Some("yes");
+    let start_date =
+        scan_one(&gamestate_text, "start_date", false).unwrap_or_else(|| "?".to_string());
+
+    let playthrough = player.as_ref().map(|player| {
+        let mode = if multiplayer { "mp|" } else { "" };
+        format!("eu4:{mode}{start_date}|{player}")
+    });
 
     Some(SaveMeta {
-        playthrough: campaign.map(|id| format!("eu4:{id}")),
+        playthrough,
         title: displayed.or(player),
         game_date: date,
     })
@@ -722,13 +743,13 @@ mod tests {
 
     #[test]
     fn eu4_plain_meta_uses_top_level_keys() {
-        let text = "EU4txt\ndate=1821.2.2\nplayer=\"FRA\"\ndisplayed_country_name=\"France\"\ncampaign_id=\"36c1f6ca-6cbc-4068-afbc-480cc03261d0\"\ncountry={\n\tdate=\"nested\"\n}\n";
+        let text = "EU4txt\ndate=1821.2.2\nplayer=\"FRA\"\ndisplayed_country_name=\"France\"\nmulti_player=yes\ncountry={\n\tdate=\"nested\"\n}\nstart_date=1508.12.10\n";
         let path = write_temp("eu4_meta_plain", text.as_bytes());
         let meta = read_save_meta(Game::Eu4, &path);
         assert_eq!(
             meta,
             SaveMeta {
-                playthrough: Some("eu4:36c1f6ca-6cbc-4068-afbc-480cc03261d0".to_string()),
+                playthrough: Some("eu4:mp|1508.12.10|FRA".to_string()),
                 title: Some("France".to_string()),
                 game_date: Some("1821.2.2".to_string()),
             }
@@ -738,14 +759,15 @@ mod tests {
 
     #[test]
     fn eu4_zip_meta_entry_falls_back_to_player_tag() {
-        let meta_text = "date=1821.2.2\nplayer=\"FRA\"\ncampaign_id=\"36c1f6ca-6cbc-4068-afbc-480cc03261d0\"\n";
-        let bytes = zip_bytes(&[("meta", meta_text)]);
+        let meta_text = "date=1821.2.2\nplayer=\"FRA\"\nmulti_player=no\n";
+        let gamestate_text = "EU4txt\nmultiplayer_random_seed=42\n\tnation={ }\nstart_date=1508.12.10\n";
+        let bytes = zip_bytes(&[("meta", meta_text), ("gamestate", gamestate_text)]);
         let path = write_temp("eu4_meta_zip", &bytes);
         let meta = read_save_meta(Game::Eu4, &path);
         assert_eq!(
             meta,
             SaveMeta {
-                playthrough: Some("eu4:36c1f6ca-6cbc-4068-afbc-480cc03261d0".to_string()),
+                playthrough: Some("eu4:1508.12.10|FRA".to_string()),
                 title: Some("FRA".to_string()),
                 game_date: Some("1821.2.2".to_string()),
             }
