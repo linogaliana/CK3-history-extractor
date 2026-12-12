@@ -4,6 +4,12 @@ Site statique qui présente l'histoire d'une partie de Crusader Kings 3 (lignée
 dynasties) ou d'Europa Universalis IV (pays, dirigeants, provinces, guerres) à partir des fichiers Parquet produits par les extracteurs. Les données sont lues directement
 dans le navigateur grâce à DuckDB-WASM.
 
+## 0. Le plus simple : Chronique
+
+Pour un usage courant, utilisez le lanceur **chronique.exe** (voir la section « Chronique launcher » du README principal). Il fait automatiquement les étapes 1, 3 et 4 de ce document (extraction des données, blasons, carte et drapeaux) depuis la page « Sauvegardes » du site, sans Python ni ligne de commande.
+
+Les sections suivantes restent utiles pour le développement. Les scripts Python de `tools/` sont conservés pour le développement ; les utilisateurs finaux n'en ont plus besoin.
+
 ## 1. Générer les données
 
 Depuis la racine du dépôt, compiler les extracteurs puis exporter les données de vos sauvegardes. Chaque jeu a son propre dossier ; lorsque les deux sont présents, le site les réunit dans une même encyclopédie (voir plus bas) :

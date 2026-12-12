@@ -121,9 +121,7 @@ function reignsTrack(reigns, ctx) {
         text = roman;
       }
 
-      return svgEl(
-        'a',
-        { href: reign.href, class: 'cf-band' },
+      const children = [
         svgEl('title', null, `${full} (${reign.startYear} – ${reign.endYear})`),
         svgEl('rect', {
           x: x1,
@@ -147,13 +145,19 @@ function reignsTrack(reigns, ctx) {
               text,
             )
           : null,
-      );
+      ];
+
+      // Reigns with a page link are anchors; the others are plain groups.
+      return reign.href
+        ? svgEl('a', { href: reign.href, class: 'cf-band' }, children)
+        : svgEl('g', { class: 'cf-band' }, children);
     });
 
   return { label: ['Souverains'], height: BAND_H, render };
 }
 
-function realmTrack(realmSize, reigns, ctx) {
+// realmLabel: track label lines; realmUnit: unit of the counts (peak label and legend).
+function realmTrack(realmSize, reigns, ctx, realmLabel, realmUnit) {
   const points = [...realmSize].sort((a, b) => a.year - b.year);
   const top = 10;   // offset of the highest possible value
   const base = 70;  // offset of the zero line
@@ -212,12 +216,12 @@ function realmTrack(realmSize, reigns, ctx) {
           'font-size': 11,
           class: 'cf-realm-max',
         },
-        `${formatCount(maxCounties)} comtés`,
+        `${formatCount(maxCounties)} ${realmUnit}`,
       ),
     ];
   };
 
-  return { label: ['Étendue du', 'royaume'], height: REALM_H, render };
+  return { label: realmLabel, height: REALM_H, render };
 }
 
 function titlesTrack(titles, ctx) {
@@ -350,7 +354,7 @@ function battlesTrack(battles, ctx) {
 }
 
 // Legend: only lists the symbols actually used by the data.
-function buildLegend(data) {
+function buildLegend(data, realmLabel, realmUnit) {
   const entries = [];
   const wars = data.wars ?? [];
   const titles = data.titles ?? [];
@@ -382,7 +386,7 @@ function buildLegend(data) {
   }
   if ((data.realmSize ?? []).length > 0) {
     entries.push([
-      'Étendue du royaume (comtés)',
+      `${realmLabel.join(' ')} (${realmUnit})`,
       icon(svgEl('rect', { x: 1, y: 3, width: 10, height: 8, fill: REALM_FILL, stroke: REALM_STROKE })),
     ]);
   }
@@ -420,10 +424,12 @@ export function frise(data) {
   const titles = data.titles ?? [];
   const wars = data.wars ?? [];
   const battles = data.battles ?? [];
+  const realmLabel = data.realmLabel ?? ['Étendue du', 'royaume'];
+  const realmUnit = data.realmUnit ?? 'comtés';
 
   // Empty tracks are skipped entirely; the reign track is always shown.
   const tracks = [reignsTrack(reigns, ctx)];
-  if (realmSize.length > 0) tracks.push(realmTrack(realmSize, reigns, ctx));
+  if (realmSize.length > 0) tracks.push(realmTrack(realmSize, reigns, ctx, realmLabel, realmUnit));
   if (titles.length > 0) tracks.push(titlesTrack(titles, ctx));
   if (wars.length > 0) tracks.push(warsTrack(wars, ctx));
   if (battles.length > 0) tracks.push(battlesTrack(battles, ctx));
@@ -501,5 +507,5 @@ export function frise(data) {
     parts,
   );
 
-  return htmlEl('figure', { class: 'cf-frise' }, svg, buildLegend(data));
+  return htmlEl('figure', { class: 'cf-frise' }, svg, buildLegend(data, realmLabel, realmUnit));
 }
