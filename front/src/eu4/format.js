@@ -23,12 +23,13 @@ export function muted(text) {
 
 export const SIDE_LABEL = { attacker: 'Attaquant', defender: 'Défenseur' };
 
-// Assumption: the raw wars.outcome values are '1' (attackers won), '2' (defenders won)
-// and '3' (white peace). Any other value is shown as it is in the save.
+// Raw wars.outcome values: '1' white peace, '2' attackers won, '3' defenders won. Checked against the province
+// transfers on the end date of the player's wars (attacker wars with outcome 2 end with gains).
+// Any other value is shown as it is in the save.
 const OUTCOME_LABEL = {
-  1: 'Victoire des attaquants',
-  2: 'Victoire des défenseurs',
-  3: 'Paix blanche',
+  1: 'Paix blanche',
+  2: 'Victoire des attaquants',
+  3: 'Victoire des défenseurs',
 };
 
 // Returns null when the save has no outcome (war still running or unknown).

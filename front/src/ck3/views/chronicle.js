@@ -1,15 +1,28 @@
 import './chronicle.css';
 import { query, sqlId, sqlString } from '../../core/db.js';
-import { h, link, ckDate, ckYear, article, section, subsection, wikitable, parseJson } from '../../core/ui.js';
+import { h, link, ckDate, ckYear, article, section, subsection, parseJson } from '../../core/ui.js';
+import { filterTable } from '../../core/filterTable.js';
 import { loadRealmData } from '../realm.js';
 import { linkedRealmMaps } from '../locator.js';
 import { frise } from './chronicleFrise.js';
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
-const BIG_TIERS = ['Empire', 'Kingdom', 'Duchy'];
 const FRISE_TIERS = ['Empire', 'Kingdom'];
 const RESULT_TYPES = { 'guerre remportée': 'Victoire', 'guerre perdue': 'Défaite' };
 const START_TYPES = ['guerre offensive', 'guerre défensive'];
+// White peace memories have a templated type: matched on this fragment (French extraction).
+const WHITE_PEACE = 'paix blanche';
+// Title tiers with their French labels, in the order of the tier filter.
+const TIER_LABELS = {
+  Hegemony: 'Hégémonie',
+  Empire: 'Empire',
+  Kingdom: 'Royaume',
+  Duchy: 'Duché',
+  County: 'Comté',
+  Barony: 'Baronnie',
+};
+// Tiers shown by default in the titles table.
+const TIER_DEFAULT = ['Hegemony', 'Empire', 'Kingdom', 'Duchy'];
 const ACQUISITION = {
   Inherited: 'héritage',
   created: 'création',
@@ -60,12 +73,13 @@ function holderId(holder) {
   return holder && holder.id !== null && holder.id !== undefined ? Number(holder.id) : null;
 }
 
-function countOf(n, singular, plural) {
-  return n === 1 ? `1 ${singular}` : `${n} ${plural}`;
-}
-
 function years(n) {
   return n === 1 ? '1 an' : `${n} ans`;
+}
+
+function tierLabel(tier) {
+  if (Object.prototype.hasOwnProperty.call(TIER_LABELS, tier)) return TIER_LABELS[tier];
+  return tier ? String(tier) : '—';
 }
 
 function acquisitionLabel(action) {
@@ -77,12 +91,14 @@ function acquisitionLabel(action) {
 
 function outcomeNode(outcome) {
   if (outcome === null) return h('span', { class: 'outcome-ongoing' }, 'En cours');
+  if (outcome === 'Paix blanche') return h('span', { class: 'muted' }, outcome);
   return h('span', { class: outcome === 'Victoire' ? 'outcome-won' : 'outcome-lost' }, outcome);
 }
 
 function memoryKind(type) {
   if (Object.prototype.hasOwnProperty.call(RESULT_TYPES, type)) return 'result';
   if (START_TYPES.includes(type)) return 'start';
+  if (String(type ?? '').includes(WHITE_PEACE)) return 'peace';
   return null;
 }
 
@@ -104,7 +120,7 @@ function buildReigns(rulers, currentYear) {
   });
 }
 
-// Titles gained, titles lost (Duchy and above) and wars of one reign.
+// Titles gained and lost (every tier) and wars of one reign.
 function analyseReign(reign, titles, memories) {
   const rid = reign.ruler.id;
 
@@ -123,7 +139,6 @@ function analyseReign(reign, titles, memories) {
   // other than the ruler and the next ruler of the lineage, or destroyed the title.
   const lost = [];
   for (const title of titles) {
-    if (!BIG_TIERS.includes(title.tier)) continue;
     const hist = title.history;
     for (let j = 0; j + 1 < hist.length; j++) {
       const [, holder] = Array.isArray(hist[j]) ? hist[j] : [];
@@ -140,18 +155,60 @@ function analyseReign(reign, titles, memories) {
   }
   lost.sort((a, b) => dateKey(a.date) - dateKey(b.date));
 
-  // Wars: result memories (won/lost) and war starts; a start without a later result is ongoing.
+  // Wars: result memories (won/lost) and war starts, each deduplicated by (date, enemy).
   const results = new Map();
   const starts = new Map();
   for (const mem of memories) {
     const kind = memoryKind(mem.type);
     if (kind === null || !inReign(reign, dateKey(mem.date))) continue;
     const parts = (parseJson(mem.participants) ?? []).filter(Array.isArray);
+    // war_attacker: the character who declared the war (null when absent from the extraction).
+    const attackerId = holderId(mem.attacker);
+
+    if (kind === 'start') {
+      // A start memory names only the "Other party". Selected memories are either the ruler's own offensive
+      // war (war_attacker is the ruler, the other party the defender) or an enemy's memory whose other party is
+      // the ruler: an enemy's offensive war (he attacked the ruler) or defensive war (the ruler attacked him;
+      // the enemy, owner of the memory, is not recorded).
+      const other = parts.find(([r]) => r === 'Other party');
+      const otherId = holderId(other ? other[1] : null);
+      let enemy = null;
+      let role;
+      if (otherId === rid) {
+        if (mem.type === 'guerre offensive') {
+          enemy = mem.attacker;
+          role = 'Défenseur';
+        } else {
+          role = 'Attaquant';
+        }
+      } else if (attackerId === rid && mem.type === 'guerre offensive') {
+        enemy = other ? other[1] : null;
+        role = 'Attaquant';
+      } else {
+        continue;
+      }
+      const key = `${mem.date}|${role}|${holderId(enemy)}`;
+      if (!starts.has(key)) starts.set(key, { key: dateKey(mem.date), date: mem.date, enemy, role });
+      continue;
+    }
+
     const mine = parts.find(([, who]) => holderId(who) === rid);
     if (!mine) continue;
     const role = mine[0];
+    // Side of the ruler in a finished war, from its declarer.
+    const sideOf = (enemy) =>
+      attackerId === null ? null : attackerId === rid ? 'Attaquant' : attackerId === holderId(enemy) ? 'Défenseur' : null;
 
-    if (kind === 'result') {
+    if (kind === 'peace') {
+      // White peace: the participants are the Attacker and the Defender; the enemy is the other one.
+      if (role !== 'Attacker' && role !== 'Defender') continue;
+      const opp = parts.find(([r, who]) => r !== role && (r === 'Attacker' || r === 'Defender') && who);
+      const enemy = opp ? opp[1] : null;
+      const key = `${mem.date}|${holderId(enemy)}`;
+      if (!results.has(key)) {
+        results.set(key, { key: dateKey(mem.date), date: mem.date, enemy, outcome: 'Paix blanche', role: sideOf(enemy) });
+      }
+    } else if (kind === 'result') {
       const won = role === 'Winner';
       if (!won && role !== 'Loser') continue;
       const opposite = won ? 'Loser' : 'Winner';
@@ -164,24 +221,54 @@ function analyseReign(reign, titles, memories) {
           date: mem.date,
           enemy,
           outcome: RESULT_TYPES[mem.type],
+          role: sideOf(enemy),
         });
-      }
-    } else {
-      const other = parts.find(([r, who]) => r === 'Other party' && holderId(who) !== rid);
-      const enemy = other ? other[1] : null;
-      const key = `${mem.date}|${holderId(enemy)}`;
-      if (!starts.has(key)) {
-        starts.set(key, { key: dateKey(mem.date), date: mem.date, enemy, outcome: null });
       }
     }
   }
+  const resultList = [...results.values()].sort((a, b) => a.key - b.key);
+  // The enemy's defensive memory duplicates the ruler's own offensive one without naming the enemy: drop it
+  // when a start of the same date and side names one.
+  const named = new Set([...starts.values()].filter((st) => st.enemy).map((st) => `${st.date}|${st.role}`));
+  const startList = [...starts.values()]
+    .filter((st) => st.enemy || !named.has(`${st.date}|${st.role}`))
+    .sort((a, b) => a.key - b.key);
 
-  const wars = [...results.values()];
-  const resultKeys = (enemy) => wars.filter((r) => holderId(r.enemy) === holderId(enemy));
-  for (const start of starts.values()) {
-    const covered = resultKeys(start.enemy).some((r) => r.key >= start.key);
-    if (!covered) wars.push(start);
+  // Each result is paired with the latest unpaired start against the same enemy that precedes it.
+  const paired = new Set();
+  const wars = [];
+  for (const result of resultList) {
+    const enemyId = holderId(result.enemy);
+    let index = -1;
+    for (let i = startList.length - 1; i >= 0; i--) {
+      const start = startList[i];
+      if (paired.has(i) || holderId(start.enemy) !== enemyId || start.key > result.key) continue;
+      index = i;
+      break;
+    }
+    const start = index >= 0 ? startList[index] : null;
+    if (start) paired.add(index);
+    wars.push({
+      key: start ? start.key : result.key,
+      startDate: start ? start.date : null,
+      endDate: result.date,
+      enemy: result.enemy,
+      outcome: result.outcome,
+      role: start?.role ?? result.role,
+    });
   }
+  // A start without a result is a war still ongoing (or whose result is not recorded).
+  startList.forEach((start, i) => {
+    if (paired.has(i)) return;
+    wars.push({
+      key: start.key,
+      startDate: start.date,
+      endDate: null,
+      enemy: start.enemy,
+      outcome: null,
+      role: start.role,
+    });
+  });
   wars.sort((a, b) => a.key - b.key);
 
   return { acquired, lost, wars };
@@ -217,6 +304,37 @@ function battlesOfReigns(reigns, rows) {
     }
   }
   return perReign.map((m) => [...m.values()].sort((a, b) => dateKey(a.date) - dateKey(b.date)));
+}
+
+// War memories of the lineage: starts, results and white peaces naming a ruler, plus the rulers' own offensive
+// wars (they name only the defender; war_attacker is the ruler). war_attacker is recent: without it the
+// query is repeated with NULL in its place. Each row gets `attacker`, the declarer as { id, name } or null.
+async function queryWarMemories(ids, participantsClause) {
+  const typeList = [...Object.keys(RESULT_TYPES), ...START_TYPES].map(sqlString).join(', ');
+  const idList = ids.map(sqlId).join(', ');
+  const run = (attacker, ownClause) =>
+    query(`
+      SELECT id, date, type, participants, ${attacker} AS war_attacker
+      FROM memories
+      WHERE (type IN (${typeList}) OR type LIKE ${sqlString(`%${WHITE_PEACE}%`)})
+        AND (${participantsClause}${ownClause})
+    `);
+  let rows;
+  try {
+    rows = await run('war_attacker', ` OR (type = 'guerre offensive' AND war_attacker IN (${idList}))`);
+  } catch {
+    rows = await run('NULL', '');
+  }
+  const attackerIds = [...new Set(rows.map((r) => r.war_attacker).filter((v) => v !== null && v !== undefined).map(Number))];
+  const names = new Map();
+  if (attackerIds.length > 0) {
+    const people = await query(`SELECT id, name FROM characters WHERE id IN (${attackerIds.map(sqlId).join(', ')})`);
+    for (const p of people) names.set(Number(p.id), p.name);
+  }
+  return rows.map((r) => {
+    const id = r.war_attacker === null || r.war_attacker === undefined ? null : Number(r.war_attacker);
+    return { ...r, attacker: id === null ? null : { id, name: names.get(id) ?? String(id) } };
+  });
 }
 
 // Battle memories of the lineage (Ruler side), one query: the location column is recent, so without it the query
@@ -339,68 +457,166 @@ function labelled(label, content) {
   return h('div', { class: 'chronicle-block' }, h('div', { class: 'chronicle-label' }, label), content);
 }
 
-function acquiredBlock(acquired) {
-  if (acquired.length === 0) {
-    return labelled('Titres acquis', h('p', { class: 'muted' }, 'Aucun titre acquis pendant ce règne.'));
-  }
-  const big = acquired.filter((a) => BIG_TIERS.includes(a.title.tier));
-  const counties = acquired.filter((a) => a.title.tier === 'County').length;
-  const baronies = acquired.filter((a) => a.title.tier === 'Barony').length;
-  const items = big.map((a) =>
-    h('li', null, link('title', a.title), ` — ${acquisitionLabel(a.action)} (${ckDate(a.date)})`),
-  );
-  const small = [];
-  if (counties > 0) small.push(countOf(counties, 'comté', 'comtés'));
-  if (baronies > 0) small.push(countOf(baronies, 'baronnie', 'baronnies'));
-  if (small.length > 0) items.push(h('li', null, `et ${small.join(' et ')}`));
-  return labelled('Titres acquis', items.length > 0 ? h('ul', null, items) : h('p', { class: 'muted' }, 'Aucun duché ou titre supérieur acquis.'));
+// Tier filter: the known tiers in order, then any other tier value present in the rows as its raw value.
+function tierFilter(rows) {
+  const known = Object.keys(TIER_LABELS);
+  const extra = [...new Set(rows.map((r) => r.values.tier))].filter((v) => !known.includes(v));
+  return {
+    key: 'tier',
+    label: 'Rang',
+    options: [...known, ...extra].map((v) => ({ value: v, label: tierLabel(v) })),
+    selected: TIER_DEFAULT,
+  };
 }
 
-function lostBlock(lost) {
-  if (lost.length === 0) {
-    return labelled('Titres cédés ou perdus', h('p', { class: 'muted' }, 'Aucun titre cédé ou perdu pendant ce règne.'));
+// Titles gained and lost of one reign, one row per event, sorted by date.
+function titlesBlock(acquired, lost) {
+  const events = [
+    ...acquired.map((a) => ({
+      date: a.date,
+      title: a.title,
+      kind: 'gain',
+      event: `Acquis — ${acquisitionLabel(a.action)}`,
+    })),
+    ...lost.map((item) => ({
+      date: item.date,
+      title: item.title,
+      kind: 'loss',
+      event: item.destroyed ? 'Détruit' : 'Perdu',
+    })),
+  ].sort((a, b) => dateKey(a.date) - dateKey(b.date));
+
+  if (events.length === 0) {
+    return labelled('Titres', h('p', { class: 'muted' }, 'Aucun titre acquis ou perdu pendant ce règne.'));
   }
+
+  const rows = events.map((e) => ({
+    cells: [ckDate(e.date), link('title', e.title), tierLabel(e.title.tier), e.event],
+    values: { tier: String(e.title.tier ?? ''), kind: e.kind },
+  }));
+  const filters = [
+    tierFilter(rows),
+    {
+      key: 'kind',
+      label: 'Évènement',
+      options: [
+        { value: 'gain', label: 'Acquis' },
+        { value: 'loss', label: 'Perdu' },
+      ],
+    },
+  ];
   return labelled(
-    'Titres cédés ou perdus',
+    'Titres',
     h(
-      'ul',
-      null,
-      lost.map((item) =>
-        h('li', null, link('title', item.title), ` — ${ckDate(item.date)}${item.destroyed ? ' (détruit)' : ''}`),
-      ),
+      'div',
+      { class: 'chronicle-table' },
+      filterTable({
+        headers: ['Date', 'Titre', 'Rang', 'Évènement'],
+        rows,
+        filters,
+        cap: 10,
+        empty: 'Aucun titre ne correspond à ces filtres.',
+      }),
     ),
   );
 }
 
-function warsBlock(wars) {
+// Wars of one reign. A war without a recorded end is ongoing when the reign is the current one, unknown otherwise.
+function warsBlock(wars, isLast) {
   if (wars.length === 0) {
     return labelled('Guerres', h('p', { class: 'muted' }, 'Aucune guerre recensée pendant ce règne.'));
   }
-  const rows = wars.map((war) => [ckDate(war.date), link('character', war.enemy), outcomeNode(war.outcome)]);
-  return labelled('Guerres', h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Adversaire', 'Issue'], rows)));
+  const rows = wars.map((war) => {
+    const outcome = war.outcome ?? (isLast ? 'En cours' : 'Inconnue');
+    return {
+      cells: [
+        ckDate(war.startDate),
+        ckDate(war.endDate),
+        war.role ?? 'Inconnu',
+        link('character', war.enemy),
+        war.outcome !== null
+          ? outcomeNode(war.outcome)
+          : isLast
+            ? outcomeNode(null)
+            : h('span', { class: 'muted' }, 'Inconnue'),
+      ],
+      values: { outcome, role: war.role ?? '?' },
+    };
+  });
+  const filters = [
+    {
+      key: 'outcome',
+      label: 'Issue',
+      options: ['Victoire', 'Défaite', 'Paix blanche', 'En cours', 'Inconnue'].map((v) => ({ value: v, label: v })),
+    },
+    {
+      key: 'role',
+      label: 'Rôle',
+      options: [
+        { value: 'Attaquant', label: 'Attaquant' },
+        { value: 'Défenseur', label: 'Défenseur' },
+        { value: '?', label: 'Inconnu' },
+      ],
+    },
+  ];
+  return labelled(
+    'Guerres',
+    h(
+      'div',
+      { class: 'chronicle-table' },
+      filterTable({
+        headers: ['Début', 'Fin', 'Rôle', 'Adversaire', 'Issue'],
+        rows,
+        filters,
+        cap: 10,
+        empty: 'Aucune guerre ne correspond à ces filtres.',
+      }),
+    ),
+  );
 }
 
 function battlesBlock(battles, names) {
   if (battles.length === 0) {
     return labelled('Batailles', h('p', { class: 'muted' }, 'Aucune bataille recensée pendant ce règne.'));
   }
-  const rows = battles.map((b) => [
-    ckDate(b.date),
-    placeName(b, names) ?? '—',
-    link('character', b.opponent),
-    outcomeNode(b.outcome),
-  ]);
+  const rows = battles.map((b) => ({
+    cells: [
+      ckDate(b.date),
+      placeName(b, names) ?? '—',
+      link('character', b.opponent),
+      b.outcome !== null ? outcomeNode(b.outcome) : h('span', { class: 'muted' }, 'Inconnue'),
+    ],
+    values: { outcome: b.outcome ?? 'Inconnue' },
+  }));
+  const filters = [
+    {
+      key: 'outcome',
+      label: 'Issue',
+      options: ['Victoire', 'Défaite', 'Inconnue'].map((v) => ({ value: v, label: v })),
+    },
+  ];
   return labelled(
     `Batailles (${battles.length})`,
-    h('div', { class: 'chronicle-table' }, wikitable(['Date', 'Lieu', 'Commandant', 'Issue'], rows)),
+    h(
+      'div',
+      { class: 'chronicle-table' },
+      filterTable({
+        headers: ['Date', 'Lieu', 'Commandant', 'Issue'],
+        rows,
+        filters,
+        cap: 10,
+        empty: 'Aucune bataille ne correspond à ces filtres.',
+      }),
+    ),
   );
 }
 
 function reignSubsection(reign, analysis, battles, names, maps) {
   const { ruler } = reign;
-  const title = reign.isLast
-    ? `${ruler.name} (depuis ${reign.startYear ?? '?'})`
-    : `${ruler.name} (${reign.startYear ?? '?'} – ${reign.endYear ?? '?'})`;
+  const dates = reign.isLast
+    ? `depuis ${reign.startYear ?? '?'}`
+    : `${reign.startYear ?? '?'} – ${reign.endYear ?? '?'}`;
+  const title = h('span', null, link('character', { id: ruler.id, name: ruler.name }), ` (${dates})`);
 
   const facts = [];
   if (reign.startYear !== null && reign.endYear !== null) {
@@ -421,9 +637,8 @@ function reignSubsection(reign, analysis, battles, names, maps) {
       link('house', ruler.house),
     ),
     maps,
-    acquiredBlock(analysis.acquired),
-    lostBlock(analysis.lost),
-    warsBlock(analysis.wars),
+    titlesBlock(analysis.acquired, analysis.lost),
+    warsBlock(analysis.wars, reign.isLast),
     battlesBlock(battles, names),
   );
 }
@@ -499,13 +714,7 @@ export async function render(root) {
     history: (parseJson(row.history) ?? []).filter(Array.isArray),
   }));
 
-  const typeList = [...Object.keys(RESULT_TYPES), ...START_TYPES].map(sqlString).join(', ');
-  const memories = await query(`
-    SELECT id, date, type, participants
-    FROM memories
-    WHERE type IN (${typeList})
-      AND (${idClause('participants')})
-  `);
+  const memories = await queryWarMemories(ids, idClause('participants'));
   const battleRows = await queryBattles(ids);
 
   const lastStartYear = ckYear(rulers[rulers.length - 1].reign_start);
@@ -543,10 +752,12 @@ export async function render(root) {
       titleEvents.push({ year: yearPosition(item.date), name: item.title.name, tier: item.title.tier, kind: 'loss', href: `#/title/${item.title.id}` });
     }
     for (const war of analysis.wars) {
+      // A war is placed on the timeline at its start, or at its end when the start is unknown.
+      const date = war.startDate ?? war.endDate;
       wars.push({
-        year: yearPosition(war.date),
+        year: yearPosition(date),
         outcome: war.outcome === 'Victoire' ? 'win' : war.outcome === 'Défaite' ? 'loss' : null,
-        label: `${ckDate(war.date)} : guerre contre ${war.enemy?.name ?? 'adversaire inconnu'}`,
+        label: `${ckDate(date)} : guerre contre ${war.enemy?.name ?? 'adversaire inconnu'}`,
         href: holderId(war.enemy) !== null ? `#/character/${holderId(war.enemy)}` : null,
       });
     }

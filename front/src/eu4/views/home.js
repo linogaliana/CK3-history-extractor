@@ -45,7 +45,14 @@ export async function render(container) {
     meta.start_date && meta.game_date
       ? `Période : du ${ckDate(meta.start_date)} au ${ckDate(meta.game_date)}`
       : null;
-  const lead = h('p', null, 'Pays dirigé par le joueur', period ? ` · ${period}` : '', '.');
+  const lead = h(
+    'p',
+    null,
+    'Pays dirigé par le joueur',
+    period ? ` · ${period}` : '',
+    '.',
+    tag ? h('span', null, ' ', h('a', { href: '#/eu4/chronique' }, 'Lire la chronique du pays')) : null,
+  );
 
   const infoRows = country
     ? [
