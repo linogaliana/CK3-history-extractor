@@ -38,6 +38,7 @@ const t = makeT({
     participants: 'Participants',
     battles: 'Batailles',
     peaceTreaty: 'Traité de paix',
+    colon: ' : ',
     generalPeace: 'Paix générale du {date}',
     separatePeace: 'Paix séparée du {date}',
     signers: 'Signataires',
@@ -85,6 +86,7 @@ const t = makeT({
     participants: 'Participants',
     battles: 'Battles',
     peaceTreaty: 'Peace treaty',
+    colon: ': ',
     generalPeace: 'General peace of {date}',
     separatePeace: 'Separate peace of {date}',
     signers: 'Signers',
@@ -310,7 +312,7 @@ function cessionItem(g) {
     countryWithFlag(g.second_tag, g.second_name, g.second_color),
     t('receives'),
     countryWithFlag(g.first_tag, g.first_name, g.first_color),
-    ' : ',
+    t('colon'),
     provinces,
     note,
   );
@@ -355,11 +357,11 @@ function peaceBlock(w, parts, terms, date) {
       ? h(
           'p',
           null,
-          h('span', { class: 'muted' }, `${t('signers')} : `),
+          h('span', { class: 'muted' }, `${t('signers')}${t('colon')}`),
           joinNodes(signers.map((p) => countryWithFlag(p.tag, p.country_name, p.map_color)), ' '),
         )
       : null,
-    outcome ? h('p', null, `${t('outcome')} : ${outcome}`) : null,
+    outcome ? h('p', null, `${t('outcome')}${t('colon')}${outcome}`) : null,
     items.length ? h('ul', null, items) : muted(t('noTerm')),
   );
 }
@@ -400,7 +402,7 @@ export async function render(container, params) {
   // Casus belli and war goal: localised names when the extractor provides them, else the raw identifiers.
   const casusBelli = w.casus_belli_name || (w.casus_belli ? h('code', null, w.casus_belli) : null);
   const warGoal = w.war_goal_name || (w.war_goal ? h('code', null, w.war_goal) : null);
-  const provinceCount = showPeace ? terms.filter((r) => r.kind === 'province').length : null;
+  const provinceCount = showPeace ? num(terms.filter((r) => r.kind === 'province').length) : null;
 
   const infoRows = [
     [t('start'), ckDate(w.start_date)],
