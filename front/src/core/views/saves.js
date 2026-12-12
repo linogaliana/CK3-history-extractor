@@ -8,7 +8,6 @@ import {
   getSaves,
   startExtract,
   activateCampaign,
-  startAssets,
   saveSettings,
   getJob,
 } from '../launcher.js';
@@ -106,7 +105,7 @@ function createState(page) {
   };
 }
 
-// Disables every action control while a job runs. Controls meant to stay disabled (binary saves) carry no data-busy.
+// Disables every action control (data-busy) while a job runs.
 function setBusy(state, busy) {
   state.page.querySelectorAll('[data-busy]').forEach((el) => {
     el.disabled = busy;
@@ -277,16 +276,6 @@ function openExtractForm(state, game, save, row) {
   input.focus();
 }
 
-async function generateAssets(state, game, slot) {
-  slot.replaceChildren();
-  try {
-    const { job } = await startAssets(game);
-    watchJob(state, job);
-  } catch (err) {
-    slot.replaceChildren(errorBox(err));
-  }
-}
-
 async function openCampaign(state, name, slot) {
   slot.replaceChildren();
   try {
@@ -422,14 +411,12 @@ function settingsForm(state, game, key, status) {
 
 // One save as a row: title (or file name), meta line underneath, and its Extraire button.
 function saveItem(state, key, save, older) {
-  const binary = save.format === 'binary';
   const button = h(
     'button',
     {
       type: 'button',
       class: 'saves-button',
-      disabled: binary,
-      ...(binary ? {} : { 'data-busy': '' }),
+      'data-busy': '',
       onclick: (event) => openExtractForm(state, key, save, event.currentTarget.closest('.saves-item')),
     },
     'Extraire',
@@ -447,7 +434,6 @@ function saveItem(state, key, save, older) {
       { class: 'saves-item-info' },
       h('div', { class: 'saves-item-title' }, save.title || baseName(save.name)),
       h('div', { class: 'saves-item-meta' }, meta.join(' · ')),
-      binary ? h('div', { class: 'saves-note' }, BINARY_NOTE) : null,
     ),
     h('div', { class: 'saves-item-action' }, button),
   );
@@ -488,6 +474,28 @@ function playthroughGroup(state, key, group) {
   return h('div', { class: 'saves-group' }, children);
 }
 
+// Binary saves (ironman) cannot be extracted: one collapsed line at the end of the list, with the files underneath.
+function binarySaves(saves) {
+  const count = saves.length;
+  return h(
+    'details',
+    { class: 'saves-binary' },
+    h(
+      'summary',
+      null,
+      count === 1
+        ? '1 sauvegarde au format binaire (ironman), non prise en charge'
+        : `${count} sauvegardes au format binaire (ironman), non prises en charge`,
+    ),
+    h('p', { class: 'saves-note' }, BINARY_NOTE),
+    h(
+      'ul',
+      { class: 'saves-binary-list' },
+      saves.map((save) => h('li', null, `${save.name} · modifiée le ${formatDate(save.modified)} · ${formatSize(save.size)}`)),
+    ),
+  );
+}
+
 // Scrollable list of the playthroughs, so a long list does not push the other game out of view.
 function saveList(state, key, game, result) {
   if (result.error) return errorBox(result.error);
@@ -498,10 +506,13 @@ function saveList(state, key, game, result) {
     return h('p', { class: 'muted' }, message);
   }
   if (result.saves.length === 0) return h('p', { class: 'muted' }, 'Aucune sauvegarde dans ce dossier.');
+  const binary = result.saves.filter((save) => save.format === 'binary');
+  const text = result.saves.filter((save) => save.format !== 'binary');
   return h(
     'div',
     { class: 'saves-list-scroll' },
-    h('div', { class: 'saves-list' }, groupSaves(result.saves).map((group) => playthroughGroup(state, key, group))),
+    h('div', { class: 'saves-list' }, groupSaves(text).map((group) => playthroughGroup(state, key, group))),
+    binary.length > 0 ? binarySaves(binary) : null,
   );
 }
 
@@ -529,28 +540,6 @@ function gameColumn(state, key, status, result) {
       pathItem('Dossier des sauvegardes', game.save_dir),
     ),
   );
-
-  if (!game.assets_ready && game.install_dir) {
-    const slot = h('div', { class: 'saves-form-error' });
-    children.push(
-      h(
-        'div',
-        { class: 'saves-assets' },
-        h('span', { class: 'muted' }, 'Images du jeu manquantes (blasons, carte).'),
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'saves-button',
-            'data-busy': '',
-            onclick: () => generateAssets(state, key, slot),
-          },
-          'Générer les images',
-        ),
-        slot,
-      ),
-    );
-  }
 
   children.push(settingsForm(state, game, key, status));
   children.push(saveList(state, key, game, result));

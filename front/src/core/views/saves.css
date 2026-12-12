@@ -37,15 +37,6 @@
   vertical-align: bottom;
 }
 
-.saves-assets {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5em;
-  margin: 0 0 0.8em;
-  font-size: 0.875em;
-}
-
 /* Scrolls on its own when long, so both game columns stay visible. */
 .saves-list-scroll {
   max-height: 70vh;
@@ -204,6 +195,25 @@
   font-size: 0.85em;
   max-width: 32em;
   white-space: normal;
+}
+
+/* Binary saves: a discreet collapsible line at the end of a game's list. */
+.saves-binary {
+  margin-top: 0.8em;
+  padding-top: 0.4em;
+  border-top: 1px solid #eaecf0;
+  color: #72777d;
+  font-size: 0.8em;
+}
+
+.saves-binary summary {
+  cursor: pointer;
+}
+
+.saves-binary-list {
+  margin: 0.3em 0 0;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
 }
 
 .saves-job {

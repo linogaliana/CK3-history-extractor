@@ -2,12 +2,11 @@
 name = "ck3_history_extractor"
 version = "2.3.2"
 edition = "2021"
-authors = ["TCA"]
+authors = ["Lino Galiana"]
 description = "A tool for generating a encyclopedia from your CK3 save file"
-documentation = "https://tca166.github.io/CK3-history-extractor/ck3_history_extractor/"
 readme = "../../README.md"
-homepage = "https://github.com/TCA166/CK3-history-extractor"
-repository = "https://github.com/TCA166/CK3-history-extractor"
+homepage = "https://github.com/linogaliana/CK3-history-extractor"
+repository = "https://github.com/linogaliana/CK3-history-extractor"
 license = "MIT"
 keywords = ["Crusader Kings 3", "CK3", "Paradox", "History", "Save", "Extractor", "Encyclopedia"]
 publish = false
