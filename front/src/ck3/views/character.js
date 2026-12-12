@@ -146,7 +146,7 @@ export async function render(root, params) {
 
   const [lineageRows, metaRows, tierRows, houseRows] = await Promise.all([
     query(
-      `SELECT l.*, p.name AS player FROM lineage l JOIN players p ON p.id = l.player_id WHERE l.character_id = ${sqlId(c.id)}`,
+      `SELECT l.* FROM lineage l WHERE l.character_id = ${sqlId(c.id)}`,
     ),
     c.dead ? Promise.resolve([]) : query('SELECT current_year FROM meta'),
     titleIds.length

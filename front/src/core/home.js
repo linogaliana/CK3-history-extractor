@@ -50,11 +50,6 @@ function fmt(n) {
   return Number(n ?? 0).toLocaleString('fr-FR');
 }
 
-function joinNames(names) {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`;
-}
-
 function dayOfYear(date) {
   const y = date.getFullYear();
   return Math.floor((Date.UTC(y, date.getMonth(), date.getDate()) - Date.UTC(y, 0, 0)) / DAY_MS);
@@ -117,11 +112,10 @@ async function topTitlesOf(characterIds) {
   return result;
 }
 
-// CK3 data of the player: names, reigns (lineage) and realms.
+// CK3 data of the player: reigns (lineage) and realms.
 async function loadCk3Core() {
-  const [metaRows, players, lineage] = await Promise.all([
+  const [metaRows, lineage] = await Promise.all([
     query('SELECT "current_date" AS current_day FROM meta LIMIT 1'),
-    query('SELECT id, name FROM players ORDER BY id'),
     query(
       `SELECT l.position, l.character_id, l.date AS reign_start, c.name, c.house ` +
         `FROM lineage l LEFT JOIN characters c ON c.id = l.character_id ORDER BY l.position`,
@@ -138,7 +132,6 @@ async function loadCk3Core() {
   }));
   const realms = await settle(() => topTitlesOf(rulers.map((r) => r.characterId)));
   return {
-    players: players.map((p) => p.name).filter(Boolean),
     rulers,
     current,
     realms: realms ?? new Map(),
@@ -148,7 +141,7 @@ async function loadCk3Core() {
 // EU4 data of the player country: meta, and the sovereigns of its tag.
 async function loadEu4Core() {
   const [meta] = await query(
-    'SELECT player_name, player_tag, player_country_name, start_date, "date" AS game_date FROM eu4_meta LIMIT 1',
+    'SELECT player_tag, player_country_name, start_date, "date" AS game_date FROM eu4_meta LIMIT 1',
   );
   if (!meta) throw new Error('Métadonnées EU4 introuvables');
   const tag = meta.player_tag || null;
@@ -162,7 +155,6 @@ async function loadEu4Core() {
     .map((m) => ({ ...m, from: m.date, to: m.reign_end }))
     .sort((a, b) => (axisPos(a.from) ?? Infinity) - (axisPos(b.from) ?? Infinity));
   return {
-    playerName: meta.player_name || null,
     tag,
     country: meta.player_country_name || tag,
     start: meta.start_date,
@@ -185,12 +177,14 @@ function buildIntro(ck3, eu4) {
   }
 
   if (ck3 && ck3Start !== null) {
-    const who = ck3.players.length ? joinNames(ck3.players) : 'le joueur';
+    // House of the last ruler (the first one when that is unknown), else the generic "du joueur".
+    const house = ck3.rulers[ck3.rulers.length - 1].house ?? ck3.rulers[0].house;
+    const who = house ? `de la maison « ${house} »` : 'du joueur';
     const count = ck3.rulers.length;
     const realm = ck3.realms.get(ck3.rulers[0].characterId)?.name;
     sentences.push(
-      `La partie Crusader Kings III de ${who} court de ${ck3Start} à ${ck3End ?? '…'} ` +
-        `et compte ${count} souverain${count > 1 ? 's' : ''} du joueur` +
+      `La partie Crusader Kings III court de ${ck3Start} à ${ck3End ?? '…'} ` +
+        `et compte ${count} souverain${count > 1 ? 's' : ''} ${who}` +
         (realm ? `, d’abord à la tête de « ${realm} »` : '') +
         '.',
     );
@@ -198,7 +192,7 @@ function buildIntro(ck3, eu4) {
 
   if (eu4 && eu4Start !== null) {
     sentences.push(
-      `La partie Europa Universalis IV de ${eu4.playerName || 'le joueur'} dirige « ${eu4.country} » ` +
+      `La partie Europa Universalis IV dirige « ${eu4.country} » ` +
         `de ${eu4Start} à ${eu4End ?? '…'}.`,
     );
   }

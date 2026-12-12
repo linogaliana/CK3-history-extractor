@@ -666,7 +666,7 @@ export async function render(root) {
 
   const [meta, players] = await Promise.all([
     query('SELECT current_year FROM meta LIMIT 1'),
-    query('SELECT id, name FROM players ORDER BY id'),
+    query('SELECT id FROM players ORDER BY id'),
   ]);
   const metaYear = meta.length > 0 && meta[0].current_year != null ? Number(meta[0].current_year) : null;
 
@@ -775,7 +775,7 @@ export async function render(root) {
   const lead = h(
     'p',
     null,
-    `La dynastie jouée par ${player.name} compte ${count} ${count > 1 ? 'règnes successifs' : 'règne'}, de ${firstYear} à ${currentYear ?? '?'}. ` +
+    `La dynastie jouée compte ${count} ${count > 1 ? 'règnes successifs' : 'règne'}, de ${firstYear} à ${currentYear ?? '?'}. ` +
       'Cette chronique retrace les guerres menées et les titres gagnés ou perdus par chaque souverain de la dynastie.',
   );
 
