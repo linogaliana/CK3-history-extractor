@@ -17,6 +17,8 @@ const DIPLO_CAPTION =
 const MODE_LABEL = { politique: 'Politique', diplomatie: 'Diplomatie' };
 const SUB_MODE_LABEL = { relations: 'Relations', opinion: 'Opinion' };
 const SELECT_HINT = 'Cliquez sur un pays pour afficher ses relations.';
+const GUIDE_TEXT = 'Cliquez sur un pays pour voir ses relations';
+const PLAYER_BUTTON = 'Voir le pays du joueur';
 // Diplomatic palette: at most three colours plus grey. Opinion scale is diverging, clamped to ±OPINION_MAX.
 const GREY = [0xc8, 0xcc, 0xd1];
 const SELECTED = [0x20, 0x21, 0x22, 153]; // #202122 at ~60% alpha
@@ -99,14 +101,17 @@ async function loadAssets() {
 
 // Owner changes and metadata. Province names and country colours are loaded once.
 async function loadTables() {
-  const [ownerRows, countryRows, metaRows, provinceRows] = await Promise.all([
+  const [ownerRows, countryRows, metaRows, provinceRows, playerRows] = await Promise.all([
     query('SELECT province_id, date, owner FROM eu4_province_owners'),
     query('SELECT tag, name, map_color FROM eu4_countries'),
     query('SELECT date FROM eu4_meta').catch(() => []),
     query('SELECT id, name FROM eu4_provinces').catch(() => []),
+    query('SELECT player_tag FROM eu4_meta').catch(() => []),
   ]);
   const year = Number(/^(-?\d+)\./.exec(String(metaRows[0]?.date ?? ''))?.[1]);
-  return { ownerRows, countryRows, provinceRows, maxYear: Number.isFinite(year) ? year : MIN_YEAR };
+  // The player's country tag (null when the save does not record it).
+  const playerTag = playerRows[0]?.player_tag ? String(playerRows[0].player_tag) : null;
+  return { ownerRows, countryRows, provinceRows, playerTag, maxYear: Number.isFinite(year) ? year : MIN_YEAR };
 }
 
 // Per province: [{ key, owner }] sorted by date, the initial owner first.
@@ -147,6 +152,7 @@ function buildModel(assets, tables) {
     history: buildHistory(tables.ownerRows),
     landIds,
     provIds,
+    playerTag: tables.playerTag,
     maxYear: tables.maxYear,
   };
 }
@@ -271,7 +277,7 @@ function assetsNotice(error) {
 
 // The map canvas, the year controls and the legend of the countries with the most provinces.
 function buildPage(model, startMode) {
-  const { W, H, ids, provinces, countries, names } = model;
+  const { W, H, ids, provinces, countries, names, playerTag } = model;
   const minYear = Math.min(MIN_YEAR, model.maxYear);
   // Diplomatic mode: mode 'politique' | 'diplomatie', sub 'relations' | 'opinion', selected = tag or null.
   // classes / opinions are the selected country's data (null when the tables are absent).
@@ -310,6 +316,23 @@ function buildPage(model, startMode) {
 
   const tooltip = h('div', { class: 'eu4-map-tooltip is-hidden', role: 'tooltip' });
   const viewport = h('div', { class: 'eu4-map-viewport' }, canvas, tooltip);
+  // Guided hint over the map (diplomatic mode, nothing selected). Its box ignores pointers, so clicks reach the canvas;
+  // only the shortcut button takes them. It sits beside the viewport, not inside it, so its clicks never reach the map.
+  const playerButton = h(
+    'button',
+    { type: 'button', class: 'eu4-map-guide-button', onclick: () => selectCountry(playerTag) },
+    PLAYER_BUTTON,
+  );
+  playerButton.hidden = !playerTag;
+  const guide = h(
+    'div',
+    { class: 'eu4-map-guide', role: 'note' },
+    h('p', { class: 'eu4-map-guide-text' }, GUIDE_TEXT),
+    playerButton,
+    h('span', { class: 'eu4-map-guide-arrow', 'aria-hidden': 'true' }),
+  );
+  guide.hidden = true;
+  const stage = h('div', { class: 'eu4-map-stage' }, viewport, guide);
   const yearLabel = h('span', { class: 'eu4-map-year' }, String(model.maxYear));
   const range = h('input', {
     type: 'range',
@@ -336,7 +359,7 @@ function buildPage(model, startMode) {
   modeSeg.sync(state.mode);
   subSeg.sync(state.sub);
   panel.hidden = state.mode !== 'diplomatie';
-  const wrapper = h('div', { class: 'eu4-map-wrap' }, modes, controls, viewport, panel, caption, legend);
+  const wrapper = h('div', { class: 'eu4-map-wrap' }, modes, controls, stage, panel, caption, legend);
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -469,11 +492,16 @@ function buildPage(model, startMode) {
     legend.replaceChildren(...(state.mode === 'diplomatie' ? diploLegendItems() : legendItems(state.owners)));
   }
 
+  // Guided hint: shown only in diplomatic mode while no country is selected.
+  function refreshGuide() {
+    guide.hidden = !(state.mode === 'diplomatie' && state.selected === null);
+  }
+
   // Panel under the map (diplomatic mode): the selected country, or the hint, plus missing-data notes.
   function refreshPanel() {
     const nodes = [];
     if (state.selected === null) {
-      nodes.push(h('p', null, SELECT_HINT));
+      nodes.push(h('p', { class: 'eu4-map-select-hint' }, SELECT_HINT));
     } else {
       const name = countries.get(state.selected)?.name || state.selected;
       nodes.push(h('p', null, h('b', null, name), ' — ', countryLink(state.selected, 'Voir la page du pays')));
@@ -483,6 +511,7 @@ function buildPage(model, startMode) {
       }
     }
     panel.replaceChildren(...nodes);
+    refreshGuide();
   }
 
   // Loads the relations of a newly selected country; a stale load (another selection since) is dropped.
