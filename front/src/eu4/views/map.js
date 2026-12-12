@@ -2,7 +2,7 @@ import './map.css';
 import { query } from '../../core/db.js';
 import { h, link, article, section, loading, errorBox } from '../../core/ui.js';
 import { countryLink, provinceLink } from '../links.js';
-import { diplomaticClasses, opinionsOf, attitudeLabel, MISSING_DIPLOMACY } from '../diplomacy.js';
+import { diplomaticClasses, opinionsOf, relationsWith, attitudeLabel, MISSING_DIPLOMACY } from '../diplomacy.js';
 
 // Province ids fit in 16 bits.
 const N = 65536;
@@ -302,6 +302,7 @@ function buildPage(model, startMode) {
     province: null,
     classes: null,
     opinions: null,
+    relations: null,
     loaded: false,
     token: 0,
   };
@@ -312,6 +313,7 @@ function buildPage(model, startMode) {
   let dragMoved = false;
   let queued = 0;
   let outlineQueued = 0;
+  let outlineT = 0; // border thickness (map pixels) used by the last outline drawing
   let yearChanged = false;
   let playTimer = 0;
 
@@ -346,6 +348,7 @@ function buildPage(model, startMode) {
   // for a pixel of that country touching another owner (or the map border).
   const member = new Uint8Array(N);
   const edge = new Uint8Array(W * H);
+  const ring = new Uint8Array(W * H); // second buffer for the inward dilation passes
 
   const tooltip = h('div', { class: 'eu4-map-tooltip is-hidden', role: 'tooltip' });
   const viewport = h('div', { class: 'eu4-map-viewport' }, canvas, overlay, tooltip);
@@ -413,6 +416,13 @@ function buildPage(model, startMode) {
     const transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
     canvas.style.transform = transform;
     overlay.style.transform = transform;
+    // The border is measured in map pixels, so a change of zoom changes its thickness: redraw it.
+    if (state.outlineTag && outlineThickness() !== outlineT) requestOutline();
+  }
+
+  // Border thickness in map pixels: about 2 screen pixels at the current zoom, between 2 and 16 map pixels.
+  function outlineThickness() {
+    return Math.min(16, Math.max(2, Math.ceil(2 / view.k)));
   }
 
   function zoomAt(px, py, factor) {
@@ -460,6 +470,12 @@ function buildPage(model, startMode) {
       const attitude = entry.attitude ? ` (${attitudeLabel(entry.attitude)})` : '';
       return `Opinion de ${sel} : ${signed(entry.opinion)}${attitude}`;
     }
+    if (state.relations) {
+      const labels = state.relations.get(tag) ?? [];
+      if (labels.length === 0) return `Aucune relation avec ${sel}`;
+      return labels.map((label) => `${label} ${sel}`).join(' · ');
+    }
+    // Fallback when the relation rows are unavailable: the coloured classes only.
     if (!state.classes) return null;
     const cls = state.classes.get(tag);
     if (cls === 'ally') return `Allié de ${sel}`;
@@ -494,24 +510,58 @@ function buildPage(model, startMode) {
     if (!outlineQueued) outlineQueued = requestAnimationFrame(paintOutline);
   }
 
-  // Border of the hovered country on the overlay: a land pixel of the country that touches another owner (or the
-  // map border) is an edge; the outer edge and the ring just inside it are drawn, so the border is 2 pixels thick.
+  // One inward dilation pass over the bounding box [x0..x1] x [y0..y1]: a country pixel is marked when it is marked
+  // in src or 4-adjacent to a marked pixel of src. Every box pixel of dst is written, so no stale data is read.
+  function dilate(src, dst, x0, y0, x1, y1) {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const i = y * W + x;
+        if (!member[ids[i]]) {
+          dst[i] = 0;
+          continue;
+        }
+        dst[i] =
+          src[i] ||
+          (x > x0 && src[i - 1]) ||
+          (x < x1 && src[i + 1]) ||
+          (y > y0 && src[i - W]) ||
+          (y < y1 && src[i + W])
+            ? 1
+            : 0;
+      }
+    }
+  }
+
+  // Border of the hovered country on the overlay. An edge is a land pixel of the country that touches another owner
+  // (or the map border). The edge is then grown inward t - 1 times, so the border is t map pixels thick.
   function paintOutline() {
     outlineQueued = 0;
     const tag = state.outlineTag;
     if (!tag) {
       overlayCtx.clearRect(0, 0, W, H);
+      outlineT = 0;
       return;
     }
+    const t = outlineThickness();
+    outlineT = t;
     member.fill(0);
     for (const [id, owner] of state.owners) {
       if (owner === tag) member[id] = 1;
     }
+    // One full scan: edge flags, and the bounding box of the country (the dilation runs inside it only).
     edge.fill(0);
+    let x0 = W;
+    let y0 = H;
+    let x1 = -1;
+    let y1 = -1;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x;
         if (!member[ids[i]]) continue;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
         if (
           x === 0 ||
           y === 0 ||
@@ -527,19 +577,20 @@ function buildPage(model, startMode) {
       }
     }
     over32.fill(0);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
+    if (x1 < 0) {
+      overlayCtx.putImageData(overlayImage, 0, 0);
+      return;
+    }
+    let src = edge;
+    let dst = ring;
+    for (let k = 1; k < t; k++) {
+      dilate(src, dst, x0, y0, x1, y1);
+      [src, dst] = [dst, src];
+    }
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
         const i = y * W + x;
-        if (!member[ids[i]]) continue;
-        if (
-          edge[i] ||
-          (x > 0 && edge[i - 1]) ||
-          (x < W - 1 && edge[i + 1]) ||
-          (y > 0 && edge[i - W]) ||
-          (y < H - 1 && edge[i + W])
-        ) {
-          over32[i] = OUTLINE32;
-        }
+        if (src[i]) over32[i] = OUTLINE32;
       }
     }
     overlayCtx.putImageData(overlayImage, 0, 0);
@@ -658,16 +709,19 @@ function buildPage(model, startMode) {
     state.loaded = false;
     state.classes = null;
     state.opinions = null;
+    state.relations = null;
     const token = ++state.token;
     refreshPanel();
     requestPaint();
-    const [classes, opinions] = await Promise.all([
+    const [classes, opinions, relations] = await Promise.all([
       diplomaticClasses(tag).catch((err) => (console.warn(err), null)),
       opinionsOf(tag).catch((err) => (console.warn(err), null)),
+      relationsWith(tag).catch((err) => (console.warn(err), null)),
     ]);
     if (token !== state.token) return;
     state.classes = classes;
     state.opinions = opinions;
+    state.relations = relations;
     state.loaded = true;
     refreshPanel();
     requestPaint();

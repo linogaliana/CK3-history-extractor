@@ -155,6 +155,51 @@ function signed(v) {
   return `${v > 0 ? '+' : ''}${num(v)}`;
 }
 
+// Label prefix of one relation seen from the tag (the selected country): 'Allié de', 'Vassal de', 'Suzerain de'...
+// The caller appends the tag's name. null for kinds with no sensible phrasing (casus belli is directional and detailed).
+function relationPrefix(row, outgoing) {
+  switch (row.kind) {
+    case 'alliance':
+      return 'Allié de';
+    case 'royal_marriage':
+      return 'Mariage royal avec';
+    case 'rival':
+      return 'Rival de';
+    // dependency: first = overlord, second = subject. outgoing = the tag is the overlord.
+    case 'dependency':
+      return outgoing ? `${kindLabel(row)} de` : 'Suzerain de';
+    // guarantee: first guarantees second.
+    case 'guarantee':
+      return outgoing ? 'Garanti par' : 'Garant de';
+    case 'military_access':
+      return 'Accès militaire avec';
+    case 'casus_belli':
+      return null;
+    default:
+      return `${kindName(row.kind)} avec`;
+  }
+}
+
+// Labels of every relation of tag, keyed by the other country: Map other tag -> [prefix, ...].
+// Phrased relative to tag, e.g. 'Vassal de' when tag is the overlord; the caller appends the name of tag.
+export async function relationsWith(tag) {
+  const rows = await relationsOf(tag);
+  const labels = new Map();
+  for (const row of rows) {
+    const outgoing = row.first === tag;
+    const incoming = row.second === tag;
+    if (outgoing === incoming) continue; // self relation, or a row that does not involve the tag
+    const other = outgoing ? row.second : row.first;
+    if (!other) continue;
+    const prefix = relationPrefix(row, outgoing);
+    if (!prefix) continue;
+    const list = labels.get(other) ?? [];
+    list.push(prefix);
+    labels.set(other, list);
+  }
+  return labels;
+}
+
 // One list item: the other country, an optional detail, and the start date when known.
 function item(row, other, detail) {
   const parts = [countryWithFlag(other.tag, other.name, other.mapColor)];
