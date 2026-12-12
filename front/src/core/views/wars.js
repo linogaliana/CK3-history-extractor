@@ -58,7 +58,7 @@ async function loadEu4Wars() {
       `FROM eu4_wars w ` +
       `LEFT JOIN eu4_countries oa ON oa.tag = w.original_attacker ` +
       `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
-      `LEFT JOIN (SELECT war_id, SUM(losses) AS total_losses, COUNT(losses) AS n_losses ` +
+      `LEFT JOIN (SELECT war_id, CAST(SUM(losses) AS BIGINT) AS total_losses, COUNT(losses) AS n_losses ` +
       `FROM eu4_war_participants GROUP BY war_id) l ON l.war_id = w.id`,
   );
   return rows.map((w) =>
