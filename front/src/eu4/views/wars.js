@@ -10,9 +10,9 @@ export async function render(container) {
   const rows = await query(
     `SELECT w.id, w.name, w.active, w.start_date, w.end_date, w.original_attacker, w.original_defender, ` +
       `w.casus_belli, oa.name AS attacker_name, od.name AS defender_name ` +
-      `FROM wars w ` +
-      `LEFT JOIN countries oa ON oa.tag = w.original_attacker ` +
-      `LEFT JOIN countries od ON od.tag = w.original_defender ` +
+      `FROM eu4_wars w ` +
+      `LEFT JOIN eu4_countries oa ON oa.tag = w.original_attacker ` +
+      `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
       `ORDER BY ${DATE_KEY('w.start_date')} DESC NULLS LAST, w.id DESC`,
   );
 

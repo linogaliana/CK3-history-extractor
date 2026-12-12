@@ -10,7 +10,7 @@ import { loadBattles, battlesTable } from '../shared.js';
 function ownerHistory(id) {
   return query(
     `SELECT po."date", po.owner, c.name AS owner_name ` +
-      `FROM province_owners po LEFT JOIN countries c ON c.tag = po.owner ` +
+      `FROM eu4_province_owners po LEFT JOIN eu4_countries c ON c.tag = po.owner ` +
       `WHERE po.province_id = ${id} ` +
       `ORDER BY CASE WHEN po."date" IS NULL THEN 0 ELSE 1 END, ${DATE_KEY('po."date"')}`,
   );
@@ -20,17 +20,17 @@ const n = (v) => Number(v) || 0;
 
 export async function render(container, params) {
   const sid = sqlId(params.id);
-  const culture = await coalesceSql('provinces', 'culture_name', 'culture', 'p.');
-  const religion = await coalesceSql('provinces', 'religion_name', 'religion', 'p.');
-  const tradeGoods = await coalesceSql('provinces', 'trade_goods_name', 'trade_goods', 'p.');
+  const culture = await coalesceSql('eu4_provinces', 'culture_name', 'culture', 'p.');
+  const religion = await coalesceSql('eu4_provinces', 'religion_name', 'religion', 'p.');
+  const tradeGoods = await coalesceSql('eu4_provinces', 'trade_goods_name', 'trade_goods', 'p.');
 
   const [p] = await query(
     `SELECT p.id, p.name, p.owner, p.controller, ${culture} AS culture, ${religion} AS religion, ` +
       `p.base_tax, p.base_production, p.base_manpower, ${tradeGoods} AS trade_goods, p.is_city, ` +
       `ow.name AS owner_name, ct.name AS controller_name ` +
-      `FROM provinces p ` +
-      `LEFT JOIN countries ow ON ow.tag = p.owner ` +
-      `LEFT JOIN countries ct ON ct.tag = p.controller ` +
+      `FROM eu4_provinces p ` +
+      `LEFT JOIN eu4_countries ow ON ow.tag = p.owner ` +
+      `LEFT JOIN eu4_countries ct ON ct.tag = p.controller ` +
       `WHERE p.id = ${sid}`,
   );
   if (!p) throw new Error('Province introuvable');

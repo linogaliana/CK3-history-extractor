@@ -1,4 +1,5 @@
 // EU4 shell contract: tables to load, footer text, route table and sidebar.
+// Table names are unprefixed here; main.js adds the eu4_ prefix when it registers them.
 import { query } from '../core/db.js';
 import { h, ckDate } from '../core/ui.js';
 
@@ -17,8 +18,9 @@ export const OPTIONAL_TABLES = new Set();
 
 export const FOOTER_TEXT = 'Cette page a été générée à partir d’une sauvegarde d’Europa Universalis IV.';
 
-// Maps path segments (already decoded) and the query string to a view module and its params, or null.
-export function resolveRoute(segs, search) {
+// Maps path segments after 'eu4' (already decoded) to a view module and its params, or null.
+// The empty list is the EU4 portal.
+export function resolveRoute(segs) {
   const [kind, id] = segs;
   const n = segs.length;
 
@@ -43,10 +45,6 @@ export function resolveRoute(segs, search) {
   if (kind === 'map' && n === 1) {
     return { load: () => import('./views/map.js'), params: {} };
   }
-  if (kind === 'search' && n === 1) {
-    const q = new URLSearchParams(search).get('q') ?? '';
-    return { load: () => import('./views/search.js'), params: { q } };
-  }
   return null;
 }
 
@@ -54,33 +52,28 @@ function navLink(label, href) {
   return h('li', null, h('a', { href }, label));
 }
 
-// Sidebar in the same shape as the CK3 one. The game date is loaded lazily so the page does not wait for DuckDB.
-export function buildSidebar() {
+// Sidebar nodes for the EU4 part of the shared sidebar (main.js adds the game heading).
+// The game date is loaded lazily so the page does not wait for DuckDB.
+export function sidebarSections() {
   const date = h('div', { class: 'sidebar-date' }, '…');
 
-  query('SELECT "date" AS game_date FROM meta LIMIT 1')
+  query('SELECT "date" AS game_date FROM eu4_meta LIMIT 1')
     .then((rows) => {
       if (rows.length > 0 && rows[0].game_date) {
-        date.textContent = `Au ${ckDate(rows[0].game_date)}`;
+        date.textContent = `Partie au ${ckDate(rows[0].game_date)}`;
       }
     })
     .catch((err) => console.error(err));
 
-  return h(
-    'aside',
-    { class: 'sidebar' },
-    h('h2', { class: 'sidebar-heading' }, 'Navigation'),
+  return [
     h(
       'ul',
       { class: 'sidebar-links' },
-      navLink('Accueil', '#/'),
-      navLink('Pays', '#/countries'),
-      navLink('Guerres', '#/wars'),
-      navLink('Recherche', '#/search?q='),
+      navLink('Portail EU4', '#/eu4'),
+      navLink('Pays', '#/eu4/countries'),
+      navLink('Guerres', '#/eu4/wars'),
+      navLink('Carte politique', '#/eu4/map'),
     ),
-    h('h2', { class: 'sidebar-heading' }, 'Cartes'),
-    h('ul', { class: 'sidebar-links' }, navLink('Carte politique', '#/map')),
-    h('h2', { class: 'sidebar-heading' }, 'Partie'),
     date,
-  );
+  ];
 }

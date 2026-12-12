@@ -2,6 +2,8 @@ import './titles.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
+import { dynastyForCk3House, dynastyLink } from '../../core/world.js';
+import { commonLine, communeLine } from '../common.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
 function num(v) {
@@ -28,6 +30,10 @@ export async function render(root, params) {
 
   const leaders = (Array.isArray(d.leaders) ? d.leaders : []).filter((l) => l && l.id != null);
   const leaderIds = leaders.map((l) => l.id);
+
+  const commune = await commonLine(dynastyForCk3House(d.id), (id) =>
+    communeLine(dynastyLink(id, d.name), 'cette maison se poursuit dans Europa Universalis IV.'),
+  );
 
   const [leaderRows, members] = await Promise.all([
     leaderIds.length
@@ -100,7 +106,7 @@ export async function render(root, params) {
           subtitle: 'Maison',
           image: coatOfArms(d.coat_of_arms_id, { size: 160 }),
         }),
-        lead: hatnote ? [hatnote, leadNode] : leadNode,
+        lead: [hatnote, commune, leadNode],
       },
       section(
         'Chefs de la maison',

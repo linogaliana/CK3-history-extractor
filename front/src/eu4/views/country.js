@@ -5,16 +5,40 @@ import { DATE_KEY } from '../sql.js';
 import { provinceLink, warLink, colorSwatch } from '../links.js';
 import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
 import { loadCountry, loadRulers, monarchsTable, relativesTable } from '../shared.js';
+import { GAME_INFO } from '../../core/games.js';
+import { stateForEu4Tag, stateLink, dynastyForEu4Name, dynastyLink } from '../../core/world.js';
 
 // Accepts only plausible EU4 tags before they reach SQL (the value is also escaped).
 const TAG_RE = /^[A-Z0-9-]{3}$/;
+
+// A failed common-page lookup must not break the country page: log it and treat it as absent.
+function safely(promise) {
+  return promise.catch((err) => {
+    console.error(err);
+    return null;
+  });
+}
+
+// Links to the common pages shared with CK3: the state page for this tag, and the dynasties of the monarchs.
+async function commonLinks(tag, monarchs) {
+  const names = [...new Set(monarchs.map((r) => r.dynasty).filter(Boolean))];
+  const [stateTag, dynastyIds] = await Promise.all([
+    safely(stateForEu4Tag(tag)),
+    Promise.all(names.map((name) => safely(dynastyForEu4Name(name)))),
+  ]);
+  const dynastyLinks = new Map();
+  names.forEach((name, i) => {
+    if (dynastyIds[i]) dynastyLinks.set(name, dynastyLink(dynastyIds[i], name));
+  });
+  return { stateTag, dynastyLinks };
+}
 
 // Wars where the country was a participant, most recent first.
 function countryWars(tag) {
   return query(
     `SELECT w.id, w.name, w.outcome, w.start_date, w.end_date, w.active, ` +
       `p.side, p.joined, p."left" AS left_date, p.losses ` +
-      `FROM war_participants p JOIN wars w ON w.id = p.war_id ` +
+      `FROM eu4_war_participants p JOIN eu4_wars w ON w.id = p.war_id ` +
       `WHERE p.tag = ${sqlString(tag)} ` +
       `ORDER BY ${DATE_KEY('w.start_date')} DESC NULLS LAST, w.id DESC`,
   );
@@ -24,7 +48,7 @@ function countryWars(tag) {
 function ownedProvinces(tag) {
   return query(
     `SELECT p.id, p.name, p.base_tax, p.base_production, p.base_manpower ` +
-      `FROM provinces p WHERE p.owner = ${sqlString(tag)} ` +
+      `FROM eu4_provinces p WHERE p.owner = ${sqlString(tag)} ` +
       `ORDER BY (COALESCE(p.base_tax, 0) + COALESCE(p.base_production, 0) + COALESCE(p.base_manpower, 0)) DESC, p.id`,
   );
 }
@@ -46,6 +70,17 @@ export async function render(container, params) {
 
   const name = c.name || tag;
   document.title = `${name} — Chronique`;
+
+  const { stateTag, dynastyLinks } = await commonLinks(tag, monarchs);
+  const commonLine = stateTag
+    ? h(
+        'p',
+        { class: 'muted' },
+        'Page commune : ',
+        stateLink(stateTag, name),
+        ` — ce royaume a aussi existé dans ${GAME_INFO.ck3.label}.`,
+      )
+    : null;
 
   const infoRows = [
     ['Adjectif', c.adjective],
@@ -106,11 +141,11 @@ export async function render(container, params) {
           subtitle: 'Pays',
           image: colorSwatch(c.map_color, true),
         }),
-        lead,
+        lead: commonLine ? h('div', null, lead, commonLine) : lead,
       },
       section(
         'Souverains',
-        monarchs.length ? monarchsTable(monarchs) : muted('Aucun souverain connu.'),
+        monarchs.length ? monarchsTable(monarchs, dynastyLinks) : muted('Aucun souverain connu.'),
       ),
       section(
         'Héritiers et consorts',

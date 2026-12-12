@@ -8,7 +8,7 @@ import { countryColumns } from '../shared.js';
 export async function render(container) {
   document.title = 'Pays — Chronique';
   const cols = await countryColumns('c.');
-  const rows = await query(`SELECT ${cols} FROM countries c ORDER BY c.num_of_cities DESC NULLS LAST, c.name`);
+  const rows = await query(`SELECT ${cols} FROM eu4_countries c ORDER BY c.num_of_cities DESC NULLS LAST, c.name`);
 
   const filter = h('input', {
     type: 'search',

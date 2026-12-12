@@ -2,6 +2,8 @@ import './titles.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, link, ckDate, ckYear, parseJson, article, section, infobox, wikitable, chips } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
+import { dynastyForCk3Dynasty, dynastyLink } from '../../core/world.js';
+import { commonLine, communeLine } from '../common.js';
 
 // Formats a number for fr-FR display; null or non-numeric shows a dash.
 function num(v) {
@@ -28,6 +30,10 @@ export async function render(root, params) {
 
   const leaders = (Array.isArray(d.leaders) ? d.leaders : []).filter((l) => l && l.id != null);
   const leaderIds = leaders.map((l) => l.id);
+
+  const commune = await commonLine(dynastyForCk3Dynasty(d.id), (id) =>
+    communeLine(dynastyLink(id, d.name), 'cette dynastie se poursuit dans Europa Universalis IV.'),
+  );
 
   const [houses, leaderRows, members] = await Promise.all([
     query(
@@ -115,6 +121,7 @@ export async function render(root, params) {
         lead: h(
           'div',
           null,
+          commune,
           leadNode,
           h('p', null, h('a', { href: `#/dynasty/${d.id}/tree` }, "Voir l’arbre généalogique de la dynastie")),
         ),
