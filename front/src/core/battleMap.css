@@ -1,0 +1,110 @@
+/* ---------- Carte des batailles ---------- */
+
+.battle-map {
+  margin: 0.5em 0 1em;
+}
+
+.battle-map-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4em;
+  margin-bottom: 0.4em;
+}
+
+.battle-map-btn {
+  padding: 0.15em 0.6em;
+  font: inherit;
+  color: #202122;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  cursor: pointer;
+}
+
+.battle-map-btn:hover {
+  background: #eaecf0;
+}
+
+.battle-map-viewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #f4f6f8;
+  border: 1px solid #c8ccd1;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.battle-map-viewport.is-dragging .battle-map-canvas {
+  cursor: grabbing;
+}
+
+.battle-map-canvas {
+  display: block;
+  cursor: grab;
+}
+
+.battle-map-canvas:focus-visible {
+  outline: 2px solid #257de0;
+  outline-offset: -2px;
+}
+
+.battle-map-tooltip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  max-width: 260px;
+  padding: 0.2em 0.5em;
+  font-size: 0.9em;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #a2a9b1;
+}
+
+.battle-map-tooltip.is-hidden {
+  display: none;
+}
+
+.battle-map-tip-sep {
+  height: 1px;
+  margin: 0.3em 0;
+  background: #c8ccd1;
+}
+
+.battle-map-legend {
+  list-style: none;
+  margin: 0.5em 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1.2em;
+  font-size: 0.9em;
+}
+
+.battle-map-swatch {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.4em;
+  border: 1px solid #72777d;
+  vertical-align: -0.15em;
+}
+
+.battle-map-dot {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #72777d;
+  vertical-align: -0.1em;
+}
+
+.battle-map-hint {
+  margin: 0.4em 0 0;
+  font-size: 0.85em;
+}
+
+.battle-map-unavailable {
+  font-size: 0.9em;
+}
