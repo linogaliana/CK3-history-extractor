@@ -1,9 +1,9 @@
 import '../eu4.css';
 import { query, sqlId } from '../../core/db.js';
-import { h, ckDate, article, section, subsection, infobox, wikitable, loading } from '../../core/ui.js';
+import { h, ckDate, article, section, infobox, loading } from '../../core/ui.js';
 import { battleMap } from '../../core/battleMap.js';
 import { DATE_KEY, columnsOf } from '../sql.js';
-import { countryLink } from '../links.js';
+import { countryLink, countryWithFlag } from '../links.js';
 import { num, outcomeText, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
 
@@ -12,22 +12,122 @@ const OPTIONAL_WAR_COLUMNS = ['casus_belli_name', 'war_goal_name'];
 // Highlight of the battles-table row chosen on the map.
 const FLASH_COLOR = '#fef6e7';
 const FLASH_MS = 1500;
+// Loss bars: the largest value of either side fills BAR_MAX_PX.
+const BAR_MAX_PX = 120;
+const BAR_CLASS = { attacker: 'eu4-part-bar-attacker', defender: 'eu4-part-bar-defender' };
 
 function participants(id) {
   return query(
-    `SELECT p.tag, p.side, p.joined, p."left" AS left_date, p.losses, c.name AS country_name ` +
+    `SELECT p.tag, p.side, p.joined, p."left" AS left_date, p.losses, c.name AS country_name, c.map_color ` +
       `FROM eu4_war_participants p LEFT JOIN eu4_countries c ON c.tag = p.tag ` +
       `WHERE p.war_id = ${id} ` +
       `ORDER BY ${DATE_KEY('p.joined')} NULLS LAST, p.tag`,
   );
 }
 
-function participantsTable(list) {
-  if (!list.length) return muted('Aucun participant.');
-  return wikitable(
-    ['Pays', 'Entrée', 'Sortie', 'Pertes'],
-    list.map((p) => [countryLink(p.tag, p.country_name), ckDate(p.joined), ckDate(p.left_date), num(p.losses)]),
+// Losses as a non-negative number (unknown counts as 0).
+function lossesOf(p) {
+  const n = Number(p.losses);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+// Sorted by losses, descending; the original side leader comes first.
+function sortSide(list, originalTag) {
+  return [...list].sort(
+    (a, b) => Number(b.tag === originalTag) - Number(a.tag === originalTag) || lossesOf(b) - lossesOf(a),
   );
+}
+
+// Loss bar of a participant; no node when the losses are zero.
+function lossBar(losses, maxLosses, side) {
+  if (losses <= 0 || maxLosses <= 0) return null;
+  const width = Math.max(1, Math.round((losses / maxLosses) * BAR_MAX_PX));
+  return h('div', { class: `eu4-part-bar ${BAR_CLASS[side]}`, style: `width: ${width}px`, title: num(losses) });
+}
+
+// The four cells of one participant: country, dates, losses and bar. Empty cells when there is no participant.
+function sideCells(p, side, war, maxLosses) {
+  if (!p) return [h('td'), h('td'), h('td'), h('td')];
+  const end = p.left_date ? ckDate(p.left_date) : war.active ? 'en cours' : '';
+  const losses = lossesOf(p);
+  return [
+    h('td', null, countryWithFlag(p.tag, p.country_name, p.map_color)),
+    h('td', null, h('em', null, end ? `${ckDate(p.joined)} – ${end}` : ckDate(p.joined))),
+    h('td', { class: 'eu4-num' }, num(p.losses)),
+    h('td', { class: 'eu4-part-bar-cell' }, lossBar(losses, maxLosses, side)),
+  ];
+}
+
+// Totals row of one side: label and summed losses, no bar.
+function totalCells(list) {
+  const total = list.reduce((sum, p) => sum + lossesOf(p), 0);
+  return [
+    h('td', { class: 'eu4-part-total' }, 'Total'),
+    h('td'),
+    h('td', { class: 'eu4-num eu4-part-total' }, num(total)),
+    h('td'),
+  ];
+}
+
+// One table for both sides: row i shows attacker i and defender i.
+function participantsTable(war, parts) {
+  if (!parts.length) return muted('Aucun participant.');
+  const attackers = sortSide(
+    parts.filter((p) => p.side === 'attacker'),
+    war.original_attacker,
+  );
+  const defenders = sortSide(
+    parts.filter((p) => p.side === 'defender'),
+    war.original_defender,
+  );
+  // One scale for both sides, so that the bars can be compared.
+  const maxLosses = Math.max(0, ...parts.map(lossesOf));
+
+  const rows = [];
+  const count = Math.max(attackers.length, defenders.length);
+  for (let i = 0; i < count; i++) {
+    const attackerCells = sideCells(attackers[i], 'attacker', war, maxLosses);
+    const defenderCells = sideCells(defenders[i], 'defender', war, maxLosses);
+    defenderCells[0].classList.add('eu4-side-start');
+    rows.push(h('tr', null, attackerCells, defenderCells));
+  }
+
+  const attackerTotal = totalCells(attackers);
+  const defenderTotal = totalCells(defenders);
+  defenderTotal[0].classList.add('eu4-side-start');
+
+  return h(
+    'div',
+    { class: 'eu4-participants' },
+    h(
+      'table',
+      { class: 'wikitable eu4-participants-table' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          h('th', { colspan: 4, scope: 'colgroup' }, 'Attaquants'),
+          h('th', { colspan: 4, scope: 'colgroup', class: 'eu4-side-start' }, 'Défenseurs'),
+        ),
+        h(
+          'tr',
+          null,
+          ['Attaquant', 'Dates', 'Pertes', ''].map((text) => headCell(text, text === 'Pertes')),
+          ['Défenseur', 'Dates', 'Pertes', ''].map((text, i) => headCell(text, text === 'Pertes', i === 0)),
+        ),
+      ),
+      h('tbody', null, rows),
+      h('tfoot', null, h('tr', null, attackerTotal, defenderTotal)),
+    ),
+  );
+}
+
+// Column header cell; numeric columns are right-aligned, the first defender column starts the right half.
+function headCell(text, numeric = false, start = false) {
+  const classes = [numeric ? 'eu4-num' : null, start ? 'eu4-side-start' : null].filter(Boolean).join(' ');
+  return h('th', { scope: 'col', class: classes || null }, text);
 }
 
 // Sum of the two sides' losses, null when both are unknown.
@@ -122,12 +222,8 @@ export async function render(container, params) {
         infobox: infobox(name, infoRows, { subtitle: 'Guerre' }),
         lead: h('p', null, h('b', null, name), w.start_date ? ` a débuté le ${ckDate(w.start_date)}.` : '.'),
       },
-      section(
-        'Participants',
-        subsection('Attaquants', participantsTable(attackers)),
-        subsection('Défenseurs', participantsTable(defenders)),
-      ),
       battles.length ? section('Carte des batailles', mapSlot) : null,
+      section('Participants', participantsTable(w, parts)),
       section('Batailles', battlesNode),
     ),
   );

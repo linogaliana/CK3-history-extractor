@@ -43,3 +43,61 @@
 .wikitable tr[hidden] {
   display: none;
 }
+
+/* Flag icon and country name, e.g. in the participants table. */
+.eu4-country-flag {
+  display: inline-flex;
+  align-items: center;
+}
+
+.eu4-flag-icon {
+  vertical-align: middle;
+  border: 1px solid #c8ccd1;
+  margin-right: 4px;
+  image-rendering: auto;
+}
+
+/* Wars participants: one table for both sides, horizontal scroll on narrow screens. */
+@media (max-width: 700px) {
+  .eu4-participants {
+    overflow-x: auto;
+  }
+}
+
+.eu4-participants-table em {
+  color: #54595d;
+  white-space: nowrap;
+}
+
+.eu4-participants-table .eu4-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.eu4-participants-table .eu4-part-total {
+  font-weight: bold;
+}
+
+/* Thin vertical separator between the attackers and the defenders. */
+.eu4-participants-table .eu4-side-start {
+  border-left: 1px solid #a2a9b1;
+}
+
+.eu4-participants-table .eu4-part-bar-cell {
+  width: 120px;
+  min-width: 120px;
+}
+
+.eu4-part-bar {
+  height: 8px;
+  min-width: 1px;
+  border-radius: 4px;
+}
+
+.eu4-part-bar-attacker {
+  background-color: #257de0;
+}
+
+.eu4-part-bar-defender {
+  background-color: #f47230;
+}

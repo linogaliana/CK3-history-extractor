@@ -19,7 +19,7 @@ You can preview how you can expect the result to look like in your browser [here
 - `front/src/ck3/` - CK3-specific front-end code and views.
 - `tools/` - build and publishing scripts (`tools/build_site.py`).
 - `tools/ck3/` - CK3 asset exporters (coats of arms, map).
-- `tools/eu4/` - EU4 map exporter.
+- `tools/eu4/` - EU4 map and flag exporters.
 
 ## Web front-end
 
