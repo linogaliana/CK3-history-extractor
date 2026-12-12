@@ -1,7 +1,7 @@
 // LLM client for the biography feature. Calls go directly from the browser to the provider (no backend proxy),
 // so the access token stays in this browser's localStorage and the provider must accept browser calls (CORS).
 import './llm.css';
-import { h, section, errorBox } from './ui.js';
+import { h, section } from './ui.js';
 import { makeT } from './i18n.js';
 
 const t = makeT({
@@ -14,18 +14,28 @@ const t = makeT({
     unexpectedResponse: 'Réponse inattendue du fournisseur IA.',
     enterUrl: 'Indiquez l\'adresse du fournisseur.',
     emptyResponse: 'Réponse vide du fournisseur IA.',
+    noModels: 'Le fournisseur n’a renvoyé aucun modèle.',
     aiBios: 'Biographies IA',
     aiHelp:
       'Les biographies des personnages sont rédigées par un modèle d’IA. La Chronique appelle directement ' +
       'le fournisseur depuis ce navigateur : le jeton d’accès n’est conservé que dans ce navigateur, ' +
       'et certains fournisseurs refusent les appels venant d’un navigateur.',
+    panelTitle: 'Fournisseur IA',
     provider: 'Fournisseur',
     apiUrl: 'Adresse de l’API',
     accessToken: 'Jeton d’accès',
+    showToken: 'Afficher',
+    hideToken: 'Masquer',
+    testConnection: 'Tester la connexion',
+    statusNotTested: 'Non testé',
+    statusConfigured: 'Configuré',
+    statusTesting: 'Test en cours…',
+    statusConnected: '✓ Connecté',
+    statusFailed: '✗ Échec',
     model: 'Modèle',
-    modelName: 'Nom du modèle',
-    loadModels: 'Charger les modèles',
-    modelsLoaded: ({ count }) => `${count} modèle(s) chargé(s).`,
+    oneModel: '1 modèle disponible',
+    modelsAvailable: ({ count }) => `${count} modèles disponibles`,
+    testToChange: 'Testez la connexion pour changer de modèle.',
     save: 'Enregistrer',
     saved: 'Enregistré.',
   },
@@ -38,17 +48,27 @@ const t = makeT({
     unexpectedResponse: 'Unexpected response from the AI provider.',
     enterUrl: 'Enter the address of the provider.',
     emptyResponse: 'Empty response from the AI provider.',
+    noModels: 'The provider returned no model.',
     aiBios: 'AI biographies',
     aiHelp:
       'Character biographies are written by an AI model. Chronique calls the provider directly from this browser: ' +
       'the access token is only kept in this browser, and some providers refuse calls made from a browser.',
+    panelTitle: 'AI provider',
     provider: 'Provider',
     apiUrl: 'API address',
     accessToken: 'Access token',
+    showToken: 'Show',
+    hideToken: 'Hide',
+    testConnection: 'Test connection',
+    statusNotTested: 'Not tested',
+    statusConfigured: 'Configured',
+    statusTesting: 'Testing…',
+    statusConnected: '✓ Connected',
+    statusFailed: '✗ Failed',
     model: 'Model',
-    modelName: 'Model name',
-    loadModels: 'Load models',
-    modelsLoaded: ({ count }) => `${count} model(s) loaded.`,
+    oneModel: '1 model available',
+    modelsAvailable: ({ count }) => `${count} models available`,
+    testToChange: 'Test the connection to change the model.',
     save: 'Save',
     saved: 'Saved.',
   },
@@ -221,9 +241,43 @@ export async function complete(settings, { system, user, maxTokens = 8192 }) {
   return text;
 }
 
-// Settings block of the Sauvegardes page.
+// Small "label | control" row of the provider card: stacked on narrow screens, two columns on wide ones.
+function llmRow(label, ...controls) {
+  return h(
+    'div',
+    { class: 'llm-row' },
+    h('span', { class: 'llm-label' }, label),
+    h('div', { class: 'llm-control' }, ...controls),
+  );
+}
+
+// AI provider card of the settings page. The model list appears only after a successful connection test.
 export function llmSettingsPanel() {
   const initial = loadLlmSettings();
+  const wasConfigured = llmConfigured(initial);
+  // Model saved last, used to preselect the model after a new test.
+  let savedModel = initial.model;
+  // True once a test of the current provider, address and token succeeded.
+  let connected = false;
+  // Bumped on every change of the form, so a test still running for older values cannot update the card.
+  let runId = 0;
+  let flashTimer = null;
+
+  const badge = h('span', { class: 'llm-badge llm-badge-neutral', role: 'status' });
+  const setBadge = (kind, text) => {
+    badge.className = `llm-badge llm-badge-${kind}`;
+    badge.textContent = text;
+  };
+
+  const error = h('p', { class: 'llm-error', role: 'alert' });
+  const showError = (message) => {
+    error.textContent = message;
+    error.hidden = false;
+  };
+  const clearError = () => {
+    error.textContent = '';
+    error.hidden = true;
+  };
 
   const providerSelect = h(
     'select',
@@ -232,6 +286,7 @@ export function llmSettingsPanel() {
       class: 'saves-input',
       onchange: () => {
         urlInput.value = PROVIDERS[providerSelect.value]?.url ?? '';
+        formChanged();
       },
     },
     Object.entries(PROVIDERS).map(([key, preset]) =>
@@ -244,15 +299,7 @@ export function llmSettingsPanel() {
     class: 'saves-input',
     value: initial.url,
     placeholder: 'https://…',
-  });
-  const modelList = h('datalist', { id: 'llm-model-list' });
-  const modelInput = h('input', {
-    type: 'text',
-    name: 'model',
-    class: 'saves-input',
-    list: 'llm-model-list',
-    value: initial.model,
-    placeholder: t('modelName'),
+    oninput: () => formChanged(),
   });
   const tokenInput = h('input', {
     type: 'password',
@@ -260,75 +307,160 @@ export function llmSettingsPanel() {
     class: 'saves-input',
     value: initial.token,
     autocomplete: 'off',
+    oninput: () => formChanged(),
   });
-  const message = h('div', { class: 'saves-form-error llm-message', role: 'status' });
+  const tokenToggle = h(
+    'button',
+    {
+      type: 'button',
+      class: 'llm-toggle',
+      'aria-pressed': 'false',
+      onclick: () => {
+        const showing = tokenInput.type === 'text';
+        tokenInput.type = showing ? 'password' : 'text';
+        tokenToggle.textContent = showing ? t('showToken') : t('hideToken');
+        tokenToggle.setAttribute('aria-pressed', String(!showing));
+      },
+    },
+    t('showToken'),
+  );
 
   const currentSettings = () => ({
     provider: providerSelect.value,
     url: urlInput.value.trim(),
-    model: modelInput.value.trim(),
+    model: modelSelect.value,
     token: tokenInput.value.trim(),
   });
 
-  const loadButton = h(
-    'button',
-    {
-      type: 'button',
-      class: 'saves-button',
-      onclick: async () => {
-        loadButton.disabled = true;
-        message.replaceChildren();
-        try {
-          const models = await listModels(currentSettings());
-          modelList.replaceChildren(...models.map((id) => h('option', { value: id })));
-          message.replaceChildren(h('span', { class: 'muted' }, t('modelsLoaded', { count: models.length })));
-        } catch (err) {
-          message.replaceChildren(errorBox(err));
-        } finally {
-          loadButton.disabled = false;
-        }
-      },
-    },
-    t('loadModels'),
-  );
+  const testButton = h('button', { type: 'button', class: 'saves-button', onclick: () => runTest() }, t('testConnection'));
 
+  const savedText = h('span', { class: 'llm-saved-model' }, savedModel);
+  const savedRow = llmRow(
+    t('model'),
+    savedText,
+    h('p', { class: 'muted llm-hint' }, t('testToChange')),
+  );
+  savedRow.hidden = !wasConfigured;
+
+  const modelSelect = h('select', { name: 'model', class: 'saves-input', onchange: () => updateSave() });
+  const modelCount = h('span', { class: 'muted' });
+  const modelRow = llmRow(t('model'), modelSelect, modelCount);
+  modelRow.hidden = true;
+
+  const flash = h('span', { class: 'llm-saved', role: 'status' });
   const saveButton = h(
     'button',
     {
       type: 'button',
       class: 'saves-button saves-button-primary',
+      disabled: true,
       onclick: () => {
-        message.replaceChildren();
+        const settings = currentSettings();
         try {
-          saveLlmSettings(currentSettings());
-          message.replaceChildren(h('span', { class: 'llm-saved' }, t('saved')));
+          saveLlmSettings(settings);
         } catch (err) {
-          message.replaceChildren(errorBox(err));
+          showError(err?.message ?? String(err));
+          return;
         }
+        savedModel = settings.model;
+        showConfigured(settings.model);
+        flash.textContent = t('saved');
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => {
+          flash.textContent = '';
+        }, 2500);
       },
     },
     t('save'),
   );
 
-  return section(
-    t('aiBios'),
-    h('p', { class: 'muted saves-form-help' }, t('aiHelp')),
-    h(
-      'label',
-      { class: 'saves-field' },
-      h('span', null, t('provider')),
-      providerSelect,
-    ),
-    h('label', { class: 'saves-field' }, h('span', null, t('apiUrl')), urlInput),
-    h('label', { class: 'saves-field' }, h('span', null, t('accessToken')), tokenInput),
+  // Save needs a successful test with a model selected.
+  function updateSave() {
+    saveButton.disabled = !(connected && modelSelect.value);
+  }
+
+  // Neutral state for a stored configuration: its model is shown read-only until a new test.
+  function showConfigured(model) {
+    connected = false;
+    runId += 1;
+    savedText.textContent = model;
+    savedRow.hidden = false;
+    modelRow.hidden = true;
+    clearError();
+    setBadge('neutral', t('statusConfigured'));
+    testButton.disabled = false;
+    updateSave();
+  }
+
+  // Any change of provider, address or token invalidates the last test.
+  function formChanged() {
+    runId += 1;
+    connected = false;
+    setBadge('neutral', t('statusNotTested'));
+    savedRow.hidden = true;
+    modelRow.hidden = true;
+    clearError();
+    testButton.disabled = false;
+    updateSave();
+  }
+
+  function showModels(models) {
+    const preferred = models.includes(savedModel) ? savedModel : models[0];
+    modelSelect.replaceChildren(
+      ...models.map((id) => h('option', { value: id, selected: id === preferred }, id)),
+    );
+    modelSelect.value = preferred;
+    modelCount.textContent = models.length === 1 ? t('oneModel') : t('modelsAvailable', { count: models.length });
+    modelRow.hidden = false;
+    savedRow.hidden = true;
+  }
+
+  async function runTest() {
+    const id = ++runId;
+    connected = false;
+    testButton.disabled = true;
+    clearError();
+    modelRow.hidden = true;
+    setBadge('neutral', t('statusTesting'));
+    updateSave();
+    try {
+      const models = await listModels(currentSettings());
+      if (id !== runId) return;
+      if (models.length === 0) throw new Error(t('noModels'));
+      showModels(models);
+      connected = true;
+      setBadge('success', t('statusConnected'));
+      updateSave();
+    } catch (err) {
+      if (id !== runId) return;
+      setBadge('failure', t('statusFailed'));
+      showError(err?.message ?? String(err));
+    } finally {
+      if (id === runId) testButton.disabled = false;
+    }
+  }
+
+  const card = h(
+    'div',
+    { class: 'llm-card' },
     h(
       'div',
-      { class: 'saves-field' },
-      h('span', null, t('model')),
-      h('div', { class: 'llm-model-row' }, modelInput, loadButton),
-      modelList,
+      { class: 'llm-card-header' },
+      h('h3', { class: 'llm-card-title' }, t('panelTitle')),
+      badge,
     ),
-    h('div', { class: 'saves-actions' }, saveButton),
-    message,
+    llmRow(t('provider'), providerSelect),
+    llmRow(t('apiUrl'), urlInput),
+    llmRow(t('accessToken'), tokenInput, tokenToggle),
+    llmRow('', testButton, error),
+    savedRow,
+    modelRow,
+    h('div', { class: 'llm-actions' }, saveButton, flash),
+    h('p', { class: 'muted llm-note' }, t('aiHelp')),
   );
+
+  if (wasConfigured) showConfigured(initial.model);
+  else setBadge('neutral', t('statusNotTested'));
+
+  return section(t('aiBios'), card);
 }
