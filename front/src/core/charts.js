@@ -3,6 +3,22 @@
 // labelled next to a vertical rule. Built with createElementNS and textContent only; no data reaches innerHTML.
 import './charts.css';
 import { h } from './ui.js';
+import { locale, makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    noData: 'Aucune donnée à afficher.',
+    chartAria: ({ names }) => `Graphique : ${names}`,
+    year: 'Année',
+    showData: 'Voir les données',
+  },
+  en: {
+    noData: 'No data to display.',
+    chartAria: ({ names }) => `Chart: ${names}`,
+    year: 'Year',
+    showData: 'View the data',
+  },
+});
 
 // Validated categorical palette, in the order it must be assigned.
 export const CATEGORICAL = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
@@ -22,7 +38,7 @@ const LABEL_OFFSET = 6; // horizontal distance between the rule and a value labe
 const LONG_SERIES = 20; // above this many years, the data table shows every 10 years plus the last year
 
 function defaultFormat(v) {
-  return Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+  return Number(v).toLocaleString(locale(), { maximumFractionDigits: 2 });
 }
 
 function svgEl(name, attrs, text) {
@@ -132,7 +148,7 @@ export function lineChart({ series, yLabel, format, height } = {}) {
   const figure = h('figure', { class: 'chart' });
 
   if (list.length === 0) {
-    figure.append(h('p', { class: 'muted' }, 'Aucune donnée à afficher.'));
+    figure.append(h('p', { class: 'muted' }, t('noData')));
     return figure;
   }
 
@@ -184,7 +200,7 @@ export function lineChart({ series, yLabel, format, height } = {}) {
     viewBox: `0 0 ${VIEW_WIDTH} ${chartHeight}`,
     class: 'chart-svg',
     role: 'img',
-    'aria-label': `Graphique : ${list.map((s) => s.label).join(', ')}`,
+    'aria-label': t('chartAria', { names: list.map((s) => s.label).join(', ') }),
   });
 
   // Recessive grid, y and year tick labels, and a light baseline at the bottom of the plot.
@@ -386,7 +402,7 @@ export function lineChart({ series, yLabel, format, height } = {}) {
       h(
         'tr',
         null,
-        h('th', { scope: 'col' }, 'Année'),
+        h('th', { scope: 'col' }, t('year')),
         list.map((s) => h('th', { scope: 'col' }, s.label)),
       ),
     ),
@@ -407,7 +423,7 @@ export function lineChart({ series, yLabel, format, height } = {}) {
     h(
       'details',
       { class: 'chart-data' },
-      h('summary', null, 'Voir les données'),
+      h('summary', null, t('showData')),
       h('div', { class: 'table-scroll' }, table),
     ),
   );

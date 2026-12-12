@@ -25,6 +25,8 @@ eu4_history_extractor.exe <save.eu4> --parquet front/public/data/eu4 --game-path
 - CK3 : `--parquet front/public/data/ck3` écrit les tables Parquet et un fichier `game.json` (`{"game":"ck3"}`) qui indique au site à quel jeu appartiennent les données.
 - EU4 : les noms sont en français par défaut ; utiliser `--language english` pour les noms anglais.
 - L'ancienne disposition (tables directement dans `front/public/data/`) fonctionne toujours pour un seul jeu.
+
+**Site bilingue (français / anglais).** Les données se rangent par langue : `front/public/data/fr/<jeu>/` et `front/public/data/en/<jeu>/`. Extraire deux fois la même sauvegarde, avec `--language french` puis `--language english`, vers ces deux dossiers. Le site cherche d'abord les données dans la langue courante, puis dans l'autre, puis dans l'ancien dossier `data/<jeu>/`. L'interrupteur **FR / EN** de l'en-tête choisit la langue (il est mémorisé dans le navigateur).
 - Le toolchain `windows-gnu` par défaut peut manquer de `dlltool` ; sur cette installation, utiliser `cargo +stable-x86_64-pc-windows-msvc` comme ci-dessus.
 
 Le dossier `front/public/data/` est ignoré par Git : les données ne sont jamais versionnées.

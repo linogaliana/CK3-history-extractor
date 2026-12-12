@@ -4,10 +4,42 @@ import { fetchLauncherStatus, isLauncher } from './core/launcher.js';
 import { h, loading, errorBox } from './core/ui.js';
 import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
 import { gameBadges } from './core/badge.js';
+import { LANGS, lang, setLang, makeT } from './core/i18n.js';
+
+const t = makeT({
+  fr: {
+    launcherDataHint: 'Aucune donnée : ouvrez la page Sauvegardes pour extraire une partie.',
+    pageNotFound: 'Page introuvable',
+    searchLabel: 'Rechercher dans la Chronique',
+    searchButton: 'Rechercher',
+    tagline: 'L’encyclopédie de votre partie',
+    campaign: ({ name }) => `Campagne : ${name}`,
+    home: 'Accueil',
+    commonPages: 'Pages communes',
+    wars: 'Guerres',
+    search: 'Recherche',
+    saves: 'Sauvegardes',
+    languageSwitch: 'Langue',
+  },
+  en: {
+    launcherDataHint: 'No data: open the Saves page to extract a campaign.',
+    pageNotFound: 'Page not found',
+    searchLabel: 'Search the Chronicle',
+    searchButton: 'Search',
+    tagline: 'The encyclopedia of your game',
+    campaign: ({ name }) => `Campaign: ${name}`,
+    home: 'Home',
+    commonPages: 'Common pages',
+    wars: 'Wars',
+    search: 'Search',
+    saves: 'Saves',
+    languageSwitch: 'Language',
+  },
+});
 
 // One module per game. Each exports TABLES and OPTIONAL_TABLES (plain names), resolveRoute, sidebarSections and FOOTER_TEXT.
 // prefix is added to the DuckDB table names so both games can share one database (CK3 tables keep plain names).
-// Each game's Parquet files live in data/<key>/ and its game.json says {"game": "<key>"}.
+// Each game's Parquet files live in data/<lang>/<key>/ (or the legacy data/<key>/) and its game.json says {"game": "<key>"}.
 const GAMES = {
   ck3: { prefix: '', load: () => import('./ck3/app.js') },
   eu4: { prefix: 'eu4_', load: () => import('./eu4/app.js') },
@@ -22,7 +54,7 @@ const modules = new Map();
 // Launcher status payload when chronique.exe serves the site, else null. Read by the header.
 let launcherStatus = null;
 
-const LAUNCHER_DATA_HINT = 'Aucune donnée : ouvrez la page Sauvegardes pour extraire une partie.';
+const LAUNCHER_DATA_HINT = t('launcherDataHint');
 
 function safeDecode(s) {
   try {
@@ -55,14 +87,24 @@ async function readGameKey(url) {
   }
 }
 
-// Finds the games whose folder data/<key>/ holds a matching game.json: Map key -> base path of its files.
-// Falls back to the legacy layout (tables directly in data/) when none is found.
+// Finds the games whose data is available: Map key -> base path of its files.
+// For each game key, the folders are tried in order: data/<current lang>/<key>/, data/<other lang>/<key>/,
+// then the legacy data/<key>/. The first one whose game.json says that key wins.
 async function discoverGames() {
   const keys = Object.keys(GAMES);
-  const keyPerGame = await Promise.all(keys.map((key) => readGameKey(`data/${key}/game.json`)));
+  const other = LANGS.find((code) => code !== lang());
+  const bases = await Promise.all(
+    keys.map(async (key) => {
+      const candidates = [`data/${lang()}/${key}/`, `data/${other}/${key}/`, `data/${key}/`];
+      for (const base of candidates) {
+        if ((await readGameKey(`${base}game.json`)) === key) return base;
+      }
+      return null;
+    }),
+  );
   const found = new Map();
   keys.forEach((key, i) => {
-    if (keyPerGame[i] === key) found.set(key, `data/${key}/`);
+    if (bases[i] !== null) found.set(key, bases[i]);
   });
   if (found.size > 0) return found;
   // Served by the launcher without any game data: the Sauvegardes page is the only one usable.
@@ -152,7 +194,7 @@ async function renderRoute() {
   }
   const route = dispatch(segs, search);
   if (!route) {
-    view.replaceChildren(errorBox(new Error('Page introuvable')));
+    view.replaceChildren(errorBox(new Error(t('pageNotFound'))));
     return;
   }
 
@@ -180,8 +222,8 @@ function buildHeader() {
   const input = h('input', {
     type: 'search',
     name: 'q',
-    placeholder: 'Rechercher dans la Chronique',
-    'aria-label': 'Rechercher dans la Chronique',
+    placeholder: t('searchLabel'),
+    'aria-label': t('searchLabel'),
   });
 
   const form = h(
@@ -196,7 +238,7 @@ function buildHeader() {
       },
     },
     input,
-    h('button', { type: 'submit' }, 'Rechercher'),
+    h('button', { type: 'submit' }, t('searchButton')),
   );
 
   return h(
@@ -213,18 +255,43 @@ function buildHeader() {
           'span',
           { class: 'brand-text' },
           h('span', { class: 'brand-name' }, 'Chronique'),
-          h('span', { class: 'brand-sub' }, 'L’encyclopédie de votre partie'),
+          h('span', { class: 'brand-sub' }, t('tagline')),
         ),
       ),
       launcherStatus?.active_campaign
         ? h(
             'a',
             { class: 'header-campaign', href: '#/sauvegardes' },
-            `Campagne : ${launcherStatus.active_campaign}`,
+            t('campaign', { name: launcherStatus.active_campaign }),
           )
         : null,
       form,
+      buildLangSwitch(),
     ),
+  );
+}
+
+// Two buttons, FR and EN; the current language is highlighted, the other one switches the site.
+function buildLangSwitch() {
+  return h(
+    'div',
+    { class: 'lang-switch', role: 'group', 'aria-label': t('languageSwitch') },
+    LANGS.map((code) => {
+      const current = code === lang();
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: current ? 'lang-option lang-current' : 'lang-option',
+          'aria-pressed': String(current),
+          title: code === 'fr' ? 'Français' : 'English',
+          onclick: () => {
+            if (!current) setLang(code);
+          },
+        },
+        code.toUpperCase(),
+      );
+    }),
   );
 }
 
@@ -234,15 +301,15 @@ function buildSidebar() {
   const commonLinks = [];
   // Without game data only the launcher page is reachable.
   if (games.length > 0) {
-    commonLinks.push(h('li', null, h('a', { href: '#/' }, 'Accueil')));
+    commonLinks.push(h('li', null, h('a', { href: '#/' }, t('home'))));
     if (games.length === BOTH_GAMES.length) {
-      commonLinks.push(h('li', null, h('a', { href: '#/etats' }, 'Pages communes')));
+      commonLinks.push(h('li', null, h('a', { href: '#/etats' }, t('commonPages'))));
     }
-    commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, 'Guerres')));
-    commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, 'Recherche')));
+    commonLinks.push(h('li', null, h('a', { href: '#/guerres' }, t('wars'))));
+    commonLinks.push(h('li', null, h('a', { href: '#/search?q=' }, t('search'))));
   }
   if (isLauncher()) {
-    commonLinks.push(h('li', null, h('a', { href: '#/sauvegardes' }, 'Sauvegardes')));
+    commonLinks.push(h('li', null, h('a', { href: '#/sauvegardes' }, t('saves'))));
   }
 
   const children = [
