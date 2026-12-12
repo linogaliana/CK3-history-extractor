@@ -14,6 +14,8 @@ pub struct Memory {
     id: GameId,
     date: Option<GameString>,
     r#type: Option<GameString>,
+    /// raw memory type key from the save, kept untranslated so consumers can match memories regardless of the localization language
+    type_key: Option<GameString>,
     participants: Vec<(String, Shared<Character>)>,
     /// province id of the battle, from `battle_location`
     location: Option<GameId>,
@@ -116,6 +118,7 @@ impl DummyInit for Memory {
         Memory {
             date: None,
             r#type: None,
+            type_key: None,
             participants: Vec::new(),
             location: None,
             war_cb: None,
@@ -131,6 +134,7 @@ impl DummyInit for Memory {
     fn init(&mut self, base: &GameObjectMap, game_state: &mut GameState) {
         self.date = Some(base.get("creation_date").unwrap().as_string());
         if let Some(tp) = base.get("type") {
+            self.type_key = Some(tp.as_string());
             self.r#type = Some(tp.as_string());
         }
         get_participants(&mut self.participants, &base, game_state);
@@ -159,9 +163,10 @@ impl Serialize for Memory {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Memory", 9)?;
+        let mut state = serializer.serialize_struct("Memory", 10)?;
         state.serialize_field("date", &self.date)?;
         state.serialize_field("type", &self.r#type)?;
+        state.serialize_field("type_key", &self.type_key)?;
         // serialize the participants as an array of tuples
         let mut participants: Vec<(String, DerivedRef<Character>)> = Vec::new();
         for part in self.participants.iter() {
