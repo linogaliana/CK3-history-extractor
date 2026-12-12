@@ -6,46 +6,106 @@ import { h, article, section, wikitable, loading } from '../../core/ui.js';
 import { lineChart, CATEGORICAL } from '../../core/charts.js';
 import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
+import { makeT, locale, fmtNum } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    title: 'Classements',
+    missing: 'Données économiques absentes : relancez l’extracteur EU4.',
+    missingLedger: 'Données annuelles absentes : relancez l’extracteur EU4.',
+    statIncome: 'Revenu annuel',
+    statSize: 'Taille (provinces)',
+    statScore: 'Score',
+    statInflation: 'Inflation',
+    unitDucats: 'ducats',
+    unitProvinces: 'provinces',
+    unitScore: 'score',
+    colCountry: 'Pays',
+    colDevelopment: 'Développement',
+    colMonthlyIncome: 'Revenu mensuel',
+    colTreasury: 'Trésor',
+    colDebt: 'Dette',
+    colRegiments: 'Régiments',
+    colShips: 'Navires',
+    colManpower: 'Main-d’œuvre',
+    colPrestige: 'Prestige',
+    colRank: 'Rang',
+    showAll: 'Afficher tout ({count} pays)',
+    statLabel: 'Statistique',
+    topTitle: 'Comparaison des pays en tête',
+    topNote: 'Les {count} pays aux revenus annuels les plus élevés.',
+    noChartData: 'Aucune donnée pour cette statistique.',
+    tableTitle: 'Tableau des pays',
+    noEconomy: 'Aucun pays avec des données économiques.',
+  },
+  en: {
+    title: 'Rankings',
+    missing: 'Economic data missing: rerun the EU4 extractor.',
+    missingLedger: 'Annual data missing: rerun the EU4 extractor.',
+    statIncome: 'Annual income',
+    statSize: 'Size (provinces)',
+    statScore: 'Score',
+    statInflation: 'Inflation',
+    unitDucats: 'ducats',
+    unitProvinces: 'provinces',
+    unitScore: 'score',
+    colCountry: 'Country',
+    colDevelopment: 'Development',
+    colMonthlyIncome: 'Monthly income',
+    colTreasury: 'Treasury',
+    colDebt: 'Debt',
+    colRegiments: 'Regiments',
+    colShips: 'Ships',
+    colManpower: 'Manpower',
+    colPrestige: 'Prestige',
+    colRank: 'Rank',
+    showAll: 'Show all ({count} countries)',
+    statLabel: 'Statistic',
+    topTitle: 'Comparison of the leading countries',
+    topNote: 'The {count} countries with the highest annual income.',
+    noChartData: 'No data for this statistic.',
+    tableTitle: 'Table of countries',
+    noEconomy: 'No country with economic data.',
+  },
+});
 
 const TOP_ROWS = 50;
 const CHART_COUNT = 8;
 const CHART_HEIGHT = 320;
 const DEFAULT_STAT = 'income';
 const DEFAULT_SORT = 'development';
-const MISSING = 'Données économiques absentes : relancez l’extracteur EU4.';
-const MISSING_LEDGER = 'Données annuelles absentes : relancez l’extracteur EU4.';
 
 const STATS = [
-  { key: 'income', label: 'Revenu annuel', unit: 'ducats', format: (v) => num(v) },
-  { key: 'nation_size', label: 'Taille (provinces)', unit: 'provinces', format: (v) => num(v) },
-  { key: 'score', label: 'Score', unit: 'score', format: (v) => dec(v, 1) },
-  { key: 'inflation', label: 'Inflation', unit: '%', format: (v) => `${dec(v, 2)} %` },
+  { key: 'income', label: t('statIncome'), unit: t('unitDucats'), format: (v) => num(v) },
+  { key: 'nation_size', label: t('statSize'), unit: t('unitProvinces'), format: (v) => num(v) },
+  { key: 'score', label: t('statScore'), unit: t('unitScore'), format: (v) => dec(v, 1) },
+  { key: 'inflation', label: t('statInflation'), unit: '%', format: (v) => `${dec(v, 2)} %` },
 ];
 
 // Columns of the table. `value` is the sort key; `cell` builds the displayed content.
 const COLUMNS = [
   {
     key: 'name',
-    label: 'Pays',
+    label: t('colCountry'),
     value: (r) => r.name,
     cell: (r) => countryWithFlag(r.tag, r.name, r.map_color),
   },
-  { key: 'development', label: 'Développement', cell: (r) => num(r.development) },
-  { key: 'monthly_income', label: 'Revenu mensuel', cell: (r) => dec(r.monthly_income) },
-  { key: 'treasury', label: 'Trésor', cell: (r) => num(r.treasury) },
-  { key: 'debt', label: 'Dette', cell: (r) => num(r.debt) },
-  { key: 'regiments', label: 'Régiments', cell: (r) => num(r.regiments) },
-  { key: 'ships', label: 'Navires', cell: (r) => num(r.ships) },
-  { key: 'manpower', label: 'Main-d’œuvre', value: (r) => men(r.manpower), cell: (r) => num(men(r.manpower)) },
-  { key: 'prestige', label: 'Prestige', cell: (r) => dec(r.prestige) },
-  { key: 'score_place', label: 'Rang', cell: (r) => (r.score_place == null ? '—' : `#${num(r.score_place)}`) },
+  { key: 'development', label: t('colDevelopment'), cell: (r) => num(r.development) },
+  { key: 'monthly_income', label: t('colMonthlyIncome'), cell: (r) => dec(r.monthly_income) },
+  { key: 'treasury', label: t('colTreasury'), cell: (r) => num(r.treasury) },
+  { key: 'debt', label: t('colDebt'), cell: (r) => num(r.debt) },
+  { key: 'regiments', label: t('colRegiments'), cell: (r) => num(r.regiments) },
+  { key: 'ships', label: t('colShips'), cell: (r) => num(r.ships) },
+  { key: 'manpower', label: t('colManpower'), value: (r) => men(r.manpower), cell: (r) => num(men(r.manpower)) },
+  { key: 'prestige', label: t('colPrestige'), cell: (r) => dec(r.prestige) },
+  { key: 'score_place', label: t('colRank'), cell: (r) => (r.score_place == null ? '—' : `#${num(r.score_place)}`) },
 ].map((col) => ({ value: (r) => r[col.key], ...col }));
 
-// Decimal French number, or a dash for missing values.
+// Decimal number in the current locale, or a dash for missing values.
 function dec(v, digits = 1) {
   if (v === null || v === undefined || v === '') return '—';
   const n = Number(v);
-  return Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: digits }) : '—';
+  return Number.isFinite(n) ? fmtNum(n, { maximumFractionDigits: digits }) : '—';
 }
 
 // EU4 manpower is stored in thousands of men; returns men, or null.
@@ -58,7 +118,7 @@ function compareValues(a, b, dir) {
   const missingA = a === null || a === undefined || a === '';
   const missingB = b === null || b === undefined || b === '';
   if (missingA || missingB) return missingA === missingB ? 0 : missingA ? 1 : -1;
-  const c = typeof a === 'string' ? a.localeCompare(String(b), 'fr') : Number(a) - Number(b);
+  const c = typeof a === 'string' ? a.localeCompare(String(b), locale()) : Number(a) - Number(b);
   return dir === 'asc' ? c : -c;
 }
 
@@ -97,7 +157,7 @@ function rankingTable(rows) {
               more.remove();
             },
           },
-          `Afficher tout (${rows.length} pays)`,
+          t('showAll', { count: rows.length }),
         )
       : null;
 
@@ -134,7 +194,7 @@ function rankingTable(rows) {
 }
 
 export async function render(container) {
-  document.title = 'Classements — Chronique';
+  document.title = `${t('title')} — Chronique`;
 
   let rows;
   try {
@@ -145,7 +205,7 @@ export async function render(container) {
     );
   } catch (err) {
     console.error(err);
-    container.append(article('Classements', { tagline: TAGLINE }, section('Tableau des pays', muted(MISSING))));
+    container.append(article(t('title'), { tagline: TAGLINE }, section(t('tableTitle'), muted(t('missing')))));
     return;
   }
   for (const r of rows) r.name = r.name || r.tag;
@@ -194,7 +254,7 @@ export async function render(container) {
     try {
       const palette = await palettePromise;
       if (!palette) {
-        node = muted(MISSING_LEDGER);
+        node = muted(t('missingLedger'));
       } else {
         const byTag = new Map();
         for (const r of await ledgerOf(statKey)) {
@@ -208,11 +268,11 @@ export async function render(container) {
           .map(([tag, color]) => ({ key: tag, label: names.get(tag) ?? tag, color, points: byTag.get(tag) }));
         node = series.length
           ? lineChart({ series, yLabel: stat.unit, format: stat.format, height: CHART_HEIGHT })
-          : muted('Aucune donnée pour cette statistique.');
+          : muted(t('noChartData'));
       }
     } catch (err) {
       console.error(err);
-      node = muted(MISSING_LEDGER);
+      node = muted(t('missingLedger'));
     }
     if (token === drawToken) chartHost.replaceChildren(node);
   }
@@ -226,23 +286,21 @@ export async function render(container) {
     },
     STATS.map((s) => h('option', { value: s.key, selected: s.key === DEFAULT_STAT }, s.label)),
   );
-  const controls = h('div', { class: 'eu4-filters' }, h('label', { for: 'rankings-stat' }, 'Statistique'), select);
+  const controls = h('div', { class: 'eu4-filters' }, h('label', { for: 'rankings-stat' }, t('statLabel')), select);
 
   const { table, more } = rows.length > 0 ? rankingTable(rows) : { table: null, more: null };
 
   container.append(
     article(
-      'Classements',
+      t('title'),
       { tagline: TAGLINE },
       section(
-        'Comparaison des pays en tête',
+        t('topTitle'),
         controls,
         chartHost,
-        muted(
-          `Les ${CHART_COUNT} pays aux revenus annuels les plus élevés.`,
-        ),
+        muted(t('topNote', { count: CHART_COUNT })),
       ),
-      section('Tableau des pays', table ?? muted('Aucun pays avec des données économiques.'), more),
+      section(t('tableTitle'), table ?? muted(t('noEconomy')), more),
     ),
   );
 

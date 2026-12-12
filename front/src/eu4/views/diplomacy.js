@@ -4,11 +4,57 @@ import { normalizeName } from '../../core/world.js';
 import { countryWithFlag } from '../links.js';
 import { muted, TAGLINE } from '../format.js';
 import { loadAllRelations, kindLabel, kindName, MISSING_DIPLOMACY } from '../diplomacy.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    title: 'Diplomatie',
+    relations: 'Relations',
+    headType: 'Type',
+    headCountry1: 'Pays 1',
+    headCountry2: 'Pays 2',
+    headSince: 'Depuis',
+    headUntil: 'Jusqu’à',
+    typeLabel: 'Type de relation',
+    all: 'Tous',
+    countryPlaceholder: 'Nom ou tag d’un des deux pays',
+    countryLabel: 'Filtrer par pays',
+    more: 'Afficher plus',
+    shownCount: '{shown} relation(s) affichée(s) sur {total}',
+    firstRows: '{count} premières lignes',
+    filterType: 'Type ',
+    filterCountry: 'Pays ',
+    includeCb: ' Inclure les casus belli',
+    sectionTitle: 'Relations entre pays',
+    noRelations: 'Aucune relation dans la sauvegarde.',
+  },
+  en: {
+    title: 'Diplomacy',
+    relations: 'Relations',
+    headType: 'Type',
+    headCountry1: 'Country 1',
+    headCountry2: 'Country 2',
+    headSince: 'Since',
+    headUntil: 'Until',
+    typeLabel: 'Relation type',
+    all: 'All',
+    countryPlaceholder: 'Name or tag of either country',
+    countryLabel: 'Filter by country',
+    more: 'Show more',
+    shownCount: '{shown} relation(s) shown out of {total}',
+    firstRows: 'first {count} rows',
+    filterType: 'Type ',
+    filterCountry: 'Country ',
+    includeCb: ' Include casus belli',
+    sectionTitle: 'Relations between countries',
+    noRelations: 'No relation in the save file.',
+  },
+});
 
 const PAGE_SIZE = 500;
 // Floods the list: hidden under 'Tous' (casus_belli only when the checkbox is ticked).
 const FLOOD_KINDS = new Set(['improve_relation', 'casus_belli']);
-const HEADERS = ['Type', 'Pays 1', 'Pays 2', 'Depuis', 'Jusqu’à'];
+const HEADERS = [t('headType'), t('headCountry1'), t('headCountry2'), t('headSince'), t('headUntil')];
 
 function relationRow(row) {
   return h(
@@ -33,7 +79,7 @@ function hashFor(type, pays, withCb) {
 }
 
 export async function render(container, params = {}) {
-  document.title = 'Diplomatie — Chronique';
+  document.title = `${t('title')} — Chronique`;
   const search = new URLSearchParams(params.search ?? '');
 
   let relations;
@@ -42,7 +88,7 @@ export async function render(container, params = {}) {
   } catch (err) {
     console.warn(err);
     container.replaceChildren(
-      article('Diplomatie', { tagline: TAGLINE }, section('Relations', muted(MISSING_DIPLOMACY))),
+      article(t('title'), { tagline: TAGLINE }, section(t('relations'), muted(MISSING_DIPLOMACY))),
     );
     return;
   }
@@ -54,8 +100,8 @@ export async function render(container, params = {}) {
 
   const typeSelect = h(
     'select',
-    { 'aria-label': 'Type de relation' },
-    h('option', { value: '' }, 'Tous'),
+    { 'aria-label': t('typeLabel') },
+    h('option', { value: '' }, t('all')),
     kinds.map(([kind, n]) => h('option', { value: kind }, `${kindName(kind)} (${n})`)),
   );
   const initialType = search.get('type') ?? '';
@@ -64,8 +110,8 @@ export async function render(container, params = {}) {
   const paysInput = h('input', {
     type: 'search',
     class: 'eu4-filter',
-    placeholder: 'Nom ou tag d’un des deux pays',
-    'aria-label': 'Filtrer par pays',
+    placeholder: t('countryPlaceholder'),
+    'aria-label': t('countryLabel'),
   });
   paysInput.value = search.get('pays') ?? '';
 
@@ -79,7 +125,7 @@ export async function render(container, params = {}) {
   const more = h(
     'button',
     { type: 'button', class: 'eu4-more' },
-    'Afficher plus',
+    t('more'),
   );
 
   // Rows are matched once against a normalised "name tag name tag" string.
@@ -110,8 +156,8 @@ export async function render(container, params = {}) {
     const list = matches();
     const shown = list.slice(0, limit);
     tbody.replaceChildren(...shown.map(({ row }) => relationRow(row)));
-    const parts = [`${list.length} relation(s) affichée(s) sur ${relations.length}`];
-    if (list.length > shown.length) parts.push(`${shown.length} premières lignes`);
+    const parts = [t('shownCount', { shown: list.length, total: relations.length })];
+    if (list.length > shown.length) parts.push(t('firstRows', { count: shown.length }));
     count.textContent = parts.join(' — ');
     more.hidden = list.length <= shown.length;
   }
@@ -138,22 +184,22 @@ export async function render(container, params = {}) {
   const filters = h(
     'div',
     { class: 'eu4-filters' },
-    h('label', null, 'Type ', typeSelect),
-    h('label', null, 'Pays ', paysInput),
-    h('label', null, cbBox, ' Inclure les casus belli'),
+    h('label', null, t('filterType'), typeSelect),
+    h('label', null, t('filterCountry'), paysInput),
+    h('label', null, cbBox, t('includeCb')),
   );
 
   draw();
 
   container.replaceChildren(
     article(
-      'Diplomatie',
+      t('title'),
       { tagline: TAGLINE },
       section(
-        'Relations entre pays',
+        t('sectionTitle'),
         filters,
         count,
-        relations.length ? table : muted('Aucune relation dans la sauvegarde.'),
+        relations.length ? table : muted(t('noRelations')),
         more,
       ),
     ),

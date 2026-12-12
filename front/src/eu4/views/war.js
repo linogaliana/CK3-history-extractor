@@ -6,6 +6,68 @@ import { DATE_KEY, columnsOf } from '../sql.js';
 import { countryWithFlag } from '../links.js';
 import { num, outcomeText, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
+import { makeT } from '../../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    notFound: 'Guerre introuvable',
+    warFallback: 'Guerre {id}',
+    battleFallback: 'Bataille',
+    ongoing: 'en cours',
+    ended: 'terminée',
+    total: 'Total',
+    noParticipant: 'Aucun participant.',
+    attackers: 'Attaquants',
+    defenders: 'Défenseurs',
+    headAttacker: 'Attaquant',
+    headDefender: 'Défenseur',
+    headDates: 'Dates',
+    headLosses: 'Pertes',
+    start: 'Début',
+    end: 'Fin',
+    state: 'État',
+    outcome: 'Issue',
+    initialAttacker: 'Attaquant initial',
+    initialDefender: 'Défenseur initial',
+    casusBelli: 'Casus belli',
+    warGoal: 'Objectif de guerre',
+    noBattle: 'Aucune bataille enregistrée.',
+    subtitle: 'Guerre',
+    startedOn: ' a débuté le {date}.',
+    battleMap: 'Carte des batailles',
+    participants: 'Participants',
+    battles: 'Batailles',
+  },
+  en: {
+    notFound: 'War not found',
+    warFallback: 'War {id}',
+    battleFallback: 'Battle',
+    ongoing: 'ongoing',
+    ended: 'ended',
+    total: 'Total',
+    noParticipant: 'No participant.',
+    attackers: 'Attackers',
+    defenders: 'Defenders',
+    headAttacker: 'Attacker',
+    headDefender: 'Defender',
+    headDates: 'Dates',
+    headLosses: 'Losses',
+    start: 'Start',
+    end: 'End',
+    state: 'Status',
+    outcome: 'Outcome',
+    initialAttacker: 'Initial attacker',
+    initialDefender: 'Initial defender',
+    casusBelli: 'Casus belli',
+    warGoal: 'War goal',
+    noBattle: 'No battle recorded.',
+    subtitle: 'War',
+    startedOn: ' began on {date}.',
+    battleMap: 'Battle map',
+    participants: 'Participants',
+    battles: 'Battles',
+  },
+});
 
 // Optional columns of eu4_wars (added by newer extractions); selected only when present.
 const OPTIONAL_WAR_COLUMNS = ['casus_belli_name', 'war_goal_name'];
@@ -48,7 +110,7 @@ function lossBar(losses, maxLosses, side) {
 // The four cells of one participant: country, dates, losses and bar. Empty cells when there is no participant.
 function sideCells(p, side, war, maxLosses) {
   if (!p) return [h('td'), h('td'), h('td'), h('td')];
-  const end = p.left_date ? ckDate(p.left_date) : war.active ? 'en cours' : '';
+  const end = p.left_date ? ckDate(p.left_date) : war.active ? t('ongoing') : '';
   const losses = lossesOf(p);
   return [
     h('td', null, countryWithFlag(p.tag, p.country_name, p.map_color)),
@@ -62,7 +124,7 @@ function sideCells(p, side, war, maxLosses) {
 function totalCells(list) {
   const total = list.reduce((sum, p) => sum + lossesOf(p), 0);
   return [
-    h('td', { class: 'eu4-part-total' }, 'Total'),
+    h('td', { class: 'eu4-part-total' }, t('total')),
     h('td'),
     h('td', { class: 'eu4-num eu4-part-total' }, num(total)),
     h('td'),
@@ -71,7 +133,7 @@ function totalCells(list) {
 
 // One table for both sides: row i shows attacker i and defender i.
 function participantsTable(war, parts) {
-  if (!parts.length) return muted('Aucun participant.');
+  if (!parts.length) return muted(t('noParticipant'));
   const attackers = sortSide(
     parts.filter((p) => p.side === 'attacker'),
     war.original_attacker,
@@ -108,14 +170,14 @@ function participantsTable(war, parts) {
         h(
           'tr',
           null,
-          h('th', { colspan: 4, scope: 'colgroup' }, 'Attaquants'),
-          h('th', { colspan: 4, scope: 'colgroup', class: 'eu4-side-start' }, 'Défenseurs'),
+          h('th', { colspan: 4, scope: 'colgroup' }, t('attackers')),
+          h('th', { colspan: 4, scope: 'colgroup', class: 'eu4-side-start' }, t('defenders')),
         ),
         h(
           'tr',
           null,
-          ['Attaquant', 'Dates', 'Pertes', ''].map((text) => headCell(text, text === 'Pertes')),
-          ['Défenseur', 'Dates', 'Pertes', ''].map((text, i) => headCell(text, text === 'Pertes', i === 0)),
+          [t('headAttacker'), t('headDates'), t('headLosses'), ''].map((text, i) => headCell(text, i === 2)),
+          [t('headDefender'), t('headDates'), t('headLosses'), ''].map((text, i) => headCell(text, i === 2, i === 0)),
         ),
       ),
       h('tbody', null, rows),
@@ -140,7 +202,7 @@ function totalLosses(attacker, defender) {
 function mapBattles(rows) {
   return rows.map((b) => ({
     location: b.location,
-    label: b.name || b.province_name || 'Bataille',
+    label: b.name || b.province_name || t('battleFallback'),
     date: b.date,
     attackerWon: b.attacker_won === true ? true : b.attacker_won === false ? false : null,
     losses: totalLosses(b.attacker_losses, b.defender_losses),
@@ -161,11 +223,11 @@ export async function render(container, params) {
       `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
       `WHERE w.id = ${sid}`,
   );
-  if (!w) throw new Error('Guerre introuvable');
+  if (!w) throw new Error(t('notFound'));
 
   const [parts, battles] = await Promise.all([participants(sid), loadBattles(`b.war_id = ${sid}`)]);
 
-  const name = w.name || `Guerre ${w.id}`;
+  const name = w.name || t('warFallback', { id: w.id });
   document.title = `${name} — Chronique`;
 
   // Casus belli and war goal: localised names when the extractor provides them, else the raw identifiers.
@@ -173,21 +235,21 @@ export async function render(container, params) {
   const warGoal = w.war_goal_name || (w.war_goal ? h('code', null, w.war_goal) : null);
 
   const infoRows = [
-    ['Début', ckDate(w.start_date)],
-    ['Fin', w.end_date ? ckDate(w.end_date) : null],
-    ['État', w.active ? 'en cours' : 'terminée'],
-    ['Issue', outcomeText(w.outcome)],
-    ['Attaquant initial', countryWithFlag(w.original_attacker, w.attacker_name, w.attacker_map_color)],
-    ['Défenseur initial', countryWithFlag(w.original_defender, w.defender_name, w.defender_map_color)],
-    ['Casus belli', casusBelli],
-    ['Objectif de guerre', warGoal],
+    [t('start'), ckDate(w.start_date)],
+    [t('end'), w.end_date ? ckDate(w.end_date) : null],
+    [t('state'), w.active ? t('ongoing') : t('ended')],
+    [t('outcome'), outcomeText(w.outcome)],
+    [t('initialAttacker'), countryWithFlag(w.original_attacker, w.attacker_name, w.attacker_map_color)],
+    [t('initialDefender'), countryWithFlag(w.original_defender, w.defender_name, w.defender_map_color)],
+    [t('casusBelli'), casusBelli],
+    [t('warGoal'), warGoal],
   ];
 
   const attackers = parts.filter((p) => p.side === 'attacker');
   const defenders = parts.filter((p) => p.side === 'defender');
 
   // The battles table; its rows carry data-index (the position of the battle in the list).
-  const battlesNode = battles.length ? battlesTable(battles, 'war') : muted('Aucune bataille enregistrée.');
+  const battlesNode = battles.length ? battlesTable(battles, 'war') : muted(t('noBattle'));
   if (battles.length) {
     battlesNode.querySelectorAll('tbody tr').forEach((tr, i) => {
       tr.dataset.index = String(i);
@@ -219,12 +281,12 @@ export async function render(container, params) {
       name,
       {
         tagline: TAGLINE,
-        infobox: infobox(name, infoRows, { subtitle: 'Guerre' }),
-        lead: h('p', null, h('b', null, name), w.start_date ? ` a débuté le ${ckDate(w.start_date)}.` : '.'),
+        infobox: infobox(name, infoRows, { subtitle: t('subtitle') }),
+        lead: h('p', null, h('b', null, name), w.start_date ? t('startedOn', { date: ckDate(w.start_date) }) : '.'),
       },
-      battles.length ? section('Carte des batailles', mapSlot) : null,
-      section('Participants', participantsTable(w, parts)),
-      section('Batailles', battlesNode),
+      battles.length ? section(t('battleMap'), mapSlot) : null,
+      section(t('participants'), participantsTable(w, parts)),
+      section(t('battles'), battlesNode),
     ),
   );
 }

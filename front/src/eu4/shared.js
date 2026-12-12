@@ -5,19 +5,71 @@ import { DATE_KEY, coalesceSql } from './sql.js';
 import { provinceLink, warLink, battleSide } from './links.js';
 import { num, label, winnerText } from './format.js';
 import { dynastyLink } from '../core/world.js';
+import { makeT, lang } from '../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    ongoing: 'en cours',
+    headName: 'Nom',
+    headDynasty: 'Dynastie',
+    headReign: 'Règne',
+    headAccession: 'Accession',
+    headRole: 'Rôle',
+    headBirth: 'Naissance',
+    headDeath: 'Décès',
+    headSince: 'Depuis',
+    headBattle: 'Bataille',
+    headWar: 'Guerre',
+    headProvince: 'Province',
+    headAttacker: 'Attaquant',
+    headDefender: 'Défenseur',
+    headWinner: 'Vainqueur',
+  },
+  en: {
+    ongoing: 'ongoing',
+    headName: 'Name',
+    headDynasty: 'Dynasty',
+    headReign: 'Reign',
+    headAccession: 'Accession',
+    headRole: 'Role',
+    headBirth: 'Birth',
+    headDeath: 'Death',
+    headSince: 'Since',
+    headBattle: 'Battle',
+    headWar: 'War',
+    headProvince: 'Province',
+    headAttacker: 'Attacker',
+    headDefender: 'Defender',
+    headWinner: 'Winner',
+  },
+});
 
 const ACCESSION_LABEL = {
-  monarch_heir: 'héritier',
-  monarch_consort: 'conjoint',
-  monarch_foreign_heir: 'héritier étranger',
-};
+  fr: {
+    monarch_heir: 'héritier',
+    monarch_consort: 'conjoint',
+    monarch_foreign_heir: 'héritier étranger',
+  },
+  en: {
+    monarch_heir: 'heir',
+    monarch_consort: 'consort',
+    monarch_foreign_heir: 'foreign heir',
+  },
+}[lang()];
 
 // Roles in the "Héritiers et consorts" table. Only kind 'monarch' is a sovereign.
 const KIND_LABEL = {
-  heir: 'Héritier',
-  queen: 'Reine consort',
-  consort: 'Consort',
-};
+  fr: {
+    heir: 'Héritier',
+    queen: 'Reine consort',
+    consort: 'Consort',
+  },
+  en: {
+    heir: 'Heir',
+    queen: 'Queen consort',
+    consort: 'Consort',
+  },
+}[lang()];
 
 // Ruler display name: the regnal name when the save has one, else the plain name.
 export function rulerName(r) {
@@ -68,11 +120,11 @@ export function loadRulers(tag, kinds) {
 // dynastyLinks: optional Map from dynasty name to its common dynasty page id (a fresh link is built per row).
 export function monarchsTable(rows, dynastyLinks = new Map()) {
   return wikitable(
-    ['Nom', 'Dynastie', 'Règne', 'ADM', 'DIP', 'MIL', 'Accession'],
+    [t('headName'), t('headDynasty'), t('headReign'), 'ADM', 'DIP', 'MIL', t('headAccession')],
     rows.map((r) => [
       rulerName(r),
       (r.dynasty && dynastyLinks.has(r.dynasty) ? dynastyLink(dynastyLinks.get(r.dynasty), r.dynasty) : r.dynasty) || '—',
-      `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : 'en cours'}`,
+      `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : t('ongoing')}`,
       num(r.adm),
       num(r.dip),
       num(r.mil),
@@ -83,7 +135,7 @@ export function monarchsTable(rows, dynastyLinks = new Map()) {
 
 export function relativesTable(rows) {
   return wikitable(
-    ['Nom', 'Rôle', 'Dynastie', 'Naissance', 'Décès', 'Depuis'],
+    [t('headName'), t('headRole'), t('headDynasty'), t('headBirth'), t('headDeath'), t('headSince')],
     rows.map((r) => [
       rulerName(r),
       label(KIND_LABEL, r.kind),
@@ -115,7 +167,14 @@ export function loadBattles(where) {
 // mode 'province' shows the war link; mode 'war' shows the province link.
 export function battlesTable(rows, mode) {
   return wikitable(
-    ['Date', 'Bataille', mode === 'war' ? 'Province' : 'Guerre', 'Attaquant', 'Défenseur', 'Vainqueur'],
+    [
+      'Date',
+      t('headBattle'),
+      mode === 'war' ? t('headProvince') : t('headWar'),
+      t('headAttacker'),
+      t('headDefender'),
+      t('headWinner'),
+    ],
     rows.map((b) => [
       ckDate(b.date),
       b.name || '—',

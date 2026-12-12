@@ -1,6 +1,22 @@
 // Links and small inline builders for EU4 entities (countries, provinces, wars, battle sides).
 import { h } from '../core/ui.js';
 import { num } from './format.js';
+import { makeT } from '../core/i18n.js';
+
+const t = makeT({
+  fr: {
+    provinceFallback: 'Province {id}',
+    warFallback: 'Guerre {id}',
+    unknownCommander: 'Commandant inconnu',
+    battleSide: '{commander} · {forces} hommes · {losses} pertes',
+  },
+  en: {
+    provinceFallback: 'Province {id}',
+    warFallback: 'War {id}',
+    unknownCommander: 'Unknown commander',
+    battleSide: '{commander} · {forces} men · {losses} losses',
+  },
+});
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -34,13 +50,13 @@ export function provinceLink(id, name) {
   return h(
     'a',
     { class: 'ref ref-province', href: `#/eu4/province/${encodeURIComponent(id)}` },
-    name || `Province ${id}`,
+    name || t('provinceFallback', { id }),
   );
 }
 
 export function warLink(id, name) {
   if (id === null || id === undefined || id === '') return dash();
-  return h('a', { class: 'ref ref-war', href: `#/eu4/war/${encodeURIComponent(id)}` }, name || `Guerre ${id}`);
+  return h('a', { class: 'ref ref-war', href: `#/eu4/war/${encodeURIComponent(id)}` }, name || t('warFallback', { id }));
 }
 
 // Colour swatch from a map_color value; returns null when the value is not a #rrggbb colour.
@@ -98,7 +114,11 @@ export function battleSide(tag, name, commander, infantry, cavalry, artillery, l
     h(
       'span',
       { class: 'muted' },
-      `${commander || 'Commandant inconnu'} · ${num(forces)} hommes · ${num(losses)} pertes`,
+      t('battleSide', {
+        commander: commander || t('unknownCommander'),
+        forces: num(forces),
+        losses: num(losses),
+      }),
     ),
   );
 }
