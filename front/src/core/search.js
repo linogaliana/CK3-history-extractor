@@ -1,7 +1,10 @@
 import '../ck3/views/titles.css';
 import '../ck3/views/lineage.css';
 import { query, sqlString } from './db.js';
-import { h, ckYear, errorBox, loading, article, section } from './ui.js';
+import { h, ckYear, errorBox, loading, article, section, subsection } from './ui.js';
+import { hasGame } from './games.js';
+import { gameBadges } from './badge.js';
+import { allStates, allDynasties, normalizeName, stateLink, dynastyLink } from './world.js';
 
 const DEBOUNCE_MS = 300;
 const LIMIT = 50;
@@ -41,9 +44,9 @@ function highlight(text, q) {
   return out;
 }
 
-// Same markup as link(), but the name is highlighted.
-function anchor(kind, id, name, q) {
-  return h('a', { class: `ref ref-${kind} search-result-title`, href: `#/${kind}/${id}` }, highlight(name, q));
+// Same markup as link(), but the name is highlighted. `kind` only sets the CSS class.
+function anchor(href, kind, name, q) {
+  return h('a', { class: `ref ref-${kind} search-result-title`, href }, highlight(name, q));
 }
 
 function resultList(items, render) {
@@ -62,42 +65,171 @@ function resultItem(titleNode, description) {
   );
 }
 
-function renderResults(q, chars, titles, dyns, houses) {
-  const total = chars.length + titles.length + dyns.length + houses.length;
+const pattern = (q) => `ILIKE ('%' || ${sqlString(q)} || '%')`;
 
-  const charList = resultList(chars, (c) => {
-    const by = ckYear(c.birth);
-    const death = c.date ? ckYear(c.date) : null;
-    const years = `(${by === null ? '?' : by} – ${death === null ? '…' : death})`;
-    const houseName = c.house && c.house.name ? c.house.name : '';
-    return resultItem(
-      anchor('character', c.id, c.name, q),
-      [years, houseName].filter(Boolean).join(' · '),
+// CK3 tables: characters, titles, dynasties, houses.
+async function searchCk3(q) {
+  const pat = pattern(q);
+  const [chars, titles, dyns, houses] = await Promise.all([
+    query(
+      `SELECT id, name, nick, birth, date, house FROM characters WHERE name ${pat} OR nick ${pat} ORDER BY len(titles) DESC LIMIT ${LIMIT}`,
+    ),
+    query(
+      `SELECT id, name, tier FROM titles WHERE name ${pat} ORDER BY CASE tier WHEN 'Empire' THEN 0 WHEN 'Kingdom' THEN 1 WHEN 'Duchy' THEN 2 WHEN 'County' THEN 3 WHEN 'Barony' THEN 4 ELSE 5 END, name LIMIT ${LIMIT}`,
+    ),
+    query(`SELECT id, name, members FROM dynasties WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
+    query(`SELECT id, name, members FROM houses WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
+  ]);
+  return { chars, titles, dyns, houses };
+}
+
+// EU4 tables: eu4_countries, eu4_provinces, eu4_wars.
+async function searchEu4(q) {
+  const pat = pattern(q);
+  const [countries, provinces, wars] = await Promise.all([
+    query(
+      `SELECT tag, name, government_name, culture_name FROM eu4_countries WHERE name ${pat} OR tag ${pat} ORDER BY name LIMIT ${LIMIT}`,
+    ),
+    query(
+      `SELECT p.id, p.name, p.owner, p.culture_name, c.name AS owner_name ` +
+        `FROM eu4_provinces p LEFT JOIN eu4_countries c ON c.tag = p.owner ` +
+        `WHERE p.name ${pat} ORDER BY p.name LIMIT ${LIMIT}`,
+    ),
+    query(`SELECT id, name, start_date, end_date FROM eu4_wars WHERE name ${pat} ORDER BY name LIMIT ${LIMIT}`),
+  ]);
+  return { countries, provinces, wars };
+}
+
+// Common pages: states and dynasties present in both games, matched on normalised names.
+async function searchCommons(q) {
+  const needle = normalizeName(q);
+  if (!needle) return { states: [], dynasties: [] };
+  const [states, dynasties] = await Promise.all([allStates(), allDynasties()]);
+  const hit = (names) => names.some((name) => name && normalizeName(name).includes(needle));
+  return {
+    states: states.filter((s) => hit([s.eu4Name, s.ck3Name])).slice(0, LIMIT),
+    dynasties: dynasties.filter((d) => hit([d.name, ...(d.eu4Names ?? [])])).slice(0, LIMIT),
+  };
+}
+
+function renderResults(q, { commons, ck3, eu4 }) {
+  // Sections that get a game medallion next to their heading. Badges are added after
+  // article() has built its table of contents, so they do not end up in the TOC text.
+  const badged = [];
+  const badgedSection = (title, keys, ...children) => {
+    const node = section(title, ...children);
+    badged.push([node, keys]);
+    return node;
+  };
+
+  const sections = [];
+  let total = 0;
+
+  if (commons) {
+    const { states, dynasties } = commons;
+    total += states.length + dynasties.length;
+    const stateList = resultList(states, (s) => {
+      const desc = [s.ck3Name && `CK3 : ${s.ck3Name}`, s.eu4Name && `EU4 : ${s.eu4Name}`].filter(Boolean).join(' · ');
+      return resultItem(stateLink(s.tag, s.eu4Name || s.ck3Name || s.tag), desc);
+    });
+    const dynList = resultList(dynasties, (d) => {
+      const kind = d.ck3Kind === 'house' ? 'Maison CK3' : 'Dynastie CK3';
+      const eu4Part = d.eu4Names && d.eu4Names.length ? `EU4 : ${d.eu4Names.join(', ')}` : null;
+      return resultItem(dynastyLink(d.id, d.name), [kind, eu4Part].filter(Boolean).join(' · '));
+    });
+    sections.push(
+      badgedSection(
+        `Pages communes (${states.length + dynasties.length})`,
+        ['ck3', 'eu4'],
+        subsection(`États (${states.length})`, stateList),
+        subsection(`Dynasties (${dynasties.length})`, dynList),
+      ),
     );
-  });
+  }
 
-  const titleList = resultList(titles, (t) =>
-    resultItem(anchor('title', t.id, t.name, q), tierLabel(t.tier)),
-  );
+  if (ck3) {
+    const { chars, titles, dyns, houses } = ck3;
+    total += chars.length + titles.length + dyns.length + houses.length;
 
-  const dynList = resultList(dyns, (d) =>
-    resultItem(anchor('dynasty', d.id, d.name, q), `${Number(d.members || 0).toLocaleString('fr-FR')} membre${Number(d.members || 0) > 1 ? "s" : ""}`),
-  );
+    const charList = resultList(chars, (c) => {
+      const by = ckYear(c.birth);
+      const death = c.date ? ckYear(c.date) : null;
+      const years = `(${by === null ? '?' : by} – ${death === null ? '…' : death})`;
+      const houseName = c.house && c.house.name ? c.house.name : '';
+      return resultItem(
+        anchor(`#/character/${c.id}`, 'character', c.name, q),
+        [years, houseName].filter(Boolean).join(' · '),
+      );
+    });
 
-  const houseList = resultList(houses, (m) =>
-    resultItem(anchor('house', m.id, m.name, q), `${Number(m.members || 0).toLocaleString('fr-FR')} membre${Number(m.members || 0) > 1 ? "s" : ""}`),
-  );
+    const titleList = resultList(titles, (t) =>
+      resultItem(anchor(`#/title/${t.id}`, 'title', t.name, q), tierLabel(t.tier)),
+    );
 
-  return article(
-    RESULTS_TITLE,
-    {
-      lead: h('p', null, `${total} ${total > 1 ? 'résultats' : 'résultat'} pour « ${q} »`),
-    },
-    section(`Personnages (${chars.length})`, charList),
-    section(`Titres (${titles.length})`, titleList),
-    section(`Dynasties (${dyns.length})`, dynList),
-    section(`Maisons (${houses.length})`, houseList),
-  );
+    const dynList = resultList(dyns, (d) =>
+      resultItem(
+        anchor(`#/dynasty/${d.id}`, 'dynasty', d.name, q),
+        `${Number(d.members || 0).toLocaleString('fr-FR')} membre${Number(d.members || 0) > 1 ? 's' : ''}`,
+      ),
+    );
+
+    const houseList = resultList(houses, (m) =>
+      resultItem(
+        anchor(`#/house/${m.id}`, 'house', m.name, q),
+        `${Number(m.members || 0).toLocaleString('fr-FR')} membre${Number(m.members || 0) > 1 ? 's' : ''}`,
+      ),
+    );
+
+    sections.push(
+      badgedSection(`Personnages (${chars.length})`, ['ck3'], charList),
+      badgedSection(`Titres (${titles.length})`, ['ck3'], titleList),
+      badgedSection(`Dynasties (${dyns.length})`, ['ck3'], dynList),
+      badgedSection(`Maisons (${houses.length})`, ['ck3'], houseList),
+    );
+  }
+
+  if (eu4) {
+    const { countries, provinces, wars } = eu4;
+    total += countries.length + provinces.length + wars.length;
+
+    const countryList = resultList(countries, (c) =>
+      resultItem(
+        anchor(`#/eu4/country/${c.tag}`, 'eu4', c.name || c.tag, q),
+        [c.government_name, c.culture_name].filter(Boolean).join(' · '),
+      ),
+    );
+
+    const provinceList = resultList(provinces, (p) =>
+      resultItem(
+        anchor(`#/eu4/province/${Number(p.id)}`, 'eu4', p.name || `Province ${p.id}`, q),
+        [p.owner_name || p.owner, p.culture_name].filter(Boolean).join(' · '),
+      ),
+    );
+
+    const warList = resultList(wars, (w) =>
+      resultItem(
+        anchor(`#/eu4/war/${Number(w.id)}`, 'eu4', w.name || `Guerre ${w.id}`, q),
+        `${ckYear(w.start_date) ?? '?'} – ${ckYear(w.end_date) ?? '…'}`,
+      ),
+    );
+
+    sections.push(
+      badgedSection(`Pays (${countries.length})`, ['eu4'], countryList),
+      badgedSection(`Provinces (${provinces.length})`, ['eu4'], provinceList),
+      badgedSection(`Guerres (${wars.length})`, ['eu4'], warList),
+    );
+  }
+
+  const lead =
+    !ck3 && !eu4 && !commons
+      ? h('p', { class: 'muted' }, 'Aucune partie chargée.')
+      : h('p', null, `${total} ${total > 1 ? 'résultats' : 'résultat'} pour « ${q} »`);
+
+  const page = article(RESULTS_TITLE, { lead }, ...sections);
+  for (const [node, keys] of badged) {
+    node.querySelector(':scope > h2')?.append(' ', gameBadges(keys));
+  }
+  return page;
 }
 
 export async function render(root, params) {
@@ -127,20 +259,15 @@ export async function render(root, params) {
     }
 
     results.replaceChildren(article(RESULTS_TITLE, { lead: loading() }));
-    const pat = `ILIKE ('%' || ${sqlString(q)} || '%')`;
     try {
-      const [chars, titles, dyns, houses] = await Promise.all([
-        query(
-          `SELECT id, name, nick, birth, date, house FROM characters WHERE name ${pat} OR nick ${pat} ORDER BY len(titles) DESC LIMIT ${LIMIT}`,
-        ),
-        query(
-          `SELECT id, name, tier FROM titles WHERE name ${pat} ORDER BY CASE tier WHEN 'Empire' THEN 0 WHEN 'Kingdom' THEN 1 WHEN 'Duchy' THEN 2 WHEN 'County' THEN 3 WHEN 'Barony' THEN 4 ELSE 5 END, name LIMIT ${LIMIT}`,
-        ),
-        query(`SELECT id, name, members FROM dynasties WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
-        query(`SELECT id, name, members FROM houses WHERE name ${pat} ORDER BY members DESC LIMIT ${LIMIT}`),
+      const both = hasGame('ck3') && hasGame('eu4');
+      const [ck3, eu4, commons] = await Promise.all([
+        hasGame('ck3') ? searchCk3(q) : null,
+        hasGame('eu4') ? searchEu4(q) : null,
+        both ? searchCommons(q) : null,
       ]);
       if (my !== seq) return;
-      results.replaceChildren(renderResults(q, chars, titles, dyns, houses));
+      results.replaceChildren(renderResults(q, { commons, ck3, eu4 }));
     } catch (err) {
       if (my === seq) results.replaceChildren(article(RESULTS_TITLE, { lead: errorBox(err) }));
     }
@@ -149,7 +276,7 @@ export async function render(root, params) {
   const input = h('input', {
     class: 'titles-search',
     type: 'search',
-    placeholder: 'Personnage, titre, dynastie…',
+    placeholder: 'Personnage, titre, pays, dynastie…',
     autocomplete: 'off',
     'aria-label': 'Recherche',
     oninput: () => {
