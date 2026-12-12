@@ -11,6 +11,7 @@ mod wars;
 
 use super::{
     structures::{FromGameObject, Player},
+    tolerance,
     types::{HashMap, Wrapper, WrapperMut},
 };
 
@@ -104,11 +105,13 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
         }
         "living" => {
             let r = i.parse().unwrap();
-            for (_, l) in r.as_map().into_iter() {
+            for (key, l) in r.as_map().into_iter() {
                 match l {
                     SaveFileValue::Object(o) => {
-                        let chr = o.as_map();
-                        game_state.add_character(chr);
+                        tolerance::guard(&format!("personnage {}", key.as_str()), || {
+                            let chr = o.as_map();
+                            game_state.add_character(chr);
+                        });
                     }
                     _ => {
                         continue;
@@ -118,11 +121,13 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
         }
         "dead_unprunable" => {
             let r = i.parse().unwrap();
-            for (_, d) in r.as_map().into_iter() {
+            for (key, d) in r.as_map().into_iter() {
                 match d {
                     SaveFileValue::Object(o) => {
-                        let chr = o.as_map();
-                        game_state.add_character(chr);
+                        tolerance::guard(&format!("personnage {}", key.as_str()), || {
+                            let chr = o.as_map();
+                            game_state.add_character(chr);
+                        });
                     }
                     _ => {
                         continue;
@@ -134,11 +139,13 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             let r = i.parse().unwrap();
             let dead_prunable = r.as_map().get("dead_prunable");
             if dead_prunable.is_some() {
-                for (_, d) in dead_prunable.unwrap().as_object().as_map().into_iter() {
+                for (key, d) in dead_prunable.unwrap().as_object().as_map().into_iter() {
                     match d {
                         SaveFileValue::Object(o) => {
-                            let chr = o.as_map();
-                            game_state.add_character(chr);
+                            tolerance::guard(&format!("personnage {}", key.as_str()), || {
+                                let chr = o.as_map();
+                                game_state.add_character(chr);
+                            });
                         }
                         _ => {
                             continue;
