@@ -1,7 +1,7 @@
 import '../eu4.css';
 import { query } from '../../core/db.js';
 import { h, article, section, wikitable } from '../../core/ui.js';
-import { countryLink } from '../links.js';
+import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 import { countryColumns } from '../shared.js';
 
@@ -21,7 +21,7 @@ export async function render(container) {
   const table = wikitable(
     ['Pays', 'Tag', 'Villes', 'Gouvernement', 'Religion', 'Culture'],
     rows.map((r) => [
-      countryLink(r.tag, r.name),
+      countryWithFlag(r.tag, r.name, r.map_color),
       r.tag || '—',
       num(r.num_of_cities),
       r.government || '—',

@@ -2,7 +2,7 @@ import '../eu4.css';
 import { query, sqlString } from '../../core/db.js';
 import { h, ckDate, article, section, infobox, wikitable } from '../../core/ui.js';
 import { DATE_KEY } from '../sql.js';
-import { countryLink, provinceLink, warLink, colorSwatch } from '../links.js';
+import { countryWithFlag, provinceLink, warLink, colorSwatch, flag } from '../links.js';
 import { num, label, endText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
 import { loadCountry, loadRulers, monarchsTable } from '../shared.js';
 import { GAME_INFO } from '../../core/games.js';
@@ -31,7 +31,7 @@ export async function render(container) {
     tag ? loadRulers(tag, ['monarch']) : [],
     tag ? playerWars(tag) : [],
     query(
-      `SELECT c.tag, c.name, c.num_of_cities FROM eu4_countries c ` +
+      `SELECT c.tag, c.name, c.num_of_cities, c.map_color FROM eu4_countries c ` +
         `ORDER BY c.num_of_cities DESC NULLS LAST, c.name LIMIT ${TOP_COUNT}`,
     ),
   ]);
@@ -74,7 +74,7 @@ export async function render(container) {
         tagline: TAGLINE,
         infobox: infobox(name, infoRows, {
           subtitle: 'Pays du joueur',
-          image: colorSwatch(country?.map_color, true),
+          image: flag(country?.tag, { size: 96, mapColor: country?.map_color }) ?? colorSwatch(country?.map_color, true),
         }),
         lead,
       },
@@ -87,7 +87,7 @@ export async function render(container) {
         'Plus grands pays',
         wikitable(
           ['Rang', 'Pays', 'Villes'],
-          largest.map((c, i) => [String(i + 1), countryLink(c.tag, c.name), num(c.num_of_cities)]),
+          largest.map((c, i) => [String(i + 1), countryWithFlag(c.tag, c.name, c.map_color), num(c.num_of_cities)]),
         ),
       ),
     ),

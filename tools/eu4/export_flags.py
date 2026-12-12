@@ -2,9 +2,9 @@
 
 The game ships one flag per country tag as a TGA image (128 x 128). The
 front-end only needs small icons, so this script converts each flag to a
-32 x 32 PNG and writes an index of the tags that have a flag:
+128 x 128 PNG and writes an index of the tags that have a flag:
 
-    <game>/gfx/flags/<TAG>.tga   -> <out>/<TAG>.png   (RGBA, 32 x 32)
+    <game>/gfx/flags/<TAG>.tga   -> <out>/<TAG>.png   (RGBA, 128 x 128)
     written tags                 -> <out>/index.json  (sorted list of tags)
 
 Files that cannot be read are skipped with a warning.
@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
-ICON_SIZE = 32
+ICON_SIZE = 128
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = REPO_ROOT / "front" / "public" / "eu4flags"
 

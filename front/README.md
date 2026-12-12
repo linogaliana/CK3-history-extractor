@@ -63,7 +63,7 @@ Pour Europa Universalis IV, la carte se génère de la même façon (`front/publ
 python tools/eu4/export_map_assets.py --game-path "<dossier d'installation d'EU4>"
 ```
 
-Les drapeaux des pays EU4 se génèrent de la même façon (`front/public/eu4flags/`, ignoré par Git) : 32 × 32 px en PNG, plus un `index.json` listant les balises disponibles. Les pays sans drapeau affichent leur couleur de carte.
+Les drapeaux des pays EU4 se génèrent de la même façon (`front/public/eu4flags/`, ignoré par Git) : 128 × 128 px en PNG, plus un `index.json` listant les balises disponibles. Les pays sans drapeau affichent leur couleur de carte.
 
 ```sh
 python tools/eu4/export_flags.py --game-path "<dossier d'installation d'EU4>"

@@ -3,7 +3,7 @@ import { query, sqlId } from '../../core/db.js';
 import { h, ckDate, article, section, infobox, loading } from '../../core/ui.js';
 import { battleMap } from '../../core/battleMap.js';
 import { DATE_KEY, columnsOf } from '../sql.js';
-import { countryLink, countryWithFlag } from '../links.js';
+import { countryWithFlag } from '../links.js';
 import { num, outcomeText, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
 
@@ -155,7 +155,7 @@ export async function render(container, params) {
     .join('');
   const [w] = await query(
     `SELECT w.id, w.name, w.active, w.start_date, w.end_date, w.outcome, w.casus_belli, w.war_goal${optional}, ` +
-      `w.original_attacker, w.original_defender, oa.name AS attacker_name, od.name AS defender_name ` +
+      `w.original_attacker, w.original_defender, oa.name AS attacker_name, od.name AS defender_name, oa.map_color AS attacker_map_color, od.map_color AS defender_map_color ` +
       `FROM eu4_wars w ` +
       `LEFT JOIN eu4_countries oa ON oa.tag = w.original_attacker ` +
       `LEFT JOIN eu4_countries od ON od.tag = w.original_defender ` +
@@ -177,8 +177,8 @@ export async function render(container, params) {
     ['Fin', w.end_date ? ckDate(w.end_date) : null],
     ['État', w.active ? 'en cours' : 'terminée'],
     ['Issue', outcomeText(w.outcome)],
-    ['Attaquant initial', countryLink(w.original_attacker, w.attacker_name)],
-    ['Défenseur initial', countryLink(w.original_defender, w.defender_name)],
+    ['Attaquant initial', countryWithFlag(w.original_attacker, w.attacker_name, w.attacker_map_color)],
+    ['Défenseur initial', countryWithFlag(w.original_defender, w.defender_name, w.defender_map_color)],
     ['Casus belli', casusBelli],
     ['Objectif de guerre', warGoal],
   ];

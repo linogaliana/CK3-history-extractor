@@ -2,14 +2,14 @@ import '../eu4.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, ckDate, article, section, infobox, wikitable } from '../../core/ui.js';
 import { DATE_KEY, coalesceSql } from '../sql.js';
-import { countryLink } from '../links.js';
+import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
 
 // Ownership history: the initial owner (no date) comes first, then changes in date order.
 function ownerHistory(id) {
   return query(
-    `SELECT po."date", po.owner, c.name AS owner_name ` +
+    `SELECT po."date", po.owner, c.name AS owner_name, c.map_color AS owner_map_color ` +
       `FROM eu4_province_owners po LEFT JOIN eu4_countries c ON c.tag = po.owner ` +
       `WHERE po.province_id = ${id} ` +
       `ORDER BY CASE WHEN po."date" IS NULL THEN 0 ELSE 1 END, ${DATE_KEY('po."date"')}`,
@@ -27,7 +27,7 @@ export async function render(container, params) {
   const [p] = await query(
     `SELECT p.id, p.name, p.owner, p.controller, ${culture} AS culture, ${religion} AS religion, ` +
       `p.base_tax, p.base_production, p.base_manpower, ${tradeGoods} AS trade_goods, p.is_city, ` +
-      `ow.name AS owner_name, ct.name AS controller_name ` +
+      `ow.name AS owner_name, ct.name AS controller_name, ow.map_color AS owner_map_color, ct.map_color AS controller_map_color ` +
       `FROM eu4_provinces p ` +
       `LEFT JOIN eu4_countries ow ON ow.tag = p.owner ` +
       `LEFT JOIN eu4_countries ct ON ct.tag = p.controller ` +
@@ -45,8 +45,8 @@ export async function render(container, params) {
 
   const development = n(p.base_tax) + n(p.base_production) + n(p.base_manpower);
   const infoRows = [
-    ['Propriétaire', p.owner ? countryLink(p.owner, p.owner_name) : null],
-    ['Contrôleur', p.controller ? countryLink(p.controller, p.controller_name) : null],
+    ['Propriétaire', p.owner ? countryWithFlag(p.owner, p.owner_name, p.owner_map_color) : null],
+    ['Contrôleur', p.controller ? countryWithFlag(p.controller, p.controller_name, p.controller_map_color) : null],
     ['Culture', p.culture],
     ['Religion', p.religion],
     ['Type', p.is_city == null ? null : p.is_city ? 'Ville' : 'Territoire'],
@@ -63,7 +63,7 @@ export async function render(container, params) {
     null,
     h('b', null, name),
     p.is_city ? ' est une ville' : ' est une province',
-    p.owner ? [' appartenant à ', countryLink(p.owner, p.owner_name)] : null,
+    p.owner ? [' appartenant à ', countryWithFlag(p.owner, p.owner_name, p.owner_map_color)] : null,
     '.',
   );
 
@@ -72,7 +72,7 @@ export async function render(container, params) {
         ['Date', 'Propriétaire'],
         owners.map((o) => [
           o.date ? ckDate(o.date) : 'Au début de l’historique',
-          countryLink(o.owner, o.owner_name),
+          countryWithFlag(o.owner, o.owner_name, o.owner_map_color),
         ]),
       )
     : muted('Aucun historique de propriété.');

@@ -57,6 +57,7 @@ export function colorSwatch(hex, large = false) {
 
 // Flag icon of a country (eu4flags/<TAG>.png), or null when the index says the country has none.
 // Before the index loads, the icon is shown; on error it becomes the colour swatch of mapColor, or disappears.
+// Icons of 64 px and more fall back to the large swatch (infobox size).
 export function flag(tag, { size = 20, mapColor } = {}) {
   if (!tag) return null;
   if (flagIndex && !flagIndex.has(tag)) return null;
@@ -69,7 +70,7 @@ export function flag(tag, { size = 20, mapColor } = {}) {
     loading: 'lazy',
   });
   img.addEventListener('error', () => {
-    const swatch = colorSwatch(mapColor);
+    const swatch = colorSwatch(mapColor, size >= 64);
     if (swatch) img.replaceWith(swatch);
     else img.remove();
   });

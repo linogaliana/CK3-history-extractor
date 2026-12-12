@@ -57,6 +57,13 @@
   image-rendering: auto;
 }
 
+/* Infobox flag: no trailing gap, drawn at its width/height attributes (no shrinking). */
+.infobox-image .eu4-flag-icon {
+  margin-right: 0;
+  max-width: none;
+  border: 1px solid #c8ccd1;
+}
+
 /* Wars participants: one table for both sides, horizontal scroll on narrow screens. */
 @media (max-width: 700px) {
   .eu4-participants {

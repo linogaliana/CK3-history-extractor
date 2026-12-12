@@ -4,7 +4,7 @@ import '../eu4.css';
 import { query, sqlString } from '../../core/db.js';
 import { h, article, section, wikitable, loading } from '../../core/ui.js';
 import { lineChart, CATEGORICAL } from '../../core/charts.js';
-import { countryLink, colorSwatch } from '../links.js';
+import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 
 const TOP_ROWS = 50;
@@ -28,7 +28,7 @@ const COLUMNS = [
     key: 'name',
     label: 'Pays',
     value: (r) => r.name,
-    cell: (r) => [colorSwatch(r.map_color), countryLink(r.tag, r.name)],
+    cell: (r) => countryWithFlag(r.tag, r.name, r.map_color),
   },
   { key: 'development', label: 'Développement', cell: (r) => num(r.development) },
   { key: 'monthly_income', label: 'Revenu mensuel', cell: (r) => dec(r.monthly_income) },
@@ -239,7 +239,7 @@ export async function render(container) {
         controls,
         chartHost,
         muted(
-          `Les ${CHART_COUNT} pays aux revenus annuels les plus élevés. Une couleur reste attachée à son pays d’une statistique à l’autre.`,
+          `Les ${CHART_COUNT} pays aux revenus annuels les plus élevés.`,
         ),
       ),
       section('Tableau des pays', table ?? muted('Aucun pays avec des données économiques.'), more),
