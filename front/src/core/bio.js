@@ -309,22 +309,26 @@ async function onGenerate(body, ctx, existing) {
   }
 }
 
-// The "Récit biographique" section of an entity page. Returned at once and filled asynchronously;
-// it is removed when there is no bio and the launcher is absent, so it never stays empty.
-export function bioSection({ game, kind, id, buildFacts }) {
+// The "Récit biographique" section of an entity page. Pass `bio` when the page already loaded it
+// (loadBio), so a missing bio outside the launcher gives null and the section never enters the table
+// of contents. Without `bio`, the section is returned at once, filled asynchronously, and removed when empty.
+export function bioSection({ game, kind, id, buildFacts, bio }) {
+  if (bio === null && !isLauncher()) return null;
   const ctx = { game, kind, id, buildFacts };
   const body = h('div', { class: 'bio-body' }, loading());
   const node = section('Récit biographique', body);
   node.classList.add('bio-section');
 
-  loadBio(game, kind, id).then((bio) => {
-    if (bio) {
-      renderBio(body, bio, ctx);
+  const fill = (stored) => {
+    if (stored) {
+      renderBio(body, stored, ctx);
     } else if (isLauncher()) {
       renderEmpty(body, ctx);
     } else {
       node.remove();
     }
-  });
+  };
+  if (bio !== undefined) fill(bio);
+  else loadBio(game, kind, id).then(fill);
   return node;
 }

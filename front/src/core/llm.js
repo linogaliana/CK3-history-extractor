@@ -119,7 +119,9 @@ async function send(url, init) {
 export async function listModels(settings) {
   const url = baseUrl(settings);
   if (!url) throw new Error('Indiquez l\'adresse du fournisseur.');
-  const data = await send(`${url}/models`, { method: 'GET', headers: authHeaders(settings) });
+  // Anthropic pages its list (20 by default).
+  const query = formatOf(settings) === 'anthropic' ? '?limit=1000' : '';
+  const data = await send(`${url}/models${query}`, { method: 'GET', headers: authHeaders(settings) });
   const ids = (Array.isArray(data?.data) ? data.data : [])
     .map((model) => model?.id)
     .filter((id) => typeof id === 'string' && id !== '');
@@ -127,7 +129,7 @@ export async function listModels(settings) {
 }
 
 // Sends one system + user prompt and returns the text of the answer.
-export async function complete(settings, { system, user, maxTokens = 4096 }) {
+export async function complete(settings, { system, user, maxTokens = 8192 }) {
   const url = baseUrl(settings);
   if (!url) throw new Error('Indiquez l\'adresse du fournisseur.');
   const model = String(settings.model ?? '').trim();
@@ -161,7 +163,8 @@ export async function complete(settings, { system, user, maxTokens = 4096 }) {
         { role: 'system', content: system },
         { role: 'user', content: user },
       ],
-      max_tokens: maxTokens,
+      // OpenAI's recent models refuse max_tokens; the other OpenAI-compatible servers expect it.
+      [settings.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxTokens,
     }),
   });
   const text = data?.choices?.[0]?.message?.content;

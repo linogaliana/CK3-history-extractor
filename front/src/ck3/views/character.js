@@ -15,7 +15,7 @@ import {
 } from '../../core/ui.js';
 import { coatOfArms } from '../coa.js';
 import { titlesMap, TITLE_TIER_COLORS } from '../locator.js';
-import { bioSection } from '../../core/bio.js';
+import { bioSection, loadBio } from '../../core/bio.js';
 import { characterFacts } from '../characterFacts.js';
 
 const SKILLS = ['Diplomatie', 'Martialité', 'Intendance', 'Intrigue', 'Érudition', 'Prouesse'];
@@ -146,7 +146,7 @@ export async function render(root, params) {
   const titleIds = titleRefs.map((r) => sqlId(r.id));
   const houseId = c.house && c.house.id != null ? sqlId(c.house.id) : null;
 
-  const [lineageRows, metaRows, tierRows, houseRows] = await Promise.all([
+  const [lineageRows, metaRows, tierRows, houseRows, storedBio] = await Promise.all([
     query(
       `SELECT l.*, p.name AS player FROM lineage l JOIN players p ON p.id = l.player_id WHERE l.character_id = ${sqlId(c.id)}`,
     ),
@@ -157,6 +157,7 @@ export async function render(root, params) {
     houseId
       ? query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${houseId}`)
       : Promise.resolve([]),
+    loadBio('ck3', 'character', Number(c.id)),
   ]);
 
   const lineage = lineageRows[0] || null;
@@ -336,6 +337,7 @@ export async function render(root, params) {
     kind: 'character',
     id: Number(c.id),
     buildFacts: () => characterFacts(c, ctx),
+    bio: storedBio,
   });
 
   root.append(
