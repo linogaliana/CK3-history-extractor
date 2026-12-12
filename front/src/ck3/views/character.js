@@ -476,6 +476,10 @@ export async function render(root, params) {
       bioSec?.remove();
       if (bioSec?.id) {
         root.querySelector(`.toc a[href="#${bioSec.id}"]`)?.closest('li')?.remove();
+        // Renumber the remaining entries so the visible numbering has no gap.
+        root.querySelectorAll('.toc .tocnumber').forEach((node, index) => {
+          node.textContent = String(index + 1);
+        });
       }
     },
   });
