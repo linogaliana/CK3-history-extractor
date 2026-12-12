@@ -9,10 +9,11 @@ import { outcomeText, endText } from '../../eu4/format.js';
 
 const MAX_ROWS = 500;
 const CK3_NOTE =
-  'Les guerres de CK3 sont reconstituées à partir des souvenirs des personnages : elles sont approximatives et sans casus belli.';
+  'Les guerres de CK3 sont reconstituées à partir des souvenirs des personnages, sauf les guerres en cours, lues dans la sauvegarde.';
 const CK3_OUTCOME = {
   attacker: 'Victoire des attaquants',
   defender: 'Victoire des défenseurs',
+  white_peace: 'Paix blanche',
 };
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
 
@@ -75,7 +76,7 @@ async function loadEu4Wars() {
   );
 }
 
-// Reconstructed CK3 wars: no casus belli, and the outcome is null when no result memory was found.
+// CK3 wars: reconstructed ones, and those in progress (active). The casus belli is null when unknown.
 async function loadCk3Wars() {
   const wars = await ck3Wars();
   return wars.map((w) =>
@@ -86,11 +87,11 @@ async function loadCk3Wars() {
       href: `#/ck3/guerre/${w.id}`,
       start_date: w.start_date,
       end_date: w.end_date,
-      end: w.end_date ? ckDate(w.end_date) : '—',
+      end: w.end_date ? ckDate(w.end_date) : w.active ? 'en cours' : '—',
       attacker: w.attacker.name,
       defender: w.defender.name,
-      casus_belli: null,
-      issue: CK3_OUTCOME[w.outcome] ?? '—',
+      casus_belli: w.casus_belli ?? null,
+      issue: w.active ? 'en cours' : (CK3_OUTCOME[w.outcome] ?? '—'),
     }),
   );
 }

@@ -20,10 +20,20 @@ export const TABLES = [
   'coats_of_arms',
   'colors',
   'provinces',
+  'active_wars',
+  'active_war_participants',
+  'active_war_battles',
 ];
 
-// Tables that may be missing (extractor run without coats of arms or map data): only their features are lost.
-export const OPTIONAL_TABLES = new Set(['coats_of_arms', 'colors', 'provinces']);
+// Tables that may be missing (extractor run without coats of arms, map data or wars in progress): only their features are lost.
+export const OPTIONAL_TABLES = new Set([
+  'coats_of_arms',
+  'colors',
+  'provinces',
+  'active_wars',
+  'active_war_participants',
+  'active_war_battles',
+]);
 
 export const FOOTER_TEXT =
   'Cette page a été générée à partir d’une sauvegarde de Crusader Kings III. Le contenu est disponible selon les caprices de vos ancêtres.';
