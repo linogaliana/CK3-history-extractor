@@ -18,6 +18,15 @@ use args::Args;
 /// The countries and rulers tables.
 mod country;
 
+/// The country_economy table.
+mod economy;
+
+/// The diplomacy, rival and country_relations tables.
+mod diplomacy;
+
+/// The ledger table.
+mod ledger;
+
 /// The meta table.
 mod meta;
 
@@ -32,12 +41,17 @@ mod util;
 use util::to_rows;
 
 /// The top-level sections the tables are built from.
-const WANTED_SECTIONS: [&str; 5] = [
+const WANTED_SECTIONS: [&str; 10] = [
     "players_countries",
     "countries",
     "provinces",
     "active_war",
     "previous_war",
+    "diplomacy",
+    "income_statistics",
+    "nation_size_statistics",
+    "score_statistics",
+    "inflation_statistics",
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -73,6 +87,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut players = None;
     let mut countries = None;
     let mut provinces = None;
+    let mut diplomacy_section = None;
+    // The statistics sections, each with the name its ledger rows get.
+    let mut ledgers: Vec<(&'static str, SaveFileObject)> = Vec::new();
     let mut wars: Vec<(bool, SaveFileObject)> = Vec::new();
     for mut section in save {
         let name = section.get_name().to_string();
@@ -91,6 +108,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             "players_countries" => players = Some(body),
             "countries" => countries = Some(body),
             "provinces" => provinces = Some(body),
+            "diplomacy" => diplomacy_section = Some(body),
+            "income_statistics" => ledgers.push(("income", body)),
+            "nation_size_statistics" => ledgers.push(("nation_size", body)),
+            "score_statistics" => ledgers.push(("score", body)),
+            "inflation_statistics" => ledgers.push(("inflation", body)),
             "active_war" => wars.push((true, body)),
             _ => wars.push((false, body)),
         }
@@ -121,10 +143,38 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(out.join("game.json"), json!({ "game": "eu4" }).to_string())?;
 
     println!("Extracting {} war sections", wars.len());
-    let tables = war::extract_wars(&wars);
+    let tables = war::extract_wars(&wars, &mut localizer);
     write_table(&out.join("wars.parquet"), to_rows(&tables.wars))?;
     write_table(&out.join("war_participants.parquet"), to_rows(&tables.participants))?;
     write_table(&out.join("battles.parquet"), to_rows(&tables.battles))?;
+
+    if let Some(SaveFileObject::Map(map)) = &countries {
+        println!("Extracting country relations and economy");
+        let relations = diplomacy::relation_rows(map);
+        write_table(&out.join("country_relations.parquet"), to_rows(&relations))?;
+        let economy_table = economy::economy_rows(map);
+        write_table(&out.join("country_economy.parquet"), to_rows(&economy_table))?;
+    }
+
+    // The diplomacy section holds the treaties; the rivals come from the countries.
+    println!("Extracting diplomacy");
+    let mut diplomacy_table = match &diplomacy_section {
+        Some(SaveFileObject::Map(map)) => diplomacy::diplomacy_rows(map, &mut localizer),
+        _ => Vec::new(),
+    };
+    if let Some(SaveFileObject::Map(map)) = &countries {
+        diplomacy_table.extend(diplomacy::rival_rows(map));
+    }
+    write_table(&out.join("diplomacy.parquet"), to_rows(&diplomacy_table))?;
+
+    println!("Extracting ledger from {} statistics sections", ledgers.len());
+    let mut ledger_table = Vec::new();
+    for (statistic, body) in ledgers {
+        if let SaveFileObject::Map(map) = &body {
+            ledger_table.extend(ledger::ledger_rows(statistic, map));
+        }
+    }
+    write_table(&out.join("ledger.parquet"), to_rows(&ledger_table))?;
 
     println!("Done");
     Ok(())

@@ -135,6 +135,26 @@ pub fn dated_entries(map: Option<&GameObjectMap>) -> Vec<(&str, &GameObjectMap)>
     entries
 }
 
+/// Returns the entries of a map sorted by key, so the output does not depend on hash order.
+pub fn sorted_entries(m: &GameObjectMap) -> Vec<(&String, &SaveFileValue)> {
+    let mut entries: Vec<_> = m.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(b.0));
+    entries
+}
+
+/// Returns the countries that exist, i.e. have cities, sorted by tag.
+/// `countries` is the body of the `countries` section.
+pub fn existing_countries(countries: &GameObjectMap) -> Vec<(&String, &GameObjectMap)> {
+    sorted_entries(countries)
+        .into_iter()
+        .filter_map(|(tag, value)| {
+            let country = as_map(value)?;
+            let cities: u32 = get_num(country, "num_of_cities").unwrap_or(0);
+            (cities > 0).then_some((tag, country))
+        })
+        .collect()
+}
+
 /// Returns the string, or None if it is empty.
 pub fn non_empty(s: &str) -> Option<String> {
     if s.is_empty() {

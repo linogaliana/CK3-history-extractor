@@ -3,12 +3,15 @@
 
 use std::collections::HashMap;
 
-use paradox_core::parser::{GameObjectMap, SaveFileObject};
+use paradox_core::{
+    localizer::Localizer,
+    parser::{GameObjectMap, SaveFileObject},
+};
 use serde::Serialize;
 
 use crate::util::{
-    as_array, as_map, as_str, dated_entries, get_map, get_num, get_str, get_text, maps_at,
-    strings_at,
+    as_array, as_map, as_str, dated_entries, get_map, get_num, get_str, get_text, localized,
+    maps_at, strings_at,
 };
 
 /// The two sides of a war, with the history keys that add and remove their members.
@@ -35,6 +38,10 @@ pub struct WarRow {
     pub casus_belli: Option<String>,
     /// The `type` of the war goal that gives the casus belli, e.g. `take_capital_imperial`.
     pub war_goal: Option<String>,
+    /// The localised name of `casus_belli`, null if the localisation has no entry for it.
+    pub casus_belli_name: Option<String>,
+    /// The localised name of `war_goal`, null if the localisation has no entry for it.
+    pub war_goal_name: Option<String>,
 }
 
 /// One row of the war_participants table.
@@ -96,21 +103,30 @@ struct SideStats {
 ///
 /// `sections` holds `(is_active, body)` for every war section in the order they appear in the save.
 /// The index in that list is the war id. Sections that are not blocks are skipped.
-pub fn extract_wars(sections: &[(bool, SaveFileObject)]) -> WarTables {
+/// `loc` gives the French names of the casus belli and war goal types.
+pub fn extract_wars(sections: &[(bool, SaveFileObject)], loc: &mut Localizer) -> WarTables {
     let mut tables = WarTables::default();
     for (id, (active, body)) in sections.iter().enumerate() {
         if let SaveFileObject::Map(war) = body {
-            extract_war(id, *active, war, &mut tables);
+            extract_war(id, *active, war, &mut tables, loc);
         }
     }
     tables
 }
 
 /// Adds the rows of one war to the tables.
-fn extract_war(id: usize, active: bool, war: &GameObjectMap, tables: &mut WarTables) {
+fn extract_war(
+    id: usize,
+    active: bool,
+    war: &GameObjectMap,
+    tables: &mut WarTables,
+    loc: &mut Localizer,
+) {
     let history = get_map(war, "history");
     let entries = dated_entries(history);
     let (casus_belli, war_goal) = casus_belli_of(war, history);
+    let casus_belli_name = casus_belli.as_deref().and_then(|k| localized(loc, k));
+    let war_goal_name = war_goal.as_deref().and_then(|k| localized(loc, k));
     tables.wars.push(WarRow {
         id,
         name: get_text(war, "name")
@@ -127,6 +143,8 @@ fn extract_war(id: usize, active: bool, war: &GameObjectMap, tables: &mut WarTab
         outcome: get_text(war, "outcome"),
         casus_belli,
         war_goal,
+        casus_belli_name,
+        war_goal_name,
     });
     let losses = losses_by_tag(war);
     tables
@@ -294,7 +312,7 @@ mod tests {
                 original_defender=\"SWI\" \
             }",
         );
-        let tables = extract_wars(&[(false, body)]);
+        let tables = extract_wars(&[(false, body)], &mut Localizer::new());
 
         assert_eq!(tables.wars.len(), 1);
         let war = &tables.wars[0];
@@ -370,7 +388,7 @@ mod tests {
                 original_defender=\"JAP\" \
             }",
         );
-        let tables = extract_wars(&[(true, body)]);
+        let tables = extract_wars(&[(true, body)], &mut Localizer::new());
 
         assert_eq!(tables.wars.len(), 1);
         let war = &tables.wars[0];
@@ -379,6 +397,9 @@ mod tests {
         assert_eq!(war.end_date, None);
         assert_eq!(war.casus_belli.as_deref(), Some("cb_imperial"));
         assert_eq!(war.war_goal.as_deref(), Some("take_capital_imperial"));
+        // An empty localizer has no entry for the keys, so the localised names are null.
+        assert_eq!(war.casus_belli_name, None);
+        assert_eq!(war.war_goal_name, None);
         assert_eq!(tables.battles.len(), 1);
         assert_eq!(tables.participants.len(), 2);
     }
