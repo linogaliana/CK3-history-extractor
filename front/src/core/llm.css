@@ -1,0 +1,19 @@
+/* LLM settings panel (Sauvegardes page). Base field and button styles come from saves.css. */
+.llm-model-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.llm-model-row .saves-input {
+  flex: 1 1 14em;
+}
+
+.llm-message:empty {
+  display: none;
+}
+
+.llm-saved {
+  color: #14532d;
+}
