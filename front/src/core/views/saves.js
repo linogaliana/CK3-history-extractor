@@ -138,8 +138,8 @@ const t = makeT({
   },
 });
 
-// Page explaining how to turn an Ironman save into a text save.
-const IRONMAN_HELP_URL = 'https://github.com/TCA166/CK3-history-extractor';
+// CK3 wiki section on debug mode, the way to turn an Ironman save into a text save.
+const IRONMAN_HELP_URL = 'https://ck3.paradoxwikis.com/Console_commands#Debug_mode';
 
 const GAME_ORDER = ['ck3', 'eu4'];
 const POLL_MS = 1000;
