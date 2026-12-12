@@ -1,11 +1,27 @@
 import './filterTable.css';
 import { h, wikitable } from './ui.js';
+import { makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    empty: 'Aucune ligne ne correspond aux filtres.',
+    countOf: ({ visible, total }) => `${visible} sur ${total}`,
+    collapse: 'Réduire',
+    showAll: ({ count }) => `Afficher les ${count} lignes`,
+  },
+  en: {
+    empty: 'No row matches the filters.',
+    countOf: ({ visible, total }) => `${visible} of ${total}`,
+    collapse: 'Collapse',
+    showAll: ({ count }) => `Show all ${count} rows`,
+  },
+});
 
 // Filterable table with a row cap.
 // rows: [{ cells: [string|Node, ...], values: { [filterKey]: string } }]
 // filters: [{ key, label, options: [{ value, label }], selected?: string[] }]  (selected defaults to every option)
 // cap: number of rows shown before the "show all" button. empty: text when no row matches.
-export function filterTable({ headers, rows, filters = [], cap = 10, empty = 'Aucune ligne ne correspond aux filtres.' }) {
+export function filterTable({ headers, rows, filters = [], cap = 10, empty = t('empty') }) {
   // Selected values per filter, kept in closure state.
   const selections = filters.map((f) => new Set(f.selected ?? f.options.map((o) => o.value)));
   const chips = []; // { button, filterIndex, value }
@@ -41,7 +57,7 @@ export function filterTable({ headers, rows, filters = [], cap = 10, empty = 'Au
     const visible = rows.filter(isVisible);
     const shown = expanded ? visible : visible.slice(0, cap);
     const parts = [
-      visible.length < rows.length ? h('span', { class: 'ft-count' }, `${visible.length} sur ${rows.length}`) : null,
+      visible.length < rows.length ? h('span', { class: 'ft-count' }, t('countOf', { visible: visible.length, total: rows.length })) : null,
       visible.length === 0
         ? (typeof empty === 'string' ? h('p', { class: 'muted' }, empty) : empty)
         : wikitable(headers, shown.map((row) => row.cells)),
@@ -56,7 +72,7 @@ export function filterTable({ headers, rows, filters = [], cap = 10, empty = 'Au
                 renderResults();
               },
             },
-            expanded ? 'Réduire' : `Afficher les ${visible.length} lignes`,
+            expanded ? t('collapse') : t('showAll', { count: visible.length }),
           )
         : null,
     ];

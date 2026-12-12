@@ -3,19 +3,75 @@ import '../ck3/views/lineage.css';
 import { query, sqlString } from './db.js';
 import { h, ckYear, errorBox, loading, article, section, subsection, linkDecoration } from './ui.js';
 import { hasGame } from './games.js';
+import { lang, makeT, fmtNum } from './i18n.js';
 import { gameBadges } from './badge.js';
 import { allStates, allDynasties, normalizeName, stateLink, dynastyLink } from './world.js';
 
 const DEBOUNCE_MS = 300;
 const LIMIT = 50;
-const RESULTS_TITLE = 'Résultats de recherche';
-const TIER_FR = { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' };
+const t = makeT({
+  fr: {
+    title: 'Recherche — Chronique',
+    resultsTitle: 'Résultats de recherche',
+    placeholder: 'Personnage, titre, pays, dynastie…',
+    ariaLabel: 'Recherche',
+    typeTwo: 'Tapez au moins deux lettres.',
+    none: 'Aucun résultat.',
+    noGame: 'Aucune partie chargée.',
+    resultsFor: ({ count, q }) => `${count} ${count > 1 ? 'résultats' : 'résultat'} pour « ${q} »`,
+    commonPages: 'Pages communes',
+    states: 'États',
+    dynasties: 'Dynasties',
+    houseCk3: 'Maison CK3',
+    dynastyCk3: 'Dynastie CK3',
+    characters: 'Personnages',
+    titles: 'Titres',
+    houses: 'Maisons',
+    countries: 'Pays',
+    provinces: 'Provinces',
+    wars: 'Guerres',
+    province: 'Province',
+    war: 'Guerre',
+    memberCount: ({ count, plural }) => `${count} membre${plural ? 's' : ''}`,
+  },
+  en: {
+    title: 'Search — Chronicle',
+    resultsTitle: 'Search results',
+    placeholder: 'Character, title, country, dynasty…',
+    ariaLabel: 'Search',
+    typeTwo: 'Type at least two letters.',
+    none: 'No results.',
+    noGame: 'No game loaded.',
+    resultsFor: ({ count, q }) => `${count} ${count > 1 ? 'results' : 'result'} for “${q}”`,
+    commonPages: 'Common pages',
+    states: 'States',
+    dynasties: 'Dynasties',
+    houseCk3: 'CK3 house',
+    dynastyCk3: 'CK3 dynasty',
+    characters: 'Characters',
+    titles: 'Titles',
+    houses: 'Houses',
+    countries: 'Countries',
+    provinces: 'Provinces',
+    wars: 'Wars',
+    province: 'Province',
+    war: 'War',
+    memberCount: ({ count, plural }) => `${count} member${plural ? 's' : ''}`,
+  },
+});
+
+// Tier names per language; the empty tier is the generic title.
+const TIER_LABELS = {
+  fr: { Empire: 'Empire', Kingdom: 'Royaume', Duchy: 'Duché', County: 'Comté', Barony: 'Baronnie', '': 'Titre' },
+  en: { Empire: 'Empire', Kingdom: 'Kingdom', Duchy: 'Duchy', County: 'County', Barony: 'Barony', '': 'Title' },
+};
 
 const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
 function tierLabel(tier) {
-  const t = tier == null ? '' : String(tier);
-  return has(TIER_FR, t) ? TIER_FR[t] : t;
+  const key = tier == null ? '' : String(tier);
+  const labels = TIER_LABELS[lang()];
+  return has(labels, key) ? labels[key] : key;
 }
 
 function escapeRegExp(s) {
@@ -54,7 +110,7 @@ function anchor(href, kind, name, q, id) {
 function resultList(items, render) {
   return items.length
     ? h('ul', { class: 'plainlist result-list' }, items.map(render))
-    : h('p', { class: 'muted' }, 'Aucun résultat.');
+    : h('p', { class: 'muted' }, t('none'));
 }
 
 // One result: blue title link, then a grey one-line description.
@@ -135,16 +191,16 @@ function renderResults(q, { commons, ck3, eu4 }) {
       return resultItem(stateLink(s.tag, s.eu4Name || s.ck3Name || s.tag), desc);
     });
     const dynList = resultList(dynasties, (d) => {
-      const kind = d.ck3Kind === 'house' ? 'Maison CK3' : 'Dynastie CK3';
+      const kind = d.ck3Kind === 'house' ? t('houseCk3') : t('dynastyCk3');
       const eu4Part = d.eu4Names && d.eu4Names.length ? `EU4 : ${d.eu4Names.join(', ')}` : null;
       return resultItem(dynastyLink(d.id, d.name), [kind, eu4Part].filter(Boolean).join(' · '));
     });
     sections.push(
       badgedSection(
-        `Pages communes (${states.length + dynasties.length})`,
+        `${t('commonPages')} (${states.length + dynasties.length})`,
         ['ck3', 'eu4'],
-        subsection(`États (${states.length})`, stateList),
-        subsection(`Dynasties (${dynasties.length})`, dynList),
+        subsection(`${t('states')} (${states.length})`, stateList),
+        subsection(`${t('dynasties')} (${dynasties.length})`, dynList),
       ),
     );
   }
@@ -171,22 +227,22 @@ function renderResults(q, { commons, ck3, eu4 }) {
     const dynList = resultList(dyns, (d) =>
       resultItem(
         anchor(`#/dynasty/${d.id}`, 'dynasty', d.name, q, d.id),
-        `${Number(d.members || 0).toLocaleString('fr-FR')} membre${Number(d.members || 0) > 1 ? 's' : ''}`,
+        t('memberCount', { count: fmtNum(d.members || 0), plural: Number(d.members || 0) > 1 }),
       ),
     );
 
     const houseList = resultList(houses, (m) =>
       resultItem(
         anchor(`#/house/${m.id}`, 'house', m.name, q, m.id),
-        `${Number(m.members || 0).toLocaleString('fr-FR')} membre${Number(m.members || 0) > 1 ? 's' : ''}`,
+        t('memberCount', { count: fmtNum(m.members || 0), plural: Number(m.members || 0) > 1 }),
       ),
     );
 
     sections.push(
-      badgedSection(`Personnages (${chars.length})`, ['ck3'], charList),
-      badgedSection(`Titres (${titles.length})`, ['ck3'], titleList),
-      badgedSection(`Dynasties (${dyns.length})`, ['ck3'], dynList),
-      badgedSection(`Maisons (${houses.length})`, ['ck3'], houseList),
+      badgedSection(`${t('characters')} (${chars.length})`, ['ck3'], charList),
+      badgedSection(`${t('titles')} (${titles.length})`, ['ck3'], titleList),
+      badgedSection(`${t('dynasties')} (${dyns.length})`, ['ck3'], dynList),
+      badgedSection(`${t('houses')} (${houses.length})`, ['ck3'], houseList),
     );
   }
 
@@ -203,31 +259,31 @@ function renderResults(q, { commons, ck3, eu4 }) {
 
     const provinceList = resultList(provinces, (p) =>
       resultItem(
-        anchor(`#/eu4/province/${Number(p.id)}`, 'eu4', p.name || `Province ${p.id}`, q),
+        anchor(`#/eu4/province/${Number(p.id)}`, 'eu4', p.name || `${t('province')} ${p.id}`, q),
         [p.owner_name || p.owner, p.culture_name].filter(Boolean).join(' · '),
       ),
     );
 
     const warList = resultList(wars, (w) =>
       resultItem(
-        anchor(`#/eu4/war/${Number(w.id)}`, 'eu4', w.name || `Guerre ${w.id}`, q),
+        anchor(`#/eu4/war/${Number(w.id)}`, 'eu4', w.name || `${t('war')} ${w.id}`, q),
         `${ckYear(w.start_date) ?? '?'} – ${ckYear(w.end_date) ?? '…'}`,
       ),
     );
 
     sections.push(
-      badgedSection(`Pays (${countries.length})`, ['eu4'], countryList),
-      badgedSection(`Provinces (${provinces.length})`, ['eu4'], provinceList),
-      badgedSection(`Guerres (${wars.length})`, ['eu4'], warList),
+      badgedSection(`${t('countries')} (${countries.length})`, ['eu4'], countryList),
+      badgedSection(`${t('provinces')} (${provinces.length})`, ['eu4'], provinceList),
+      badgedSection(`${t('wars')} (${wars.length})`, ['eu4'], warList),
     );
   }
 
   const lead =
     !ck3 && !eu4 && !commons
-      ? h('p', { class: 'muted' }, 'Aucune partie chargée.')
-      : h('p', null, `${total} ${total > 1 ? 'résultats' : 'résultat'} pour « ${q} »`);
+      ? h('p', { class: 'muted' }, t('noGame'))
+      : h('p', null, t('resultsFor', { count: total, q }));
 
-  const page = article(RESULTS_TITLE, { lead }, ...sections);
+  const page = article(t('resultsTitle'), { lead }, ...sections);
   for (const [node, keys] of badged) {
     node.querySelector(':scope > h2')?.append(' ', gameBadges(keys));
   }
@@ -236,7 +292,7 @@ function renderResults(q, { commons, ck3, eu4 }) {
 
 export async function render(root, params) {
   const initial = params && params.q ? String(params.q) : '';
-  document.title = 'Recherche — Chronique';
+  document.title = t('title');
 
   const results = h('div', { class: 'titles-search-results' });
   let timer = null;
@@ -255,12 +311,12 @@ export async function render(root, params) {
     const q = value.trim();
     if (q.length < 2) {
       results.replaceChildren(
-        article(RESULTS_TITLE, { lead: h('p', { class: 'muted' }, 'Tapez au moins deux lettres.') }),
+        article(t('resultsTitle'), { lead: h('p', { class: 'muted' }, t('typeTwo')) }),
       );
       return;
     }
 
-    results.replaceChildren(article(RESULTS_TITLE, { lead: loading() }));
+    results.replaceChildren(article(t('resultsTitle'), { lead: loading() }));
     try {
       const both = hasGame('ck3') && hasGame('eu4');
       const [ck3, eu4, commons] = await Promise.all([
@@ -271,16 +327,16 @@ export async function render(root, params) {
       if (my !== seq) return;
       results.replaceChildren(renderResults(q, { commons, ck3, eu4 }));
     } catch (err) {
-      if (my === seq) results.replaceChildren(article(RESULTS_TITLE, { lead: errorBox(err) }));
+      if (my === seq) results.replaceChildren(article(t('resultsTitle'), { lead: errorBox(err) }));
     }
   }
 
   const input = h('input', {
     class: 'titles-search',
     type: 'search',
-    placeholder: 'Personnage, titre, pays, dynastie…',
+    placeholder: t('placeholder'),
     autocomplete: 'off',
-    'aria-label': 'Recherche',
+    'aria-label': t('ariaLabel'),
     oninput: () => {
       clearTimeout(timer);
       timer = setTimeout(() => run(input.value, true), DEBOUNCE_MS);

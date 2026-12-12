@@ -193,6 +193,36 @@ em {
   background: #eaecf0;
 }
 
+/* Language switch (FR / EN), at the right of the header. */
+.lang-switch {
+  display: inline-flex;
+  gap: 0.25em;
+  flex: none;
+}
+
+.lang-option {
+  font: inherit;
+  font-size: 0.75em;
+  font-weight: bold;
+  padding: 0.2em 0.5em;
+  color: #36c;
+  background: #fff;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.lang-option:hover {
+  background: #f8f9fa;
+}
+
+.lang-option.lang-current {
+  color: #202122;
+  background: #eaecf0;
+  border-color: #54595d;
+  cursor: default;
+}
+
 /* ---------- Page layout: sidebar + content ---------- */
 
 .page-layout {

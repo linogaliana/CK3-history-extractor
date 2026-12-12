@@ -3,6 +3,26 @@ import duckdb_wasm from '@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm?url';
 import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?url';
 import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
+import { makeT } from './i18n.js';
+
+const t = makeT({
+  fr: {
+    dataHint:
+      "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
+      'avec --parquet front/public/data/ck3 (Crusader Kings III) ou --parquet front/public/data/eu4 (Europa Universalis IV), ' +
+      'ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction, puis rechargez la page.',
+    optionalMissing: ({ name }) => `Table optionnelle « ${name} » indisponible :`,
+    invalidId: 'Identifiant invalide',
+  },
+  en: {
+    dataHint:
+      'Data not found. Run the extractor (ck3_history_extractor or eu4_history_extractor) ' +
+      'with --parquet front/public/data/en/ck3 (Crusader Kings III) or --parquet front/public/data/en/eu4 (Europa Universalis IV), ' +
+      'e.g. ck3_history_extractor.exe <save.ck3> --parquet front/public/data/en/ck3 --no-interaction, then reload the page.',
+    optionalMissing: ({ name }) => `Optional table "${name}" unavailable:`,
+    invalidId: 'Invalid identifier',
+  },
+});
 
 const MANUAL_BUNDLES = {
   mvp: { mainModule: duckdb_wasm, mainWorker: mvp_worker },
@@ -13,10 +33,7 @@ const MANUAL_BUNDLES = {
 // name is the DuckDB table/view name, url the Parquet path relative to the page.
 let ENTRIES = [];
 
-const DEFAULT_DATA_HINT =
-  "Données introuvables. Lancez l'extracteur (ck3_history_extractor ou eu4_history_extractor) " +
-  'avec --parquet front/public/data/ck3 (Crusader Kings III) ou --parquet front/public/data/eu4 (Europa Universalis IV), ' +
-  'ex. ck3_history_extractor.exe <save.ck3> --parquet front/public/data/ck3 --no-interaction, puis rechargez la page.';
+const DEFAULT_DATA_HINT = t('dataHint');
 
 // Message shown when no data can be loaded. main.js replaces it when the launcher is present.
 let dataHint = DEFAULT_DATA_HINT;
@@ -48,7 +65,7 @@ async function setup() {
       await db.registerFileURL(`${name}.parquet`, href, duckdb.DuckDBDataProtocol.HTTP, false);
     } catch (err) {
       if (!optional) throw err;
-      console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
+      console.warn(t('optionalMissing', { name }), err?.message ?? err);
     }
   }
   const conn = await db.connect();
@@ -57,7 +74,7 @@ async function setup() {
       await conn.query(`CREATE VIEW ${name} AS SELECT * FROM read_parquet('${name}.parquet')`);
     } catch (err) {
       if (!optional) throw err;
-      console.warn(`Table optionnelle « ${name} » indisponible :`, err?.message ?? err);
+      console.warn(t('optionalMissing', { name }), err?.message ?? err);
     }
   }
   return conn;
@@ -97,9 +114,9 @@ export async function query(sql) {
 }
 
 export function sqlId(id) {
-  if (id === null || id === undefined || id === '') throw new Error('Identifiant invalide');
+  if (id === null || id === undefined || id === '') throw new Error(t('invalidId'));
   const n = Number(id);
-  if (!Number.isSafeInteger(n)) throw new Error('Identifiant invalide');
+  if (!Number.isSafeInteger(n)) throw new Error(t('invalidId'));
   return String(n);
 }
 
