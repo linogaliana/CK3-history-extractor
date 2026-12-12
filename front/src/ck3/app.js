@@ -1,7 +1,11 @@
 // Crusader Kings III configuration: tables, routes, sidebar and footer.
 // main.js loads this module for data/ck3/ (or a legacy data/ folder whose game.json is absent or says "ck3").
 import { query } from '../core/db.js';
-import { h, ckDate } from '../core/ui.js';
+import { h, ckDate, setLinkDecorator } from '../core/ui.js';
+import { coaIcon } from './coa.js';
+
+// Small coats of arms next to CK3 names (core/ui.js link() and the search and wars pages call the decorator).
+setLinkDecorator((kind, id) => coaIcon(kind, id));
 
 // Tables read by the site (views registered in db.js setup()).
 export const TABLES = [

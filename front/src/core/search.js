@@ -1,7 +1,7 @@
 import '../ck3/views/titles.css';
 import '../ck3/views/lineage.css';
 import { query, sqlString } from './db.js';
-import { h, ckYear, errorBox, loading, article, section, subsection } from './ui.js';
+import { h, ckYear, errorBox, loading, article, section, subsection, linkDecoration } from './ui.js';
 import { hasGame } from './games.js';
 import { gameBadges } from './badge.js';
 import { allStates, allDynasties, normalizeName, stateLink, dynastyLink } from './world.js';
@@ -44,9 +44,11 @@ function highlight(text, q) {
   return out;
 }
 
-// Same markup as link(), but the name is highlighted. `kind` only sets the CSS class.
-function anchor(href, kind, name, q) {
-  return h('a', { class: `ref ref-${kind} search-result-title`, href }, highlight(name, q));
+// Same markup as link(), but the name is highlighted. `kind` sets the CSS class and, for CK3 kinds, the icon.
+function anchor(href, kind, name, q, id) {
+  const a = h('a', { class: `ref ref-${kind} search-result-title`, href }, highlight(name, q));
+  const icon = linkDecoration(kind, id);
+  return icon ? h('span', { class: 'ref-with-coa' }, icon, a) : a;
 }
 
 function resultList(items, render) {
@@ -157,25 +159,25 @@ function renderResults(q, { commons, ck3, eu4 }) {
       const years = `(${by === null ? '?' : by} – ${death === null ? '…' : death})`;
       const houseName = c.house && c.house.name ? c.house.name : '';
       return resultItem(
-        anchor(`#/character/${c.id}`, 'character', c.name, q),
+        anchor(`#/character/${c.id}`, 'character', c.name, q, c.id),
         [years, houseName].filter(Boolean).join(' · '),
       );
     });
 
     const titleList = resultList(titles, (t) =>
-      resultItem(anchor(`#/title/${t.id}`, 'title', t.name, q), tierLabel(t.tier)),
+      resultItem(anchor(`#/title/${t.id}`, 'title', t.name, q, t.id), tierLabel(t.tier)),
     );
 
     const dynList = resultList(dyns, (d) =>
       resultItem(
-        anchor(`#/dynasty/${d.id}`, 'dynasty', d.name, q),
+        anchor(`#/dynasty/${d.id}`, 'dynasty', d.name, q, d.id),
         `${Number(d.members || 0).toLocaleString('fr-FR')} membre${Number(d.members || 0) > 1 ? 's' : ''}`,
       ),
     );
 
     const houseList = resultList(houses, (m) =>
       resultItem(
-        anchor(`#/house/${m.id}`, 'house', m.name, q),
+        anchor(`#/house/${m.id}`, 'house', m.name, q, m.id),
         `${Number(m.members || 0).toLocaleString('fr-FR')} membre${Number(m.members || 0) > 1 ? 's' : ''}`,
       ),
     );
