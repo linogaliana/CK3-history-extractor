@@ -90,3 +90,34 @@ python tools/build_site.py --zip chronique.zip
 Pour publier, copier le contenu de `front/dist/` sur un hébergement statique qui supporte les requêtes HTTP `Range` : GitHub Pages, Netlify, un serveur nginx, etc. Ouvrir `index.html` directement depuis le disque (`file://`) ne fonctionne pas.
 
 **Attention :** publier ce dossier rend publiques les données de votre sauvegarde (personnages, dynasties, événements, etc.). Ne publiez que si vous en êtes d'accord.
+
+## 6. Wiki combiné (CK3 et EU4)
+
+Quand les données des deux jeux sont présentes (`front/public/data/ck3/` et `front/public/data/eu4/`), le site les charge ensemble : il n’y a plus de sélecteur de jeu. Chaque page affiche en haut à droite un médaillon par jeu qui l’alimente (couronne rouge pour CK3, caravelle bleue pour EU4), et la page d’accueil présente les deux jeux.
+
+Les **pages communes** relient des éléments de même nom :
+
+- **Pays (états)** : un royaume, un empire ou un duché de CK3 et le pays EU4 du même nom. Route `#/etat/<TAG>`, index sur `#/etats`.
+- **Dynasties** : une maison ou une dynastie de CK3 et la dynastie EU4 du même nom. Route `#/dynastie/h<id maison>` ou `#/dynastie/d<id dynastie>`.
+
+Les noms sont comparés sans accents, sans casse et sans particule initiale (« de », « de la », « von », « van », « d’ », etc.) : « de Valois » et « Valois » correspondent. Une correspondance erronée ou manquante se corrige dans `front/public/data/correspondances.json`, qui n’est pas versionné et est optionnel. Il contient deux tables :
+
+- `etats` : associe un tag EU4 à une clé de titre CK3 (forcer la correspondance) ou à `null` (supprimer la correspondance automatique) ;
+- `dynasties` : associe un nom de dynastie EU4 à un nom de maison ou de dynastie CK3 (ou à `null` pour la supprimer).
+
+Exemple :
+
+```json
+{
+  "etats": {
+    "FRA": "k_france",
+    "XYZ": null
+  },
+  "dynasties": {
+    "de Valois": "Valois",
+    "Foo": null
+  }
+}
+```
+
+Les corrections prévalent sur les correspondances automatiques. Un fichier absent ou invalide est ignoré ; le site fonctionne alors sans corrections. Les clés inconnues sont ignorées. La page `#/etats` liste toutes les pages communes.
