@@ -1,12 +1,106 @@
-/* Launcher page "Sauvegardes": job panel, forms, save tables. */
+/* Launcher page "Sauvegardes": job panel, forms, one column per game. */
+
+/* One column per game; collapses to one column on narrow windows. */
+.saves-games {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .saves-games {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.saves-game {
+  min-width: 0;
+}
 
 .saves-facts {
   margin: 0 0 0.8em;
   padding-left: 1.2em;
 }
 
+/* Long folder paths end with an ellipsis; the full path is in the title attribute. */
+.saves-facts li {
+  min-width: 0;
+}
+
+.saves-path {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 .saves-assets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
   margin: 0 0 0.8em;
+  font-size: 0.875em;
+}
+
+/* Scrolls on its own when long, so both game columns stay visible. */
+.saves-list-scroll {
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-right: 0.3em;
+}
+
+.saves-group + .saves-group {
+  border-top: 1px solid #eaecf0;
+}
+
+.saves-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75em;
+  padding: 0.5em 0;
+}
+
+.saves-item-older {
+  padding-left: 1.5em;
+}
+
+.saves-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.saves-item-action {
+  flex: 0 0 auto;
+}
+
+.saves-item-title {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.saves-item-meta {
+  color: #72777d;
+  font-size: 0.8em;
+  overflow-wrap: anywhere;
+}
+
+.saves-toggle {
+  font: inherit;
+  font-size: 0.8em;
+  padding: 0 0 0.3em;
+  color: #3366cc;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.saves-toggle:hover {
+  text-decoration: underline;
 }
 
 .saves-button {
@@ -94,7 +188,9 @@
   padding: 0.5em 0 0 1em;
 }
 
-.saves-extract-row > td {
+.saves-extract-row {
+  margin: 0 0 0.5em;
+  padding: 0.3em 0.6em;
   background: #f8f9fa;
 }
 
@@ -103,14 +199,11 @@
 }
 
 .saves-note {
+  margin-top: 0.3em;
   color: #72777d;
   font-size: 0.85em;
   max-width: 32em;
   white-space: normal;
-}
-
-.saves-table td {
-  vertical-align: top;
 }
 
 .saves-job {

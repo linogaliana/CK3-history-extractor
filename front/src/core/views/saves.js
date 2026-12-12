@@ -1,7 +1,7 @@
 // Launcher page "Sauvegardes" (route #/sauvegardes): active campaign, per-game detection and saves,
 // extraction and job progress. Only reachable when the launcher API is present (see main.js).
 import './saves.css';
-import { h, article, section, subsection, wikitable, errorBox } from '../ui.js';
+import { h, article, section, subsection, wikitable, errorBox, ckDate } from '../ui.js';
 import { GAME_INFO } from '../games.js';
 import {
   fetchLauncherStatus,
@@ -27,7 +27,6 @@ const LANGUAGE_LABEL = {
   simp_chinese: 'Chinois simplifié',
   spanish: 'Espagnol',
 };
-const FORMAT_LABEL = { text: 'Texte', binary: 'Binaire', unknown: 'Inconnu' };
 const BINARY_NOTE =
   'Format binaire (ironman) : non pris en charge. Voir la documentation pour obtenir une sauvegarde en texte.';
 
@@ -42,14 +41,24 @@ function formatSize(bytes) {
   return `${mb.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`;
 }
 
+// In-game date in French ("5 février 1452"), or the raw string when it does not parse.
+function gameDateLabel(raw) {
+  const formatted = ckDate(raw);
+  return formatted === '—' ? raw : formatted;
+}
+
 function isRunning(job) {
   return Boolean(job) && job.state === 'running';
 }
 
+// File name without its extension.
+function baseName(file) {
+  return file.replace(/\.[^.]+$/, '');
+}
+
 // Default campaign name for a save: file name without extension and trailing _YYYY_MM_DD, disallowed characters blanked.
 function campaignFromSave(file) {
-  const base = file
-    .replace(/\.[^.]+$/, '')
+  const base = baseName(file)
     .replace(/_\d{4}_\d{2}_\d{2}$/, '')
     .replace(/[^\p{L}\p{N} _-]/gu, ' ')
     .trim()
@@ -58,8 +67,27 @@ function campaignFromSave(file) {
   return base;
 }
 
-function gameShort(key) {
-  return GAME_INFO[key]?.short ?? key;
+// Default campaign name for a save with an in-game title: disallowed characters blanked, spaces collapsed.
+function campaignFromTitle(title) {
+  if (!title) return '';
+  return title
+    .replace(/[^\p{L}\p{N} _-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, CAMPAIGN_MAX)
+    .trim();
+}
+
+// Groups the saves of one game by playthrough, keeping the newest-first order: each group's first save is its newest.
+// A save without a playthrough is a group of its own.
+function groupSaves(saves) {
+  const groups = new Map();
+  for (const save of saves) {
+    const key = save.playthrough ? `p:${save.playthrough}` : `f:${save.name}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(save);
+  }
+  return [...groups.values()];
 }
 
 function gameLabel(key) {
@@ -100,7 +128,7 @@ function renderJob(state, job) {
     job.kind === 'assets'
       ? gameLabel(job.game)
       : `${gameLabel(job.game)}${job.campaign ? ` dans la campagne « ${job.campaign} »` : ''}`;
-  const title = job.kind === 'assets' ? `Régénération des images : ${target}` : `Extraction : ${target}`;
+  const title = job.kind === 'assets' ? `Génération des images : ${target}` : `Extraction : ${target}`;
 
   let stateNode;
   if (job.state === 'running') {
@@ -114,7 +142,7 @@ function renderJob(state, job) {
     stateNode = h(
       'div',
       { class: 'saves-job-state saves-job-done' },
-      job.kind === 'assets' ? 'Images régénérées.' : 'Extraction terminée.',
+      job.kind === 'assets' ? 'Images générées.' : 'Extraction terminée.',
     );
   } else {
     stateNode = errorBox(new Error(job.error || 'L’opération a échoué.'));
@@ -179,8 +207,9 @@ function watchJob(state, job) {
   schedulePoll(state);
 }
 
-function campaignDefault(status, saveName) {
-  return status.active_campaign ?? campaignFromSave(saveName);
+function campaignDefault(status, save) {
+  if (status.active_campaign) return status.active_campaign;
+  return campaignFromTitle(save.title) || campaignFromSave(save.name);
 }
 
 function closeExtractForms(page) {
@@ -192,7 +221,7 @@ function openExtractForm(state, game, save, row) {
   const status = state.status;
   closeExtractForms(state.page);
 
-  const extractRow = h('tr', { class: 'saves-extract-row' });
+  const extractRow = h('div', { class: 'saves-extract-row' });
   const input = h('input', {
     type: 'text',
     name: 'campaign',
@@ -200,7 +229,7 @@ function openExtractForm(state, game, save, row) {
     list: 'saves-campaign-list',
     maxlength: CAMPAIGN_MAX,
     required: true,
-    value: campaignDefault(status, save.name),
+    value: campaignDefault(status, save),
     'aria-label': 'Nom de la campagne',
   });
   const error = h('div', { class: 'saves-form-error' });
@@ -243,12 +272,12 @@ function openExtractForm(state, game, save, row) {
     error,
   );
 
-  extractRow.appendChild(h('td', { colspan: 5 }, form));
+  extractRow.appendChild(form);
   row.after(extractRow);
   input.focus();
 }
 
-async function regenerateAssets(state, game, slot) {
+async function generateAssets(state, game, slot) {
   slot.replaceChildren();
   try {
     const { job } = await startAssets(game);
@@ -271,7 +300,7 @@ async function openCampaign(state, name, slot) {
 
 function campaignGames(campaign) {
   const keys = GAME_ORDER.filter((key) => campaign.games?.[key]);
-  return keys.length ? keys.map(gameShort).join(', ') : '—';
+  return keys.length ? keys.map((key) => GAME_INFO[key]?.short ?? key).join(', ') : '—';
 }
 
 function campaignSection(state, status) {
@@ -391,29 +420,103 @@ function settingsForm(state, game, key, status) {
   );
 }
 
-function savesTable(state, game, saves) {
-  const rows = saves.map((save) => {
-    const binary = save.format === 'binary';
-    const button = h(
+// One save as a row: title (or file name), meta line underneath, and its Extraire button.
+function saveItem(state, key, save, older) {
+  const binary = save.format === 'binary';
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: 'saves-button',
+      disabled: binary,
+      ...(binary ? {} : { 'data-busy': '' }),
+      onclick: (event) => openExtractForm(state, key, save, event.currentTarget.closest('.saves-item')),
+    },
+    'Extraire',
+  );
+
+  const meta = [];
+  if (save.game_date) meta.push(`Date du jeu : ${gameDateLabel(save.game_date)}`);
+  meta.push(save.name, `modifiée le ${formatDate(save.modified)}`, formatSize(save.size));
+
+  return h(
+    'div',
+    { class: older ? 'saves-item saves-item-older' : 'saves-item' },
+    h(
+      'div',
+      { class: 'saves-item-info' },
+      h('div', { class: 'saves-item-title' }, save.title || baseName(save.name)),
+      h('div', { class: 'saves-item-meta' }, meta.join(' · ')),
+      binary ? h('div', { class: 'saves-note' }, BINARY_NOTE) : null,
+    ),
+    h('div', { class: 'saves-item-action' }, button),
+  );
+}
+
+// One playthrough: its newest save, and the older ones behind a toggle.
+function playthroughGroup(state, key, group) {
+  const [latest, ...older] = group;
+  const children = [saveItem(state, key, latest, false)];
+
+  if (older.length > 0) {
+    const olderBox = h(
+      'div',
+      { class: 'saves-older', hidden: true },
+      older.map((save) => saveItem(state, key, save, true)),
+    );
+    const label =
+      older.length === 1
+        ? '+1 sauvegarde plus ancienne'
+        : `+${older.length} sauvegardes plus anciennes`;
+    const toggle = h(
       'button',
       {
         type: 'button',
-        class: 'saves-button',
-        disabled: binary,
-        ...(binary ? {} : { 'data-busy': '' }),
-        onclick: (event) => openExtractForm(state, game, save, event.currentTarget.closest('tr')),
+        class: 'saves-toggle',
+        'aria-expanded': 'false',
+        onclick: (event) => {
+          const expand = olderBox.hidden;
+          olderBox.hidden = !expand;
+          event.currentTarget.setAttribute('aria-expanded', String(expand));
+        },
       },
-      'Extraire',
+      label,
     );
-    const formatCell = binary
-      ? h('span', null, FORMAT_LABEL.binary, h('div', { class: 'saves-note' }, BINARY_NOTE))
-      : (FORMAT_LABEL[save.format] ?? save.format ?? '—');
-    return [save.name, formatDate(save.modified), formatSize(save.size), formatCell, button];
-  });
-  return wikitable(['Sauvegarde', 'Date', 'Taille', 'Format', ''], rows, { className: 'saves-table' });
+    children.push(h('div', { class: 'saves-toggle-row' }, toggle), olderBox);
+  }
+
+  return h('div', { class: 'saves-group' }, children);
 }
 
-function gameSection(state, key, status, result) {
+// Scrollable list of the playthroughs, so a long list does not push the other game out of view.
+function saveList(state, key, game, result) {
+  if (result.error) return errorBox(result.error);
+  if (!result.dir) {
+    const message = game.detected
+      ? 'Dossier des sauvegardes introuvable : renseignez-le dans les réglages.'
+      : 'Jeu non détecté : renseignez ses dossiers dans les réglages.';
+    return h('p', { class: 'muted' }, message);
+  }
+  if (result.saves.length === 0) return h('p', { class: 'muted' }, 'Aucune sauvegarde dans ce dossier.');
+  return h(
+    'div',
+    { class: 'saves-list-scroll' },
+    h('div', { class: 'saves-list' }, groupSaves(result.saves).map((group) => playthroughGroup(state, key, group))),
+  );
+}
+
+// A folder line: the path is shortened with an ellipsis, the full path is in the tooltip.
+function pathItem(label, path) {
+  return h(
+    'li',
+    null,
+    `${label} : `,
+    h('span', { class: 'saves-path', title: path ?? null }, path ?? 'introuvable'),
+  );
+}
+
+// One column of the grid: one game.
+function gameColumn(state, key, status, result) {
   const game = status.games?.[key] ?? {};
   const children = [];
 
@@ -422,27 +525,27 @@ function gameSection(state, key, status, result) {
       'ul',
       { class: 'saves-facts' },
       h('li', null, 'Jeu : ', game.detected ? 'détecté' : 'non détecté'),
-      h('li', null, 'Dossier d’installation : ', game.install_dir ?? 'introuvable'),
-      h('li', null, 'Dossier des sauvegardes : ', game.save_dir ?? 'introuvable'),
-      h('li', null, 'Images : ', game.assets_ready ? 'images prêtes' : 'images manquantes'),
+      pathItem('Dossier d’installation', game.install_dir),
+      pathItem('Dossier des sauvegardes', game.save_dir),
     ),
   );
 
-  if (game.install_dir) {
+  if (!game.assets_ready && game.install_dir) {
     const slot = h('div', { class: 'saves-form-error' });
     children.push(
       h(
         'div',
         { class: 'saves-assets' },
+        h('span', { class: 'muted' }, 'Images du jeu manquantes (blasons, carte).'),
         h(
           'button',
           {
             type: 'button',
             class: 'saves-button',
             'data-busy': '',
-            onclick: () => regenerateAssets(state, key, slot),
+            onclick: () => generateAssets(state, key, slot),
           },
-          'Régénérer les images',
+          'Générer les images',
         ),
         slot,
       ),
@@ -450,18 +553,11 @@ function gameSection(state, key, status, result) {
   }
 
   children.push(settingsForm(state, game, key, status));
+  children.push(saveList(state, key, game, result));
 
-  if (result.error) {
-    children.push(errorBox(result.error));
-  } else if (!result.dir) {
-    children.push(h('p', { class: 'muted' }, 'Dossier des sauvegardes introuvable : renseignez-le dans les réglages.'));
-  } else if (result.saves.length === 0) {
-    children.push(h('p', { class: 'muted' }, 'Aucune sauvegarde dans ce dossier.'));
-  } else {
-    children.push(savesTable(state, key, result.saves));
-  }
-
-  return section(gameLabel(key), ...children);
+  const column = section(gameLabel(key), ...children);
+  column.classList.add('saves-game');
+  return column;
 }
 
 // Fetches the status and the saves of each game, then rebuilds the page.
@@ -503,7 +599,11 @@ function draw(state, status, results) {
   const body = [
     panel,
     campaignSection(state, status),
-    ...GAME_ORDER.map((key) => gameSection(state, key, status, results[key] ?? { saves: [] })),
+    h(
+      'div',
+      { class: 'saves-games' },
+      GAME_ORDER.map((key) => gameColumn(state, key, status, results[key] ?? { saves: [] })),
+    ),
   ];
 
   page.replaceChildren(
