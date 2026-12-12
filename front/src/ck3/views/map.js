@@ -172,7 +172,7 @@ async function loadTables(modeKey) {
   } catch (err) {
     return { missing: true, detail: err?.message ?? String(err) };
   }
-  const [titleRows, cultureRows, faithRows, playerRows, historyRows, metaRows] = await Promise.all([
+  const [titleRows, cultureRows, faithRows, playerRows, historyRows, metaRows, startRows] = await Promise.all([
     query(
       'SELECT id, key, name, tier, color, de_jure.id AS de_jure, de_facto.id AS de_facto, holder.id AS holder_id, holder.name AS holder_name, culture.id AS culture, faith.id AS faith FROM titles',
     ),
@@ -184,11 +184,14 @@ async function loadTables(modeKey) {
       ? query("SELECT id, tier, history FROM titles WHERE tier IN ('County', 'Duchy', 'Kingdom', 'Empire')").catch(() => [])
       : Promise.resolve([]),
     query('SELECT current_year FROM meta').catch(() => []),
+    // Separate from current_year so older exports without start_year still load the current year.
+    query('SELECT start_year FROM meta').catch(() => []),
   ]);
   const histories = parseHistories(historyRows);
   const houses = evolution ? await loadHouses(histories.titles, toId(playerRows[0]?.character_id)) : noHouses();
   const currentYear = Math.floor(Number(metaRows[0]?.current_year));
-  return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear };
+  const startYear = Math.floor(Number(startRows[0]?.start_year));
+  return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear, startYear };
 }
 
 // Everything derived from the rows, as typed arrays indexed by province id.
@@ -369,6 +372,7 @@ function buildModel({ json, W, H, ids }, tables) {
       counties: new Map([...tables.histories.titles].filter(([, hist]) => hist.tier === 'County')),
       holderNames: tables.histories.holderNames,
       minYear: tables.histories.minYear,
+      startYear: tables.startYear,
       houseOf: tables.houses.houseOf,
       houseNames: tables.houses.houseNames,
       playerHouse: tables.houses.playerHouse,
@@ -530,7 +534,14 @@ function buildMap(data, modeKey) {
   const tl = data.timeline;
   const evolution = modeKey === EVOLUTION;
   const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
-  const minYear = Number.isFinite(tl.minYear) ? Math.min(Math.floor(tl.minYear), maxYear) : maxYear;
+  // The slider starts at the game start: holders before it are only setup history, not played history.
+  let minYear = maxYear;
+  if (Number.isFinite(tl.startYear)) {
+    const start = Number.isFinite(tl.minYear) ? Math.max(Math.floor(tl.minYear), tl.startYear) : tl.startYear;
+    minYear = Math.min(start, maxYear);
+  } else if (Number.isFinite(tl.minYear)) {
+    minYear = Math.min(Math.floor(tl.minYear), maxYear);
+  }
   // state.mode stays null until setMode() runs at the end, so setSub() does not repaint twice.
   const state = { mode: null, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES };
   const overlays = new Map();
