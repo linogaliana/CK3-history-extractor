@@ -92,3 +92,55 @@
   border: 1px solid #c8ccd1;
   overflow-x: auto;
 }
+
+/* ---------- Modes (politique / diplomatie) ---------- */
+
+.eu4-map-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: 0.5em;
+}
+
+.eu4-map-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.eu4-map-segmented[hidden] {
+  display: none;
+}
+
+.eu4-map-segmented button {
+  padding: 0.3em 0.8em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  color: #202122;
+  cursor: pointer;
+}
+
+.eu4-map-segmented button + button {
+  margin-left: -1px;
+}
+
+.eu4-map-segmented button.is-active {
+  background: #257de0;
+  border-color: #257de0;
+  color: #fff;
+}
+
+.eu4-map-panel {
+  margin: 0.5em 0;
+  padding: 0.5em 0.7em;
+  background: #f8f9fa;
+  border: 1px solid #c8ccd1;
+}
+
+.eu4-map-panel[hidden] {
+  display: none;
+}
+
+.eu4-map-panel p {
+  margin: 0.2em 0;
+}
