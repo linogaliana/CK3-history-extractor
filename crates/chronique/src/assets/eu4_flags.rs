@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::imageops::{self, FilterType};
+use super::resize_rgba_like_pillow;
 
 /// Width and height of the generated icons.
 const ICON_SIZE: u32 = 128;
@@ -104,6 +104,6 @@ fn list_tga(dir: &Path) -> Result<Vec<PathBuf>, String> {
 /// Reads one TGA flag, resizes it to `ICON_SIZE` square and writes a PNG.
 fn convert_one(src: &Path, dst: &Path) -> Result<(), String> {
     let rgba = image::open(src).map_err(|e| e.to_string())?.to_rgba8();
-    let icon = imageops::resize(&rgba, ICON_SIZE, ICON_SIZE, FilterType::Lanczos3);
+    let icon = resize_rgba_like_pillow(&rgba, ICON_SIZE, ICON_SIZE);
     icon.save(dst).map_err(|e| e.to_string())
 }
