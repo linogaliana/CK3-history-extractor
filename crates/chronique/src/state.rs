@@ -379,6 +379,12 @@ impl AppState {
                     "install_dir": install.as_ref().map(|p| p.display().to_string()),
                     "save_dir": save.as_ref().map(|p| p.display().to_string()),
                     "detected": install.is_some(),
+                    // Vrai quand le dossier d'installation existe et contient les données du jeu (même test que jobs.rs).
+                    "install_ok": install
+                        .as_ref()
+                        .is_some_and(|dir| discovery::game_data_dir(game, dir).is_dir()),
+                    // Vrai quand le dossier des sauvegardes existe.
+                    "save_ok": save.as_ref().is_some_and(|dir| dir.is_dir()),
                     // Vrai quand le dossier a été choisi à la main (et non détecté automatiquement).
                     "install_override": settings.games.get(game).install_dir.is_some(),
                     "save_override": settings.games.get(game).save_dir.is_some(),

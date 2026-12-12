@@ -2,7 +2,7 @@
 // folders, saves, extraction and job progress. Only reachable when the launcher API is present (see main.js).
 // The file keeps its historical name; the route used to be #/sauvegardes and main.js still redirects it.
 import './saves.css';
-import { h, article, section, subsection, wikitable, errorBox, ckDate } from '../ui.js';
+import { h, article, section, wikitable, errorBox, ckDate } from '../ui.js';
 import { GAME_INFO } from '../games.js';
 import { llmSettingsPanel } from '../llm.js';
 import { makeT, fmtNum, locale } from '../i18n.js';
@@ -40,22 +40,20 @@ const t = makeT({
       'Extraire dans une campagne existante remplace les données de ce jeu dans cette campagne ; ' +
       'les parties CK3 et EU4 d’une même partie convertie doivent aller dans la même campagne.',
     campaign: 'Campagne',
-    activeCampaign: 'Campagne active',
     noActiveCampaign: 'Aucune campagne active. Extrayez une sauvegarde pour commencer.',
-    campaignLine: 'Campagne : ',
     colGame: 'Jeu',
     colSave: 'Sauvegarde',
     colExtractedOn: 'Extraite le',
     colGameVersion: 'Version du jeu',
     noData: 'Aucune donnée',
     campaigns: 'Campagnes',
-    colGames: 'Jeux',
     active: 'Active',
     open: 'Ouvrir',
     autoDetect: 'Introuvable',
+    folderValid: 'Dossier valide',
+    folderInvalid: 'Dossier introuvable ou invalide',
     installFolder: 'Dossier d’installation',
     savesFolder: 'Dossier des sauvegardes',
-    settings: 'Réglages',
     pickInstallTitle: ({ game }) => `Dossier d’installation de ${game}`,
     pickSaveTitle: ({ game }) => `Dossier des sauvegardes de ${game}`,
     choosing: 'Sélection en cours…',
@@ -72,12 +70,6 @@ const t = makeT({
     saveDirMissing: 'Dossier des sauvegardes introuvable : renseignez-le dans les réglages.',
     gameNotDetected: 'Jeu non détecté : renseignez ses dossiers dans les réglages.',
     noSaves: 'Aucune sauvegarde dans ce dossier.',
-    notFound: 'introuvable',
-    gameStatus: 'Jeu : ',
-    detected: 'détecté',
-    notDetected: 'non détecté',
-    installPath: 'Dossier d’installation : ',
-    savesPath: 'Dossier des sauvegardes : ',
     extractNote: 'Chaque sauvegarde est extraite en français et en anglais.',
     launcherOnly: 'Cette page n’est disponible qu’avec le lanceur Chronique.',
   },
@@ -104,22 +96,20 @@ const t = makeT({
       'Extracting into an existing campaign replaces this game’s data in that campaign; ' +
       'the CK3 and EU4 parts of the same converted playthrough must go into the same campaign.',
     campaign: 'Campaign',
-    activeCampaign: 'Active campaign',
     noActiveCampaign: 'No active campaign. Extract a save to get started.',
-    campaignLine: 'Campaign: ',
     colGame: 'Game',
     colSave: 'Save',
     colExtractedOn: 'Extracted on',
     colGameVersion: 'Game version',
     noData: 'No data',
     campaigns: 'Campaigns',
-    colGames: 'Games',
     active: 'Active',
     open: 'Open',
     autoDetect: 'Not found',
+    folderValid: 'Valid folder',
+    folderInvalid: 'Folder not found or invalid',
     installFolder: 'Installation folder',
     savesFolder: 'Saves folder',
-    settings: 'Settings',
     pickInstallTitle: ({ game }) => `Installation folder of ${game}`,
     pickSaveTitle: ({ game }) => `Saves folder of ${game}`,
     choosing: 'Choosing…',
@@ -135,12 +125,6 @@ const t = makeT({
     saveDirMissing: 'Saves folder not found: enter it in the settings.',
     gameNotDetected: 'Game not detected: enter its folders in the settings.',
     noSaves: 'No saves in this folder.',
-    notFound: 'not found',
-    gameStatus: 'Game: ',
-    detected: 'detected',
-    notDetected: 'not detected',
-    installPath: 'Installation folder: ',
-    savesPath: 'Saves folder: ',
     extractNote: 'Each save is extracted in French and in English.',
     launcherOnly: 'This page is only available with the Chronique launcher.',
   },
@@ -404,68 +388,77 @@ async function openCampaign(state, name, slot) {
   }
 }
 
-function campaignGames(campaign) {
+// Rows of one campaign: one per game. The name and the action cells span them (rowspan), so they are
+// added to the first row only. A campaign without any game gets a single row of dashes.
+function campaignRows(state, campaign, active, slot) {
+  const isActive = campaign === active;
   const keys = GAME_ORDER.filter((key) => campaign.games?.[key]);
-  return keys.length ? keys.map((key) => GAME_INFO[key]?.short ?? key).join(', ') : '—';
+  const rowCount = Math.max(keys.length, 1);
+
+  const name = h('td', { rowspan: rowCount }, isActive ? h('strong', null, campaign.name) : campaign.name);
+  const action = h(
+    'td',
+    { rowspan: rowCount },
+    isActive
+      ? h('span', { class: 'muted' }, t('active'))
+      : h(
+          'button',
+          {
+            type: 'button',
+            class: 'saves-button',
+            'data-busy': '',
+            onclick: () => openCampaign(state, campaign.name, slot),
+          },
+          t('open'),
+        ),
+  );
+
+  const dataRows = keys.length
+    ? keys.map((key) => {
+        const data = campaign.games[key];
+        return [gameLabel(key), data.save ?? '—', formatDate(data.extracted_at), data.game_version ?? '—'];
+      })
+    : [['—', '—', '—', '—']];
+
+  return dataRows.map((cells, index) =>
+    h(
+      'tr',
+      null,
+      index === 0 ? name : null,
+      cells.map((cell) => h('td', null, cell)),
+      index === 0 ? action : null,
+    ),
+  );
 }
 
+// The single campaigns table: the active campaign first, then the others in their order.
 function campaignSection(state, status) {
   const campaigns = status.campaigns ?? [];
   const active = campaigns.find((c) => c.name === status.active_campaign) ?? null;
-  const children = [];
   const slot = h('div', { class: 'saves-form-error' });
+  const children = [];
 
-  if (!active) {
-    children.push(h('p', { class: 'muted' }, t('noActiveCampaign')));
-  } else {
-    children.push(h('p', null, t('campaignLine'), h('strong', null, active.name)));
-    children.push(
-      wikitable(
-        [t('colGame'), t('colSave'), t('colExtractedOn'), t('colGameVersion')],
-        GAME_ORDER.map((key) => {
-          const data = active.games?.[key];
-          if (!data) return [gameLabel(key), h('span', { class: 'muted' }, t('noData')), '—', '—'];
-          return [gameLabel(key), data.save ?? '—', formatDate(data.extracted_at), data.game_version ?? '—'];
-        }),
-      ),
+  if (!active) children.push(h('p', { class: 'muted' }, t('noActiveCampaign')));
+
+  if (campaigns.length > 0) {
+    const ordered = active ? [active, ...campaigns.filter((c) => c !== active)] : campaigns;
+    const table = wikitable(
+      [t('campaign'), t('colGame'), t('colSave'), t('colExtractedOn'), t('colGameVersion'), ''],
+      [],
     );
+    table.classList.add('saves-campaigns');
+    table.tBodies[0].append(...ordered.flatMap((c) => campaignRows(state, c, active, slot)));
+    children.push(table);
   }
 
-  // The list appears with several campaigns, or with a single one that is not active.
-  if (campaigns.length > 1 || (campaigns.length === 1 && !active)) {
-    children.push(
-      subsection(
-        t('campaigns'),
-        wikitable(
-          [t('campaign'), t('colGames'), ''],
-          campaigns.map((c) => [
-            c.name,
-            campaignGames(c),
-            c === active
-              ? h('span', { class: 'muted' }, t('active'))
-              : h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'saves-button',
-                    'data-busy': '',
-                    onclick: () => openCampaign(state, c.name, slot),
-                  },
-                  t('open'),
-                ),
-          ]),
-        ),
-      ),
-    );
-  }
   children.push(slot);
-  return section(t('activeCampaign'), ...children);
+  return section(t('campaigns'), ...children);
 }
 
 // One folder of one game: a button showing the current folder (or the automatic detection), a reset link,
 // and the native folder dialog opened by the button. Each chosen folder is saved on its own.
 // The reset link sends null, which puts the folder back to automatic detection.
-function folderField(state, game, key, field, label, pickerTitle, error) {
+function folderField(state, game, key, field, pickerTitle, error) {
   const current = game[field] ?? null;
   const shown = current ?? t('autoDetect');
   const pathNode = h('span', { class: current ? 'saves-folder-path' : 'saves-folder-path saves-folder-auto' }, shown);
@@ -527,7 +520,6 @@ function folderField(state, game, key, field, label, pickerTitle, error) {
     h(
       'div',
       { class: 'saves-field' },
-      h('span', null, label),
       button,
       // Only a folder chosen by hand can be reset to automatic detection.
       game[field === 'install_dir' ? 'install_override' : 'save_override'] ? reset : null,
@@ -536,20 +528,48 @@ function folderField(state, game, key, field, label, pickerTitle, error) {
   );
 }
 
-function settingsForm(state, game, key) {
-  const error = h('div', { class: 'saves-form-error' });
-  const name = gameLabel(key);
-
+// Green check when the folder exists (and holds the game data for the install), red cross otherwise.
+function statusMark(ok) {
+  const title = ok ? t('folderValid') : t('folderInvalid');
   return h(
-    'details',
-    { class: 'saves-settings' },
-    h('summary', null, t('settings')),
+    'span',
+    { class: ok ? 'saves-mark saves-mark-ok' : 'saves-mark saves-mark-bad', title, role: 'img', 'aria-label': title },
+    ok ? '✓' : '✗',
+  );
+}
+
+// The two folders of one game: label, status mark, folder control.
+function folderTable(state, game, key, error) {
+  const name = gameLabel(key);
+  const rows = [
+    {
+      field: 'install_dir',
+      label: t('installFolder'),
+      ok: game.install_ok,
+      pickerTitle: t('pickInstallTitle', { game: name }),
+    },
+    {
+      field: 'save_dir',
+      label: t('savesFolder'),
+      ok: game.save_ok,
+      pickerTitle: t('pickSaveTitle', { game: name }),
+    },
+  ];
+  return h(
+    'table',
+    { class: 'wikitable saves-folders' },
     h(
-      'div',
-      { class: 'saves-settings-form' },
-      folderField(state, game, key, 'install_dir', t('installFolder'), t('pickInstallTitle', { game: name }), error),
-      folderField(state, game, key, 'save_dir', t('savesFolder'), t('pickSaveTitle', { game: name }), error),
-      error,
+      'tbody',
+      null,
+      rows.map(({ field, label, ok, pickerTitle }) =>
+        h(
+          'tr',
+          null,
+          h('th', { scope: 'row' }, label),
+          h('td', null, statusMark(ok)),
+          h('td', null, folderField(state, game, key, field, pickerTitle, error)),
+        ),
+      ),
     ),
   );
 }
@@ -651,32 +671,12 @@ function saveList(state, key, game, result) {
   );
 }
 
-// A folder line: the path is shortened with an ellipsis, the full path is in the tooltip.
-function pathItem(label, path) {
-  return h(
-    'li',
-    null,
-    label,
-    h('span', { class: 'saves-path', title: path ?? null }, path ?? t('notFound')),
-  );
-}
-
 // One column of the grid: one game.
 function gameColumn(state, key, status, result) {
   const game = status.games?.[key] ?? {};
-  const children = [];
+  const error = h('div', { class: 'saves-form-error' });
+  const children = [folderTable(state, game, key, error), error];
 
-  children.push(
-    h(
-      'ul',
-      { class: 'saves-facts' },
-      h('li', null, t('gameStatus'), game.detected ? t('detected') : t('notDetected')),
-      pathItem(t('installPath'), game.install_dir),
-      pathItem(t('savesPath'), game.save_dir),
-    ),
-  );
-
-  children.push(settingsForm(state, game, key));
   children.push(saveList(state, key, game, result));
   if (result.saves?.length) children.push(h('p', { class: 'muted saves-form-help' }, t('extractNote')));
 
