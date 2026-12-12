@@ -147,6 +147,12 @@ em {
   color: #54595d;
 }
 
+.header-campaign {
+  font-size: 0.8em;
+  color: #54595d;
+  white-space: nowrap;
+}
+
 .search {
   display: flex;
   flex: 0 1 22em;

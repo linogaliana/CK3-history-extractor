@@ -1,0 +1,46 @@
+name: Chronique release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "chronique-v*"
+
+jobs:
+  package:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Build and package
+        run: python tools/package_release.py
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: chronique-windows-x64
+          path: release/*.zip
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: startsWith(github.ref, 'refs/tags/chronique-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#chronique-v}"
+          gh release create "$TAG" release/*.zip \
+            --title "Chronique $VERSION" \
+            --notes "Chronique $VERSION : lanceur local pour l'encyclopedie de vos parties CK3 et EU4. Telechargez le zip, decompressez-le et double-cliquez sur chronique.exe."
