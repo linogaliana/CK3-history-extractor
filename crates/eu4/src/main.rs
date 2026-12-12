@@ -7,7 +7,7 @@ use clap::Parser;
 use paradox_core::{
     localizer::Localizer,
     parquet_export::write_table,
-    parser::{SaveFile, SaveFileObject},
+    parser::{SaveFile, SaveFileError, SaveFileObject},
 };
 use serde_json::json;
 
@@ -66,8 +66,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     localizer.resolve();
 
     println!("Reading {}", args.filename);
-    let save = SaveFile::open(&args.filename)
-        .map_err(|e| format!("cannot open {}: {:?}", args.filename, e))?;
+    let save = SaveFile::open(&args.filename).map_err(|e| match e {
+        SaveFileError::BinaryFormat => e.to_string(),
+        _ => format!("cannot open {}: {:?}", args.filename, e),
+    })?;
     // The start date is a top-level scalar of the gamestate, read before the sections are consumed.
     let start_date = save
         .top_level_scalars()

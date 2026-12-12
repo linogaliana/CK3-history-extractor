@@ -63,6 +63,8 @@ You will need to convert the save file to the text format if that's the case.
 If you want to make sure that's actually the case, open the file in a text editor and see if you can see any gibberish or weird symbols.
 If the save file has no gibberish(non ASCII characters) that means that the save file is ready to go.
 
+The tools detect binary saves and stop with an explanatory message instead of failing obscurely; EU4 ironman saves are not supported, so play a non-ironman game to use them.
+
 #### Save file compression
 
 The save file *may* be compressed.
