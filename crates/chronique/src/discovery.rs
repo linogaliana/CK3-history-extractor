@@ -271,18 +271,32 @@ pub fn game_data_dir(game: Game, install: &Path) -> PathBuf {
     }
 }
 
-/// The game's default save directory, if it exists:
-/// `<Documents>/Paradox Interactive/<game>/save games`.
+/// The game's default save directory, if it exists.
+///
+/// On Linux, Paradox games keep their saves under
+/// `~/.local/share/Paradox Interactive/<game>/save games`, which is checked first. Then
+/// `<Documents>/Paradox Interactive/<game>/save games`. Returns the first candidate that
+/// is a directory, or `None`.
 pub fn default_save_dir(game: Game) -> Option<PathBuf> {
-    let dir = documents_dir()?
-        .join("Paradox Interactive")
-        .join(install_dir_name(game))
-        .join("save games");
-    if dir.is_dir() {
-        Some(dir)
+    let name = install_dir_name(game);
+    let linux_dir = if cfg!(target_os = "linux") {
+        home_dir().map(|home| {
+            home.join(".local/share/Paradox Interactive")
+                .join(name)
+                .join("save games")
+        })
     } else {
         None
-    }
+    };
+    let documents_save_dir = documents_dir().map(|docs| {
+        docs.join("Paradox Interactive")
+            .join(name)
+            .join("save games")
+    });
+    linux_dir
+        .into_iter()
+        .chain(documents_save_dir)
+        .find(|dir| dir.is_dir())
 }
 
 /// Reads the game version from `launcher/launcher-settings.json` in the install root.
