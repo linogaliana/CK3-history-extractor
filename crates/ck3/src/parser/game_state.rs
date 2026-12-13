@@ -2,8 +2,8 @@ use super::{
     super::{
         display::{Localizable, Localizer},
         structures::{
-            Artifact, Character, Culture, DerivedRef, DummyInit, Dynasty, Faith, GameObjectDerived,
-            Memory, Title,
+            Artifact, Character, CouncilSeat, Culture, DerivedRef, DummyInit, Dynasty, Faith,
+            GameObjectDerived, Memory, Title,
         },
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
@@ -97,6 +97,12 @@ pub struct GameState {
     /// One row per battle of an active war, exported as active_war_battles.parquet
     #[serde(skip)]
     active_war_battles: Vec<ActiveWarBattleRow>,
+    /// Council task id->(task type key, owner character id) from the save's council_task_manager, not part of the extract
+    #[serde(skip)]
+    council_tasks: HashMap<GameId, (GameString, GameId)>,
+    /// Council task key->position key read from the game files, not part of the extract
+    #[serde(skip)]
+    council_positions: HashMap<String, String>,
 }
 
 impl GameState {
@@ -124,6 +130,38 @@ impl GameState {
             active_wars: Vec::new(),
             active_war_participants: Vec::new(),
             active_war_battles: Vec::new(),
+            council_tasks: HashMap::default(),
+            council_positions: HashMap::default(),
+        }
+    }
+
+    /// Adds an active council task of the save: its id, type key and owner character id
+    pub fn add_council_task(&mut self, id: GameId, task: GameString, owner: GameId) {
+        self.council_tasks.insert(id, (task, owner));
+    }
+
+    /// Adds the council positions read from the game files (task key -> position key)
+    pub fn add_council_task_positions(&mut self, positions: HashMap<String, String>) {
+        self.council_positions.extend(positions);
+    }
+
+    /// Resolves the council task ids of every character into seats (task, position and councillor).
+    /// Must be called after the save sections are processed, the council tasks may be read after the characters.
+    pub fn link_council_tasks(&mut self) {
+        for character in self.characters.values() {
+            let mut seats = Vec::new();
+            for task_id in character.get_internal().get_council_ids() {
+                // tasks missing from the save are left out
+                if let Some((task_key, owner)) = self.council_tasks.get(&task_id) {
+                    let position_key = self
+                        .council_positions
+                        .get(task_key.as_str())
+                        .map(|p| GameString::wrap(p.clone()));
+                    let councillor = self.find_character(owner);
+                    seats.push(CouncilSeat::new(task_key.clone(), position_key, councillor));
+                }
+            }
+            character.get_internal_mut().set_council_seats(seats);
         }
     }
 
@@ -282,6 +320,11 @@ impl GameState {
     /// Get a memory by key
     pub fn get_memory(&mut self, key: &GameId) -> Shared<Memory> {
         get_or_insert_dummy(&mut self.memories, key)
+    }
+
+    /// Get a character by key without inserting a dummy if it is unknown
+    pub fn find_character(&self, key: &GameId) -> Option<Shared<Character>> {
+        self.characters.get(key).cloned()
     }
 
     /// Get an artifact by key

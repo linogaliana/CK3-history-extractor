@@ -29,7 +29,7 @@ pub use player::Player;
 
 /// A submodule that provides the [Character] object.
 mod character;
-pub use character::Character;
+pub use character::{Character, CouncilSeat};
 
 /// A submodule that provides the [Faith] object.
 mod faith;

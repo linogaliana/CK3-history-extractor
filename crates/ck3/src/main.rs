@@ -169,6 +169,12 @@ fn main() {
         barony_provinces.extend(provinces);
         title_colors.extend(colors);
     }
+    // the council position of each council task, same override order
+    let mut council_positions: types::HashMap<String, String> = types::HashMap::default();
+    for path in include_paths.iter().rev() {
+        council_positions.extend(game_files::read_council_task_positions(path));
+    }
+    game_state.add_council_task_positions(council_positions);
     let mut players: Vec<Player> = Vec::new();
     let progress_bar = ProgressBar::new(save.len() as u64);
     progress_bar.set_style(bar_style.clone());
@@ -187,6 +193,8 @@ fn main() {
     game_state.add_landed_title_data(barony_provinces, title_colors);
     // living characters only know their liege from the liege side of the vassal contracts, which are resolved by now
     game_state.link_vassals_to_lieges();
+    // council tasks are resolved to their position and councillor, once every character is known
+    game_state.link_council_tasks();
     //prepare things for rendering
     game_state.localize(&mut localizer);
     // default title names of the save are stored in the language the player used, so they are translated again
