@@ -7,7 +7,7 @@ import { num, label, outcomeText, muted, endText, SIDE_LABEL, TAGLINE } from '..
 import { loadCountry, loadRulers, rulerName, rulerLink, relativesTable } from '../shared.js';
 import { dynastyForEu4Name, dynastyLink } from '../../core/world.js';
 import { bioSection, loadBio } from '../../core/bio.js';
-import { RULER_PROMPT, rulerFacts } from '../rulerBio.js';
+import { asList, RULER_PROMPT, rulerFacts } from '../rulerBio.js';
 import { makeT } from '../../core/i18n.js';
 
 const t = makeT({
@@ -26,7 +26,12 @@ const t = makeT({
     roleConsort: 'Consort',
     leadReign: ' fut souverain de {country} de {start} à {end}.',
     leadOngoing: ' est souverain de {country} depuis {start}.',
+    leadReignFemale: ' fut souveraine de {country} de {start} à {end}.',
+    leadOngoingFemale: ' est souveraine de {country} depuis {start}.',
     leadOther: ' fut {role} de {country}.',
+    culture: 'Culture',
+    religion: 'Religion',
+    personality: 'Personnalité',
     succession: 'Succession',
     predecessor: 'Prédécesseur : ',
     successor: 'Successeur : ',
@@ -58,7 +63,12 @@ const t = makeT({
     roleConsort: 'Consort',
     leadReign: ' was ruler of {country} from {start} to {end}.',
     leadOngoing: ' is ruler of {country} since {start}.',
+    leadReignFemale: ' was ruler of {country} from {start} to {end}.',
+    leadOngoingFemale: ' is ruler of {country} since {start}.',
     leadOther: ' was {role} of {country}.',
+    culture: 'Culture',
+    religion: 'Religion',
+    personality: 'Personality',
     succession: 'Succession',
     predecessor: 'Predecessor: ',
     successor: 'Successor: ',
@@ -111,11 +121,9 @@ function dedupe(rows, keyOfRow) {
 }
 
 // Every eu4_rulers row with this id (a person can appear as heir, then as monarch), in date order.
+// `*` because older extractions lack the character columns: the page then shows less, without failing.
 function rowsOfRuler(id) {
-  return query(
-    `SELECT id, tag, kind, accession, name, monarch_name, dynasty, adm, dip, mil, birth_date, death_date, "date", reign_end ` +
-      `FROM eu4_rulers WHERE id = ${id} ORDER BY ${DATE_KEY('"date"')}`,
-  );
+  return query(`SELECT * FROM eu4_rulers WHERE id = ${id} ORDER BY ${DATE_KEY('"date"')}`);
 }
 
 // Wars of the country whose dates overlap the reign. An open reign (no end) runs to the end of the save.
@@ -135,7 +143,7 @@ function reignWars(tag, start, end) {
 function reignFamily(tag, start, end) {
   const open = end ?? '9999.1.1';
   return query(
-    `SELECT id, name, monarch_name, kind, dynasty, birth_date, death_date, "date" FROM eu4_rulers ` +
+    `SELECT * FROM eu4_rulers ` +
       `WHERE tag = ${sqlString(tag)} AND kind IN ('heir', 'queen', 'consort') ` +
       `AND ${DATE_KEY('"date"')} >= ${DATE_KEY(sqlString(start))} ` +
       `AND ${DATE_KEY('"date"')} < ${DATE_KEY(sqlString(open))} ` +
@@ -158,6 +166,7 @@ export async function render(container, params) {
   // The sovereign row when there is one; an heir-only id shows the first row (no reign sections).
   const main = rows.find((r) => r.kind === 'monarch') ?? rows[0];
   const isMonarch = main.kind === 'monarch';
+  const female = Boolean(main.female);
   const tag = main.tag;
   const name = rulerName(main);
   document.title = `${name} — Chronique`;
@@ -191,6 +200,8 @@ export async function render(container, params) {
   const mapColor = c?.map_color;
   const dynastyCell = main.dynasty ? (dynastyId ? dynastyLink(dynastyId, main.dynasty) : main.dynasty) : null;
 
+  const personalities = asList(main.personality_names);
+
   const infoRows = [
     [t('country'), countryWithFlag(tag, c?.name, mapColor)],
     [t('role'), roleName(main.kind)],
@@ -198,6 +209,9 @@ export async function render(container, params) {
     [t('reign'), isMonarch ? `${ckDate(start)} – ${reignEnd ? ckDate(reignEnd) : t('ongoing')}` : null],
     [t('birth'), main.birth_date ? ckDate(main.birth_date) : null],
     [t('death'), main.death_date ? ckDate(main.death_date) : null],
+    [t('culture'), main.culture_name || main.culture || null],
+    [t('religion'), main.religion_name || main.religion || null],
+    [t('personality'), personalities.length ? personalities.join(', ') : null],
     ['ADM', num(main.adm)],
     ['DIP', num(main.dip)],
     ['MIL', num(main.mil)],
@@ -207,9 +221,13 @@ export async function render(container, params) {
   if (!isMonarch) {
     leadText = t('leadOther', { role: roleName(main.kind).toLowerCase(), country: countryName });
   } else if (ongoing) {
-    leadText = t('leadOngoing', { country: countryName, start: ckDate(start) });
+    leadText = t(female ? 'leadOngoingFemale' : 'leadOngoing', { country: countryName, start: ckDate(start) });
   } else {
-    leadText = t('leadReign', { country: countryName, start: ckDate(start), end: ckDate(reignEnd) });
+    leadText = t(female ? 'leadReignFemale' : 'leadReign', {
+      country: countryName,
+      start: ckDate(start),
+      end: ckDate(reignEnd),
+    });
   }
   const lead = h('p', null, h('b', null, name), leadText);
 
