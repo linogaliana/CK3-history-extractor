@@ -7,8 +7,8 @@ import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.j
 import { loadCountry, loadRulers, monarchsTable, relativesTable } from '../shared.js';
 import { GAME_INFO } from '../../core/games.js';
 import { stateForEu4Tag, stateLink, dynastyForEu4Name } from '../../core/world.js';
-import { diplomacySection } from '../diplomacy.js';
-import { economySection } from '../economy.js';
+import { diplomacySection, relationsOf, opinionsOf } from '../diplomacy.js';
+import { economySection, economyRow, ledgerRows } from '../economy.js';
 import { makeT } from '../../core/i18n.js';
 import { bioSection, loadBio } from '../../core/bio.js';
 import { countryFacts, COUNTRY_PROMPT } from '../countryBio.js';
@@ -158,15 +158,21 @@ export async function render(container, params) {
   const tag = String(params.id ?? '');
   if (!TAG_RE.test(tag)) throw new Error(t('notFound'));
 
-  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate] = await Promise.all([
-    loadCountry(tag),
-    loadRulers(tag, ['monarch']),
-    loadRulers(tag, ['heir', 'queen', 'consort']),
-    countryWars(tag),
-    ownedProvinces(tag),
-    loadBio('eu4', 'country', tag),
-    gameDate(),
-  ]);
+  // Diplomacy, opinions, economy and ledger feed the AI fact sheet only: a missing table must not break the page.
+  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate, relations, opinions, economyRows, ledger] =
+    await Promise.all([
+      loadCountry(tag),
+      loadRulers(tag, ['monarch']),
+      loadRulers(tag, ['heir', 'queen', 'consort']),
+      countryWars(tag),
+      ownedProvinces(tag),
+      loadBio('eu4', 'country', tag),
+      gameDate(),
+      safely(relationsOf(tag)),
+      safely(opinionsOf(tag)),
+      safely(economyRow(tag)),
+      safely(ledgerRows(tag)),
+    ]);
   if (!c) throw new Error(t('notFound'));
 
   const name = c.name || tag;
@@ -183,7 +189,19 @@ export async function render(container, params) {
     kind: 'country',
     id: tag,
     bio: storedBio,
-    buildFacts: () => countryFacts({ country: c, monarchs, heirs, wars, provinces, gameDate: currentDate }),
+    buildFacts: () =>
+      countryFacts({
+        country: c,
+        monarchs,
+        heirs,
+        wars,
+        provinces,
+        diplomacy: relations ?? [],
+        opinions,
+        economy: economyRows?.[0] ?? null,
+        ledger: ledger ?? [],
+        gameDate: currentDate,
+      }),
     prompt: COUNTRY_PROMPT,
     labels: { title: t('historyTitle'), noBio: t('noHistory'), generate: t('generateHistory') },
   });

@@ -222,8 +222,8 @@ export function loadAllRelations() {
   return query(`${RELATION_SELECT} ORDER BY d.kind, d."first", d."second"`);
 }
 
-// Relations where the tag is either side, for the country page.
-function relationsOf(tag) {
+// Relations where the tag is either side, for the country page and the AI fact sheet.
+export function relationsOf(tag) {
   const tagSql = sqlString(tag);
   return query(`${RELATION_SELECT} WHERE d."first" = ${tagSql} OR d."second" = ${tagSql}`);
 }
