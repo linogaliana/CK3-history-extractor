@@ -21,6 +21,7 @@ const t = makeT({
     search: 'Recherche',
     settings: 'Paramètres',
     aboutDemo: 'À propos de cette démo',
+    installLink: 'Installer Chronique',
     languageSwitch: 'Langue',
   },
   en: {
@@ -36,6 +37,7 @@ const t = makeT({
     search: 'Search',
     settings: 'Settings',
     aboutDemo: 'About this demo',
+    installLink: 'Installing Chronique',
     languageSwitch: 'Language',
   },
 });
@@ -159,6 +161,9 @@ function dispatch(segs, search) {
     if (!hasGame('ck3')) return null;
     return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
   }
+  if (kind === 'installation' && n === 1) {
+    return { load: () => import('./core/views/install.js'), params: {}, games: [] };
+  }
   if (kind === 'parameters' && n === 1) {
     if (!isLauncher()) return null;
     return { load: () => import('./core/views/saves.js'), params: {}, games: [] };
@@ -195,8 +200,8 @@ async function renderRoute() {
     window.location.replace('#/parameters');
     return;
   }
-  // Launcher without game data: every page but Parameters would fail, so go there instead.
-  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'parameters') {
+  // Launcher without game data: every page but Parameters and Installation would fail, so go there instead.
+  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'parameters' && segs[0] !== 'installation') {
     window.location.hash = '#/parameters';
     return;
   }
@@ -352,6 +357,7 @@ function buildSidebar() {
         ),
       ),
     );
+    commonLinks.push(h('li', null, h('a', { href: '#/installation' }, t('installLink'))));
   }
 
   const children = [

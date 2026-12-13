@@ -1,0 +1,176 @@
+// Installation page "Installer Chronique" / "Installing Chronique" (route #/installation).
+// Static text only: how to download, unblock and run the Windows launcher, and what it does on first use.
+import { h, article, section } from '../ui.js';
+import { makeT } from '../i18n.js';
+
+const t = makeT({
+  fr: {
+    docTitle: 'Installer Chronique — Chronique',
+    pageTitle: 'Installer Chronique',
+    lead:
+      'Chronique s’installe comme un simple exécutable Windows. Ces étapes vont du téléchargement à la première partie convertie.',
+    // 1. Download
+    downloadA: 'Téléchargez le fichier ',
+    downloadFile: 'Chronique-<version>-windows-x64.zip',
+    downloadB: ' depuis ',
+    downloadLink: 'la dernière version',
+    downloadC: ' sur GitHub.',
+    downloadUnzip:
+      'Décompressez-le (clic droit > « Extraire tout… ») ; ne lancez pas l’exécutable depuis l’intérieur du zip.',
+    downloadOs: 'Chronique fonctionne uniquement sous Windows 64 bits.',
+    // 2. SmartScreen
+    smartA: 'Au premier lancement de ',
+    smartFile: 'chronique.exe',
+    smartB:
+      ', Windows peut afficher « Windows a protégé votre ordinateur » et le message « Microsoft Defender SmartScreen a empêché le démarrage d’une application non reconnue ».',
+    smartWhy:
+      'Ce message apparaît parce que Chronique est un petit projet indépendant dont l’exécutable n’est pas signé par un certificat payant ; il ne signale pas un virus détecté.',
+    smartStep1: 'Cliquez sur « Informations complémentaires ».',
+    smartStep2: 'Cliquez sur « Exécuter quand même ».',
+    smartOnce: 'Windows ne le redemande plus ensuite pour ce fichier.',
+    smartUnblockA:
+      'Autre possibilité, avant de décompresser : clic droit sur le zip > Propriétés > cocher « Débloquer » > OK. ',
+    smartUnblockB:
+      'Ne faites cela que pour un fichier téléchargé depuis la page officielle des versions.',
+    // 3. Choosing campaigns
+    chooseA: ' s’ouvre dans votre navigateur.',
+    chooseSettings:
+      'Sur la page Paramètres, les dossiers des jeux et des sauvegardes sont détectés automatiquement ; sinon, indiquez-les.',
+    chooseSave:
+      'Choisissez une sauvegarde : Chronique l’extrait, puis construit les cartes et les blasons à partir des fichiers de votre jeu.',
+    chooseSameCampaign:
+      'Les parties CK3 et EU4 d’une même partie convertie vont dans la même campagne.',
+    chooseFolder: 'Tout est rangé dans ',
+    // 4. Ironman
+    ironmanIntro: 'Seules les sauvegardes en texte sont lisibles.',
+    ironmanCk3A: 'CK3 : lancez le jeu avec l’option ',
+    ironmanCk3B: ', chargez la sauvegarde et laissez passer un mois en jeu ; elle est alors réenregistrée en texte.',
+    ironmanEu4: 'EU4 : jouez sans Ironman.',
+    // 5. AI
+    aiText:
+      'Dans la page Paramètres, choisissez un fournisseur et saisissez votre clé d’API ; elle reste dans votre navigateur. ' +
+      'Sur la page d’un personnage, cliquez ensuite sur « Générer la biographie ».',
+    // 6. Sharing
+    shareA: ' écrit une copie statique du site, à héberger où vous voulez (par exemple GitHub Pages). ',
+    shareWarn: 'Elle contient les données de votre sauvegarde : ne la publiez que si cela vous convient.',
+    h1: 'Télécharger',
+    h2: 'Premier lancement : l’avertissement de Windows',
+    h3: 'Choisir vos parties',
+    h4: 'Sauvegardes Ironman',
+    h5: 'Biographies par IA',
+    h6: 'Partager votre chronique',
+  },
+  en: {
+    docTitle: 'Installing Chronique — Chronique',
+    pageTitle: 'Installing Chronique',
+    lead:
+      'Chronique installs as a simple Windows executable. These steps go from the download to the first converted campaign.',
+    downloadA: 'Download the file ',
+    downloadFile: 'Chronique-<version>-windows-x64.zip',
+    downloadB: ' from ',
+    downloadLink: 'the latest release',
+    downloadC: ' on GitHub.',
+    downloadUnzip:
+      'Unzip it (right click > “Extract All…”); do not run the executable from inside the zip.',
+    downloadOs: 'Chronique works only on 64-bit Windows.',
+    smartA: 'On the first launch of ',
+    smartFile: 'chronique.exe',
+    smartB:
+      ', Windows may show “Windows protected your PC” and the message “Microsoft Defender SmartScreen prevented an unrecognized app from starting”.',
+    smartWhy:
+      'This message appears because Chronique is a small independent project whose executable is not signed with a paid certificate; it does not report a detected virus.',
+    smartStep1: 'Click “More info”.',
+    smartStep2: 'Click “Run anyway”.',
+    smartOnce: 'Windows does not ask again for this file.',
+    smartUnblockA:
+      'Another option, before unzipping: right click the zip > Properties > tick “Unblock” > OK. ',
+    smartUnblockB:
+      'Only do this for a file downloaded from the official releases page.',
+    chooseA: ' opens in your browser.',
+    chooseSettings:
+      'On the Settings page, the game and save folders are detected automatically; otherwise, enter them yourself.',
+    chooseSave:
+      'Choose a save: Chronique extracts it, then builds the maps and coats of arms from your game files.',
+    chooseSameCampaign:
+      'The CK3 and EU4 parts of the same converted playthrough go into the same campaign.',
+    chooseFolder: 'Everything is stored in ',
+    ironmanIntro: 'Only text saves can be read.',
+    ironmanCk3A: 'CK3: start the game with the ',
+    ironmanCk3B: ' option, load the save and let one month pass in game; it is then saved again as text.',
+    ironmanEu4: 'EU4: play without Ironman.',
+    aiText:
+      'On the Settings page, choose a provider and enter your API key; it stays in your browser. ' +
+      'Then, on a character’s page, click “Generate the biography”.',
+    shareA: ' writes a static copy of the site, to host wherever you like (for example GitHub Pages). ',
+    shareWarn: 'It contains the data of your save: publish it only if you are comfortable with that.',
+    h1: 'Download',
+    h2: 'First launch: the Windows warning',
+    h3: 'Choosing your campaigns',
+    h4: 'Ironman saves',
+    h5: 'AI biographies',
+    h6: 'Sharing your chronicle',
+  },
+});
+
+const RELEASES_URL = 'https://github.com/linogaliana/CK3-history-extractor/releases/latest';
+
+// Keeps a file or command name in a <code> element.
+function code(text) {
+  return h('code', null, text);
+}
+
+export async function render(root) {
+  document.title = t('docTitle');
+
+  root.append(
+    article(
+      t('pageTitle'),
+      { lead: h('p', null, t('lead')) },
+      section(
+        t('h1'),
+        h(
+          'p',
+          null,
+          t('downloadA'),
+          code(t('downloadFile')),
+          t('downloadB'),
+          h('a', { href: RELEASES_URL, target: '_blank', rel: 'noopener' }, t('downloadLink')),
+          t('downloadC'),
+        ),
+        h('p', null, t('downloadUnzip')),
+        h('p', null, t('downloadOs')),
+      ),
+      section(
+        t('h2'),
+        h('p', null, t('smartA'), code(t('smartFile')), t('smartB')),
+        h('p', null, t('smartWhy')),
+        h('ol', null, h('li', null, t('smartStep1')), h('li', null, t('smartStep2'))),
+        h('p', null, t('smartOnce')),
+        h('p', null, t('smartUnblockA'), t('smartUnblockB')),
+      ),
+      section(
+        t('h3'),
+        h('p', null, code(t('smartFile')), t('chooseA')),
+        h('p', null, t('chooseSettings')),
+        h('p', null, t('chooseSave')),
+        h('p', null, t('chooseSameCampaign')),
+        h('p', null, t('chooseFolder'), code('Documents\\Chronique\\')),
+      ),
+      section(
+        t('h4'),
+        h('p', null, t('ironmanIntro')),
+        h(
+          'ul',
+          null,
+          h('li', null, t('ironmanCk3A'), code('-debug_mode'), t('ironmanCk3B')),
+          h('li', null, t('ironmanEu4')),
+        ),
+      ),
+      section(t('h5'), h('p', null, t('aiText'))),
+      section(
+        t('h6'),
+        h('p', null, code('chronique.exe --export-site <dossier>'), t('shareA'), t('shareWarn')),
+      ),
+    ),
+  );
+}
