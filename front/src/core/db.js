@@ -43,6 +43,7 @@ export function setDataHint(text) {
 }
 
 let connectionPromise = null;
+let enginePromise = null;
 
 // Sets the tables to register. Must be called before the first query.
 export function configureTables(entries) {
@@ -57,17 +58,36 @@ async function openDatabase() {
   return db;
 }
 
-async function setup() {
-  const db = await openDatabase();
-  for (const { name, url, optional } of ENTRIES) {
-    const href = new URL(url, window.location.href).href;
-    try {
-      await db.registerFileURL(`${name}.parquet`, href, duckdb.DuckDBDataProtocol.HTTP, false);
-    } catch (err) {
-      if (!optional) throw err;
-      console.warn(t('optionalMissing', { name }), err?.message ?? err);
-    }
+// Starts the DuckDB engine once. main.js calls it at startup so the wasm download/compile
+// overlaps with game discovery.
+export function warmUp() {
+  if (!enginePromise) {
+    enginePromise = openDatabase().catch((err) => {
+      enginePromise = null;
+      throw err;
+    });
   }
+  return enginePromise;
+}
+
+async function setup() {
+  const db = await warmUp();
+  await Promise.all(
+    ENTRIES.map(async ({ name, url, optional }) => {
+      const href = new URL(url, window.location.href).href;
+      try {
+        const response = await fetch(href);
+        if (!response.ok) {
+          throw new Error(`${href} (HTTP ${response.status})`);
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        await db.registerFileBuffer(`${name}.parquet`, bytes);
+      } catch (err) {
+        if (!optional) throw err;
+        console.warn(t('optionalMissing', { name }), err?.message ?? err);
+      }
+    }),
+  );
   const conn = await db.connect();
   for (const { name, optional } of ENTRIES) {
     try {
