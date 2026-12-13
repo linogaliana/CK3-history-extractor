@@ -1,7 +1,7 @@
 import './style.css';
-import { configureTables, setDataHint, warmUp } from './core/db.js';
+import { configureTables, setDataHint, warmUp, isEngineReady } from './core/db.js';
 import { fetchLauncherStatus, isLauncher } from './core/launcher.js';
-import { h, loading, errorBox } from './core/ui.js';
+import { h, loading, errorBox, engineLoading } from './core/ui.js';
 import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
 import { gameBadges } from './core/badge.js';
 import { LANGS, lang, setLang, makeT } from './core/i18n.js';
@@ -213,7 +213,7 @@ async function renderRoute() {
     return;
   }
 
-  view.replaceChildren(loading());
+  view.replaceChildren(isEngineReady() ? loading() : engineLoading());
   try {
     const mod = await route.load();
     const root = h('div');
