@@ -1,5 +1,5 @@
 import './style.css';
-import { configureTables, setDataHint } from './core/db.js';
+import { configureTables, setDataHint, warmUp } from './core/db.js';
 import { fetchLauncherStatus, isLauncher } from './core/launcher.js';
 import { h, loading, errorBox } from './core/ui.js';
 import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
@@ -93,18 +93,18 @@ async function readGameKey(url) {
 }
 
 // Finds the games whose data is available: Map key -> base path of its files.
-// For each game key, the folders are tried in order: data/<current lang>/<key>/, data/<other lang>/<key>/,
-// then the legacy data/<key>/. The first one whose game.json says that key wins.
+// For each game key, the folders are probed in parallel: data/<current lang>/<key>/, data/<other lang>/<key>/,
+// then the legacy data/<key>/. The first one in that priority order whose game.json says that key wins.
 async function discoverGames() {
   const keys = Object.keys(GAMES);
   const other = LANGS.find((code) => code !== lang());
   const bases = await Promise.all(
     keys.map(async (key) => {
       const candidates = [`data/${lang()}/${key}/`, `data/${other}/${key}/`, `data/${key}/`];
-      for (const base of candidates) {
-        if ((await readGameKey(`${base}game.json`)) === key) return base;
-      }
-      return null;
+      // All candidates are probed in parallel; the first one in priority order that matches wins.
+      const answers = await Promise.all(candidates.map((base) => readGameKey(`${base}game.json`)));
+      const i = answers.findIndex((answer) => answer === key);
+      return i >= 0 ? candidates[i] : null;
     }),
   );
   const found = new Map();
@@ -125,9 +125,11 @@ async function loadGames() {
   const found = await discoverGames();
   setAvailableGames([...found.keys()]);
 
+  const keys = availableGames();
+  const mods = await Promise.all(keys.map((key) => GAMES[key].load()));
   const entries = [];
-  for (const key of availableGames()) {
-    const mod = await GAMES[key].load();
+  keys.forEach((key, i) => {
+    const mod = mods[i];
     modules.set(key, mod);
     const base = found.get(key);
     for (const table of mod.TABLES) {
@@ -137,7 +139,7 @@ async function loadGames() {
         optional: mod.OPTIONAL_TABLES.has(table),
       });
     }
-  }
+  });
   configureTables(entries);
 }
 
@@ -391,6 +393,8 @@ function buildLayout() {
 }
 
 async function start() {
+  // Starts loading the DuckDB engine now, in parallel with game discovery.
+  warmUp().catch(() => {}); // errors resurface on the first query
   // Before loadGames: game discovery and the sidebar depend on whether the launcher answered.
   launcherStatus = await fetchLauncherStatus();
   if (isLauncher()) setDataHint(LAUNCHER_DATA_HINT);
