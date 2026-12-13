@@ -1,5 +1,17 @@
 /* Installation page (install.js). */
 
+.install {
+  max-width: 46em;
+}
+
+.install code {
+  background: #f8f9fa;
+  border: 1px solid #eaecf0;
+  border-radius: 2px;
+  padding: 0 0.25em;
+  font-size: 0.92em;
+}
+
 .install-figure {
   margin: 0.5em 0 1em;
   padding: 0.5em;
@@ -10,7 +22,7 @@
 
 .install-figure img {
   display: block;
-  max-width: 100%;
+  max-width: min(100%, 420px);
   height: auto;
 }
 
@@ -23,22 +35,143 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4em;
-  margin: 0.5em 0 1em;
+  gap: 0.5em 0.8em;
+  margin: 0.8em 0 1.2em;
+  padding: 0.6em 0.8em;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+}
+
+.install-os-label {
+  font-weight: bold;
+}
+
+.install-os-buttons {
+  display: inline-flex;
 }
 
 .install-os-button {
-  padding: 0.25em 0.8em;
+  padding: 0.3em 1em;
   border: 1px solid #a2a9b1;
-  border-radius: 2px;
-  background: #f8f9fa;
-  color: inherit;
+  background: #fff;
+  color: #202122;
   font: inherit;
   cursor: pointer;
+  margin-left: -1px;
+}
+
+.install-os-button:first-child {
+  margin-left: 0;
+  border-radius: 2px 0 0 2px;
+}
+
+.install-os-button:last-child {
+  border-radius: 0 2px 2px 0;
 }
 
 .install-os-button[aria-pressed="true"] {
-  background: #eaf3ff;
+  background: #36c;
   border-color: #36c;
+  color: #fff;
   font-weight: bold;
+  position: relative;
+}
+
+.install-os-button:focus-visible {
+  outline: 2px solid #36c;
+  outline-offset: 2px;
+  position: relative;
+}
+
+.install-os-hint {
+  font-size: 0.88em;
+}
+
+.install-steps {
+  padding-left: 1.6em;
+  margin: 0.6em 0 0.8em;
+}
+
+.install-steps > li {
+  margin: 0.45em 0;
+  padding-left: 0.2em;
+}
+
+.install-cmd {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4em;
+  margin: 0.4em 0 0.6em;
+}
+
+.install-cmd pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0.4em 0.7em;
+  background: #f8f9fa;
+  border: 1px solid #eaecf0;
+  border-radius: 2px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.install-cmd pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 0.95em;
+}
+
+.install-copy {
+  flex: 0 0 auto;
+  padding: 0 0.8em;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #fff;
+  color: #202122;
+  font: inherit;
+  font-size: 0.88em;
+  cursor: pointer;
+}
+
+.install-copy:hover {
+  background: #eaecf0;
+}
+
+.install-note {
+  margin: 0.8em 0;
+  padding: 0.5em 0.9em;
+  border-left: 4px solid;
+}
+
+.install-note > p {
+  margin: 0.3em 0;
+}
+
+.install-note-info {
+  border-color: #36c;
+  background: #eaf3ff;
+}
+
+.install-note-warn {
+  border-color: #fc3;
+  background: #fef6e7;
+}
+
+.install-note-title {
+  font-weight: bold;
+}
+
+.install-more {
+  margin: 0.6em 0;
+}
+
+.install-more > summary {
+  cursor: pointer;
+  color: #36c;
+}
+
+.install-more > p {
+  margin: 0.4em 0 0 1em;
 }
