@@ -4,6 +4,7 @@ import mvp_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js?ur
 import duckdb_wasm_eh from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url';
 import eh_worker from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url';
 import { makeT } from './i18n.js';
+import { isDemo } from './demo.js';
 
 const t = makeT({
   fr: {
@@ -29,6 +30,15 @@ const MANUAL_BUNDLES = {
   eh: { mainModule: duckdb_wasm_eh, mainWorker: eh_worker },
 };
 
+// jsDelivr serves the wasm in brotli with a one-year cache; the launcher keeps the bundled copy (offline use).
+const CDN_DIST = `https://cdn.jsdelivr.net/npm/${duckdb.PACKAGE_NAME}@${duckdb.PACKAGE_VERSION}/dist/`;
+const BUNDLES = isDemo()
+  ? {
+      mvp: { mainModule: `${CDN_DIST}duckdb-mvp.wasm`, mainWorker: mvp_worker },
+      eh: { mainModule: `${CDN_DIST}duckdb-eh.wasm`, mainWorker: eh_worker },
+    }
+  : MANUAL_BUNDLES;
+
 // Set by configureTables() before the first query: [{ name, url, optional }].
 // name is the DuckDB table/view name, url the Parquet path relative to the page.
 let ENTRIES = [];
@@ -44,6 +54,12 @@ export function setDataHint(text) {
 
 let connectionPromise = null;
 let enginePromise = null;
+let engineReady = false;
+
+// Lets the UI tell the first (slow) engine load apart from an ordinary page load.
+export function isEngineReady() {
+  return engineReady;
+}
 
 // Sets the tables to register. Must be called before the first query.
 export function configureTables(entries) {
@@ -51,7 +67,7 @@ export function configureTables(entries) {
 }
 
 async function openDatabase() {
-  const bundle = await duckdb.selectBundle(MANUAL_BUNDLES);
+  const bundle = await duckdb.selectBundle(BUNDLES);
   const worker = new Worker(bundle.mainWorker);
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
@@ -62,10 +78,15 @@ async function openDatabase() {
 // overlaps with game discovery.
 export function warmUp() {
   if (!enginePromise) {
-    enginePromise = openDatabase().catch((err) => {
-      enginePromise = null;
-      throw err;
-    });
+    enginePromise = openDatabase()
+      .then((db) => {
+        engineReady = true;
+        return db;
+      })
+      .catch((err) => {
+        enginePromise = null;
+        throw err;
+      });
   }
   return enginePromise;
 }

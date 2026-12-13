@@ -5,11 +5,15 @@ const t = makeT({
     contents: 'Sommaire',
     tagline: 'Un article de la Chronique.',
     loading: 'Chargement…',
+    engineLoading: 'Chargement du moteur de données…',
+    engineLoadingHint: 'Le premier affichage prend quelques secondes ; les suivants sont immédiats.',
   },
   en: {
     contents: 'Contents',
     tagline: 'An article from the Chronicle.',
     loading: 'Loading…',
+    engineLoading: 'Loading the data engine…',
+    engineLoadingHint: 'The first display takes a few seconds; the next ones are instant.',
   },
 });
 
@@ -328,6 +332,15 @@ export function article(title, opts, ...sections) {
 
 export function loading() {
   return h('div', { class: 'loading' }, t('loading'));
+}
+
+// Shown while the DuckDB engine is still downloading/compiling (first page of a visit).
+export function engineLoading() {
+  return h('div', { class: 'loading engine-loading', role: 'status' },
+    h('div', { class: 'spinner', 'aria-hidden': 'true' }),
+    h('p', {}, t('engineLoading')),
+    h('p', { class: 'loading-hint' }, t('engineLoadingHint')),
+  );
 }
 
 export function errorBox(err) {

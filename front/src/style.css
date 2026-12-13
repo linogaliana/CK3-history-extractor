@@ -674,6 +674,28 @@ ol.timeline .timeline-body {
   color: #54595d;
 }
 
+.engine-loading .spinner {
+  width: 2em;
+  height: 2em;
+  margin: 0 auto 1em;
+  border: 3px solid #c8ccd1;
+  border-top-color: #36c;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.loading-hint {
+  font-size: 0.85em;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .engine-loading .spinner { animation-duration: 3s; }
+}
+
 .error {
   margin: 1em 0;
   padding: 0.75em 1em;
