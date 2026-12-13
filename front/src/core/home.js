@@ -1,6 +1,6 @@
 import './home.css';
 import { query, sqlId, sqlString } from './db.js';
-import { h, ckDate, ckYear, article, section } from './ui.js';
+import { h, ckDate, ckYear, article, section, plainLink } from './ui.js';
 import { hasGame, availableGames, GAME_INFO } from './games.js';
 import { gameBadges } from './badge.js';
 import { allStates, allDynasties } from './world.js';
@@ -11,12 +11,16 @@ const t = makeT({
     noFrise: 'Frise indisponible : dates manquantes.',
     infoUnavailable: 'Information indisponible pour le moment.',
     introSpan: 'La chronique couvre les années {from} à {to}.',
-    ck3Part: ({ house, start, end, count, realm }) =>
-      `La partie Crusader Kings III court de ${start} à ${end} ` +
-      `et compte ${count} souverain${count > 1 ? 's' : ''} ${house ? `de la maison « ${house} »` : 'du joueur'}` +
-      (realm ? `, d’abord à la tête de « ${realm} »` : '') +
+    // Sentence parts: strings, or nodes for the links (house, realm, rulers count, EU4 country).
+    ck3Part: ({ house, start, end, count, realm }) => [
+      `La partie Crusader Kings III court de ${start} à ${end} et compte `,
+      h('a', { href: '#/lineage' }, `${count} souverain${count > 1 ? 's' : ''}`),
+      ' ',
+      ...(house ? ['de la maison « ', house, ' »'] : ['du joueur']),
+      ...(realm ? [', d’abord à la tête de « ', realm, ' »'] : []),
       '.',
-    eu4Part: 'La partie Europa Universalis IV dirige « {country} » de {start} à {end}.',
+    ],
+    eu4Part: ({ country, start, end }) => ['La partie Europa Universalis IV dirige « ', country, ` » de ${start} à ${end}.`],
     gap: 'Une lacune de {years} ans, de {from} à {to}, sépare la fin de la partie CK3 du début de la partie EU4.',
     overlap: 'Les deux parties se recouvrent de {from} à {to}.',
     noGame: 'Aucune partie n’est chargée pour le moment.',
@@ -91,12 +95,16 @@ const t = makeT({
     noFrise: 'Timeline unavailable: dates missing.',
     infoUnavailable: 'Information unavailable for now.',
     introSpan: 'The chronicle covers the years {from} to {to}.',
-    ck3Part: ({ house, start, end, count, realm }) =>
-      `The Crusader Kings III part runs from ${start} to ${end} ` +
-      `and has ${count} ${count > 1 ? 'rulers' : 'ruler'} ${house ? `of the house “${house}”` : 'of the player'}` +
-      (realm ? `, first at the head of “${realm}”` : '') +
+    // Sentence parts: strings, or nodes for the links (house, realm, rulers count, EU4 country).
+    ck3Part: ({ house, start, end, count, realm }) => [
+      `The Crusader Kings III part runs from ${start} to ${end} and has `,
+      h('a', { href: '#/lineage' }, `${count} ${count > 1 ? 'rulers' : 'ruler'}`),
+      ' ',
+      ...(house ? ['of the house “', house, '”'] : ['of the player']),
+      ...(realm ? [', first at the head of “', realm, '”'] : []),
       '.',
-    eu4Part: 'The Europa Universalis IV part rules “{country}” from {start} to {end}.',
+    ],
+    eu4Part: ({ country, start, end }) => ['The Europa Universalis IV part rules “', country, `” from ${start} to ${end}.`],
     gap: 'A gap of {years} years, from {from} to {to}, separates the end of the CK3 part from the start of the EU4 part.',
     overlap: 'The two parts overlap from {from} to {to}.',
     noGame: 'No game is loaded for now.',
@@ -295,6 +303,7 @@ async function loadCk3Core() {
     characterId: row.character_id === null || row.character_id === undefined ? null : Number(row.character_id),
     name: row.name ?? `Personnage ${row.character_id}`,
     house: row.house?.name ?? null,
+    houseId: row.house?.id ?? null,
     start: row.reign_start,
     // A reign ends when the next ruler starts, or at the current date for the last one.
     end: lineage[i + 1]?.reign_start ?? current,
@@ -332,6 +341,13 @@ async function loadEu4Core() {
   };
 }
 
+// A named entity as a link when its id is known, as plain text otherwise; null when it has no name.
+function nameLink(kind, id, name) {
+  if (!name) return null;
+  if (id === null || id === undefined) return name;
+  return plainLink(kind, { id, name });
+}
+
 function buildIntro(ck3, eu4) {
   const sentences = [];
   const ck3Start = ck3 && ck3.rulers.length ? ckYear(ck3.rulers[0].start) : null;
@@ -347,8 +363,11 @@ function buildIntro(ck3, eu4) {
 
   if (ck3 && ck3Start !== null) {
     // House of the last ruler (the first one when that is unknown), else the generic "of the player".
-    const house = ck3.rulers[ck3.rulers.length - 1].house ?? ck3.rulers[0].house;
-    const realm = ck3.realms.get(ck3.rulers[0].characterId)?.name;
+    const last = ck3.rulers[ck3.rulers.length - 1];
+    const houseRuler = last.house ? last : ck3.rulers[0];
+    const house = nameLink('house', houseRuler.houseId, houseRuler.house);
+    const realmRef = ck3.realms.get(ck3.rulers[0].characterId);
+    const realm = realmRef ? nameLink('title', realmRef.id, realmRef.name) : null;
     sentences.push(
       t('ck3Part', {
         house,
@@ -363,7 +382,9 @@ function buildIntro(ck3, eu4) {
   if (eu4 && eu4Start !== null) {
     sentences.push(
       t('eu4Part', {
-        country: eu4.country,
+        country: eu4.tag
+          ? h('a', { class: 'ref ref-country', href: `#/eu4/country/${encodeURIComponent(eu4.tag)}` }, eu4.country)
+          : eu4.country,
         start: eu4Start,
         end: eu4End ?? '…',
       }),
@@ -379,7 +400,15 @@ function buildIntro(ck3, eu4) {
   }
 
   if (sentences.length === 0) sentences.push(t('noGame'));
-  return h('p', { class: 'home-intro home-wide' }, sentences.join(' '));
+
+  // Each sentence is a string or an array of strings and nodes; flatten them into one paragraph.
+  const parts = [];
+  sentences.forEach((sentence, i) => {
+    if (i > 0) parts.push(' ');
+    if (Array.isArray(sentence)) parts.push(...sentence);
+    else parts.push(sentence);
+  });
+  return h('p', { class: 'home-intro home-wide' }, ...parts);
 }
 
 // Greedy packing: an item goes on the first row whose last segment ends before it starts.
