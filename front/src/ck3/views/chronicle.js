@@ -275,7 +275,7 @@ const PRISON_KEYS = ['imprisoned', 'imprisoned_other', 'released_from_prison_mem
 const PRISONERS_CAP = 30;
 // Rivalry memory keys (type_key) read from the rulers' own memories, and the roles that name the rival.
 const RIVAL_KEYS = ['became_rivals', 'became_nemesis', 'let_go_of_rivalry', 'stopped_being_rivals', 'rival_died', 'nemesis_died'];
-const RIVAL_ROLES = ['new_relation', 'new_nemesis', 'rival', 'nemesis'];
+const RIVAL_ROLES = ['rival', 'nemesis', 'old_rival', 'dead_relation', 'new_relation', 'new_nemesis'];
 const RIVAL_LET_GO_KEYS = ['let_go_of_rivalry', 'stopped_being_rivals'];
 const FEUD_START = 'house_feud_started_memory';
 const FEUD_END = 'house_feud_ended_memory';
@@ -1088,7 +1088,11 @@ function rivalryEvents(memories, rulerId) {
     const other = feudOther(start, rulerId);
     const otherId = holderId(other);
     if (otherId === null) continue;
-    const i = ends.findIndex((e, j) => !used.has(j) && e.key >= start.key && e.other === otherId);
+    // The end memory names only the current head of the other house, who may have succeeded the one named at the
+    // start: prefer an end naming the same character, else take the first later unused end.
+    const later = (e, j) => !used.has(j) && e.key >= start.key;
+    let i = ends.findIndex((e, j) => later(e, j) && e.other === otherId);
+    if (i < 0) i = ends.findIndex(later);
     if (i >= 0) used.add(i);
     feuds.push({
       other,
