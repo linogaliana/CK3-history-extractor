@@ -46,7 +46,9 @@ async function request(path, body) {
     data = null;
   }
   if (!response.ok) {
-    throw new Error(data?.error ?? t('httpError', { status: response.status }));
+    const error = new Error(data?.error ?? t('httpError', { status: response.status }));
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -75,7 +77,8 @@ export function saveSettings(patch) {
   return request('settings', patch);
 }
 
-// Opens the native folder dialog on the launcher's desktop (Windows only, 501 elsewhere).
+// Opens the native folder dialog on the launcher's desktop (Windows, macOS, and Linux with zenity or kdialog;
+// 501 when unavailable).
 // Resolves to { path }, the path being null when the dialog was cancelled.
 export function pickFolder(initial, title) {
   return request('pick-folder', { initial, title });

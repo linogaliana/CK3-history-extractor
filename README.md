@@ -19,15 +19,17 @@ Chronique turns your Crusader Kings III and Europa Universalis IV histories into
 
 ## Getting started
 
-1. Download `Chronique-<version>-windows-x64.zip` from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it.
-2. Run `chronique.exe`. It opens in your browser.
+1. Download the zip for your system from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it: `Chronique-<version>-windows-x64.zip`, `Chronique-<version>-macos-arm64.zip` for Apple silicon Macs, or `Chronique-<version>-linux-x64.zip`.
+2. Run `chronique.exe` on Windows, or `./chronique` on macOS and Linux. It opens in your browser. On macOS, first remove the quarantine flag once with `xattr -dr com.apple.quarantine <unzipped folder>`, otherwise macOS refuses to open the unsigned programs.
 3. On the Settings page, pick a save. Chronique extracts it and builds the maps and coats of arms from your game files.
 
-Everything is kept in `Documents\Chronique\`. The site is available in French and English, and can write character biographies with an AI provider of your choice (your API key stays in your browser).
+The macOS and Linux builds are new and little tested.
+
+Everything is kept in `Documents\Chronique\` on Windows, and in `~/Documents/Chronique/` on macOS and Linux. The site is available in French and English, and can write character biographies with an AI provider of your choice (your API key stays in your browser).
 
 **Ironman saves don't work.** Only text saves can be read. For CK3, start the game with `-debug_mode`, load the save and let a month pass: it will be saved again as text. For EU4, play without Ironman.
 
-To share your wiki, `chronique.exe --export-site <folder>` writes a static copy you can host anywhere. It contains your save's data, so only publish it if you are fine with that.
+To share your wiki, `chronique --export-site <folder>` (`chronique.exe` on Windows) writes a static copy you can host anywhere. It contains your save's data, so only publish it if you are fine with that.
 
 ## For developers
 

@@ -18,3 +18,27 @@
   margin-top: 0.4em;
   font-size: 0.9em;
 }
+
+.install-os {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.5em 0 1em;
+}
+
+.install-os-button {
+  padding: 0.25em 0.8em;
+  border: 1px solid #a2a9b1;
+  border-radius: 2px;
+  background: #f8f9fa;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.install-os-button[aria-pressed="true"] {
+  background: #eaf3ff;
+  border-color: #36c;
+  font-weight: bold;
+}

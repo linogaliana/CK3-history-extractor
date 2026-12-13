@@ -8,7 +8,8 @@ Run from anywhere (paths are resolved from this script's location):
     python tools/package_release.py --target-dir D:/cargo-target --out D:/release
 
 The package is written to <out>/Chronique/ and zipped to
-<out>/Chronique-<version>-<platform>.zip.
+<out>/Chronique-<version>-<platform>.zip, where <platform> is windows-x64,
+macos-arm64 or linux-x64 (see platform_name()).
 
 front/public/{data,coa,map,eu4map,eu4flags} hold the developer's own save data and
 game images. Vite copies front/public/ into front/dist/, so those top-level folders
@@ -19,10 +20,12 @@ Standard library only.
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -41,25 +44,53 @@ BINARIES = ["chronique", "ck3_history_extractor", "eu4_history_extractor"]
 # Top-level entries of front/dist/ that come from front/public/ and hold personal data.
 PERSONAL_DIRS = ["data", "coa", "map", "eu4map", "eu4flags"]
 
-LISEZMOI = """\
+def lisezmoi():
+    """Return the LISEZMOI text for the platform this script runs on."""
+    if IS_WINDOWS:
+        launch = "1. Double-cliquez sur chronique.exe."
+        window = "la fenetre de Chronique"
+        command = "chronique.exe"
+        data_dir = "Documents\\Chronique"
+        sep = "\\"
+        stop = "7. Pour arreter Chronique, fermez sa fenetre."
+    else:
+        window = "le terminal"
+        command = "./chronique"
+        data_dir = "~/Documents/Chronique"
+        sep = "/"
+        stop = "7. Pour arreter Chronique, fermez le terminal ou appuyez sur Ctrl+C."
+        if sys.platform == "darwin":
+            launch = (
+                "1. macOS bloque les applications non signees. Une seule fois, ouvrez le\n"
+                "   Terminal, tapez xattr -dr com.apple.quarantine  puis faites glisser ce dossier\n"
+                "   dans la fenetre et appuyez sur Entree. Double-cliquez ensuite sur chronique."
+            )
+        else:
+            launch = (
+                "1. Dans un terminal ouvert dans ce dossier, lancez ./chronique (si besoin, rendez\n"
+                "   les programmes executables : chmod +x chronique ck3_history_extractor\n"
+                "   eu4_history_extractor)."
+            )
+
+    return f"""\
 CHRONIQUE - encyclopedie de vos parties CK3 et EU4
 
-1. Double-cliquez sur chronique.exe.
+{launch}
 2. Votre navigateur s'ouvre sur http://127.0.0.1:8642/ (si ce port est pris,
-   l'adresse exacte est affichee dans la fenetre de Chronique).
+   l'adresse exacte est affichee dans {window}).
 3. Allez sur la page "Sauvegardes".
 4. Choisissez votre sauvegarde (CK3 ou EU4) : Chronique lance l'extraction,
    puis cree les blasons, la carte et les drapeaux a partir de votre installation
    du jeu. Les dossiers Steam et de sauvegardes sont detectes automatiquement ;
    vous pouvez les changer depuis la page "Sauvegardes".
-5. Vos donnees sont enregistrees dans Documents\\Chronique (parametres
-   chronique.json, dossier campagnes\\ et dossier assets\\).
+5. Vos donnees sont enregistrees dans {data_dir} (parametres
+   chronique.json, dossier campagnes{sep} et dossier assets{sep}).
 6. Les sauvegardes ironman (format binaire) ne sont pas prises en charge :
    Chronique le signale. Solution : convertir la sauvegarde en texte (voir la
    section "De-iron-manning" du README du depot), ou jouer une partie non ironman.
-7. Pour arreter Chronique, fermez sa fenetre.
+{stop}
 
-Confidentialite : la commande "chronique.exe --export-site <dossier>" cree une
+Confidentialite : la commande "{command} --export-site <dossier>" cree une
 copie statique du site avec les donnees de la campagne active (personnages,
 dynasties, evenements). Ne publiez ce dossier que si vous etes d'accord pour
 rendre ces donnees publiques.
@@ -67,7 +98,14 @@ rendre ces donnees publiques.
 
 
 def platform_name():
-    return "windows-x64" if IS_WINDOWS else sys.platform
+    if IS_WINDOWS:
+        return "windows-x64"
+    machine = platform.machine().lower()
+    if sys.platform == "darwin":
+        return "macos-arm64" if machine in ("arm64", "aarch64") else "macos-x64"
+    if sys.platform.startswith("linux"):
+        return "linux-x64" if machine in ("x86_64", "amd64") else f"linux-{machine}"
+    return sys.platform
 
 
 def fail(message):
@@ -138,12 +176,21 @@ def copy_site(destination):
 
 
 def write_zip(package_dir, zip_path):
+    """Zip package_dir. Binaries get mode 755 and other files 644, so they stay executable on Unix."""
     if zip_path.exists():
         zip_path.unlink()
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+    binary_names = {name + EXE_SUFFIX for name in BINARIES}
+    with zipfile.ZipFile(zip_path, "w") as archive:
         for path in sorted(package_dir.rglob("*")):
-            if path.is_file():
-                archive.write(path, path.relative_to(package_dir.parent).as_posix())
+            if not path.is_file():
+                continue
+            arcname = path.relative_to(package_dir.parent).as_posix()
+            info = zipfile.ZipInfo(arcname, date_time=time.localtime(path.stat().st_mtime)[:6])
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3  # Unix
+            is_binary = path.parent == package_dir and path.name in binary_names
+            info.external_attr = (0o100755 if is_binary else 0o100644) << 16
+            archive.writestr(info, path.read_bytes())
 
 
 def main():
@@ -176,7 +223,7 @@ def main():
         shutil.copy2(target_dir / "release" / (name + EXE_SUFFIX), package_dir / (name + EXE_SUFFIX))
     shutil.copy2(LICENSE_FILE, package_dir / "license.txt")
     shutil.copy2(UPSTREAM_LICENSE_FILE, package_dir / "license-upstream-MIT.txt")
-    (package_dir / "LISEZMOI.txt").write_text(LISEZMOI, encoding="utf-8")
+    (package_dir / "LISEZMOI.txt").write_text(lisezmoi(), encoding="utf-8")
 
     zip_path = out / f"Chronique-{version}-{platform_name()}.zip"
     write_zip(package_dir, zip_path)
