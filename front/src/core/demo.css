@@ -100,3 +100,29 @@
   outline: 2px solid #36c;
   outline-offset: 2px;
 }
+
+/* Brand and game names in the presentation paragraphs. */
+.demo-brand {
+  font-weight: bold;
+  color: #7a5c00;
+}
+
+.demo-game {
+  font-weight: 600;
+}
+
+.demo-game-ck3 {
+  color: #8b1a1a;
+}
+
+.demo-game-eu4 {
+  color: #1f4e8c;
+}
+
+/* Medallions sized to the surrounding text. */
+.demo-panel .game-badge {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: middle;
+  margin-right: 0.2em;
+}
