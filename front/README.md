@@ -105,6 +105,16 @@ Pour publier, copier le contenu de `front/dist/` sur un hébergement statique qu
 
 **Attention :** publier ce dossier rend publiques les données de votre sauvegarde (personnages, dynasties, événements, etc.). Ne publiez que si vous en êtes d'accord.
 
+### Version de démonstration
+
+Compiler avec la variable `VITE_DEMO=1` produit la version de démonstration, depuis `front/` :
+
+```sh
+VITE_DEMO=1 npm run build
+```
+
+Le site est le même, avec en plus une fenêtre de présentation affichée à la première visite et un lien « À propos de cette démo » dans la barre latérale. C’est cette version que le workflow GitHub Pages publie.
+
 ## 6. Wiki combiné (CK3 et EU4)
 
 Quand les données des deux jeux sont présentes (`front/public/data/ck3/` et `front/public/data/eu4/`), le site les charge ensemble : il n’y a plus de sélecteur de jeu. Chaque page affiche en haut à droite un médaillon par jeu qui l’alimente (couronne rouge pour CK3, caravelle bleue pour EU4), et la page d’accueil présente les deux jeux.
