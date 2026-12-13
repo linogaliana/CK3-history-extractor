@@ -63,6 +63,18 @@ const t = makeT({
     'section.traits': 'Traits',
     'section.vassals': 'Vassaux',
     'section.artifacts': 'Artefacts',
+    'section.government': 'Gouvernement',
+    'gov.form': 'Forme de gouvernement : {form}',
+    'gov.lawSuccession': 'Loi de succession',
+    'gov.lawGender': 'Loi de genre',
+    'gov.lawAuthority': 'Autorité de la couronne',
+    'gov.lawOther': 'Autres lois',
+    'gov.council': 'Conseil',
+    'gov.line': 'Ligne de succession',
+    'gov.more': '… et {count} autres',
+    'council.position': 'Poste',
+    'council.councillor': 'Titulaire',
+    'council.task': 'Tâche',
     'family.parents': 'Parents',
     'family.spouses': 'Conjoints',
     'family.formerSpouses': 'Anciens conjoints',
@@ -121,6 +133,18 @@ const t = makeT({
     'section.traits': 'Traits',
     'section.vassals': 'Vassals',
     'section.artifacts': 'Artifacts',
+    'section.government': 'Government',
+    'gov.form': 'Form of government: {form}',
+    'gov.lawSuccession': 'Succession law',
+    'gov.lawGender': 'Gender law',
+    'gov.lawAuthority': 'Crown authority',
+    'gov.lawOther': 'Other laws',
+    'gov.council': 'Council',
+    'gov.line': 'Line of succession',
+    'gov.more': '… and {count} more',
+    'council.position': 'Position',
+    'council.councillor': 'Councillor',
+    'council.task': 'Task',
     'family.parents': 'Parents',
     'family.spouses': 'Spouses',
     'family.formerSpouses': 'Former spouses',
@@ -267,6 +291,80 @@ function artifactRow(a) {
   ];
 }
 
+const GENDER_LAWS = new Set([
+  'male_only_law',
+  'male_preference_law',
+  'equal_law',
+  'female_preference_law',
+  'female_only_law',
+]);
+const AUTHORITY_PREFIXES = ['crown_authority_', 'tribal_authority_', 'theocratic_authority_'];
+const LAW_GROUPS = [
+  ['succession', 'gov.lawSuccession'],
+  ['gender', 'gov.lawGender'],
+  ['authority', 'gov.lawAuthority'],
+  ['other', 'gov.lawOther'],
+];
+// Council posts in display order; unknown posts come after them, the spouse last.
+const COUNCIL_ORDER = [
+  'councillor_chancellor',
+  'councillor_marshal',
+  'councillor_steward',
+  'councillor_spymaster',
+  'councillor_court_chaplain',
+];
+const SUCCESSION_SHOWN = 5;
+
+// A nested column as a list: a JSON string or an already-parsed array; anything else is empty.
+function listOf(value) {
+  const parsed = typeof value === 'string' ? parseJson(value) : value;
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+function lawGroupOf(key) {
+  if (key.endsWith('_succession_law')) return 'succession';
+  if (GENDER_LAWS.has(key)) return 'gender';
+  if (AUTHORITY_PREFIXES.some((p) => key.startsWith(p))) return 'authority';
+  return 'other';
+}
+
+function councilRank(entry) {
+  const i = COUNCIL_ORDER.indexOf(entry.position_key);
+  if (i !== -1) return i;
+  return entry.position_key === 'councillor_spouse' ? COUNCIL_ORDER.length + 1 : COUNCIL_ORDER.length;
+}
+
+function lawSubsections(laws) {
+  return LAW_GROUPS.map(([group, key]) => {
+    const items = laws.filter((l) => lawGroupOf(l.key) === group);
+    return items.length
+      ? subsection(t(key), h('ul', null, items.map((l) => h('li', null, l.name || l.key))))
+      : null;
+  });
+}
+
+function councilSubsection(council) {
+  const rows = council.map((e) => [
+    e.position || e.task || '—',
+    link('character', e.councillor),
+    e.position ? e.task || '—' : '—',
+  ]);
+  return subsection(
+    t('gov.council'),
+    wikitable([t('council.position'), t('council.councillor'), t('council.task')], rows),
+  );
+}
+
+function successionSubsection(refs) {
+  const shown = refs.slice(0, SUCCESSION_SHOWN);
+  const more = refs.length - shown.length;
+  return subsection(
+    t('gov.line'),
+    h('ol', null, shown.map((r) => h('li', null, link('character', r)))),
+    more > 0 ? h('p', { class: 'muted' }, t('gov.more', { count: more })) : null,
+  );
+}
+
 export async function render(root, params) {
   const rows = await query(`SELECT * FROM characters WHERE id = ${sqlId(params.id)}`);
   const c = rows[0];
@@ -391,6 +489,21 @@ export async function render(root, params) {
     lineage ? [t('info.played'), t('info.yes')] : null,
   ];
 
+  // Government: form, laws, council and line of succession (filled for living landed rulers only).
+  const govForm = c.government || null;
+  const laws = listOf(c.laws).filter((l) => l && typeof l.key === 'string');
+  const successionRefs = refList(listOf(c.succession));
+  const council = listOf(c.council)
+    .filter((e) => e && e.councillor && e.councillor.id != null)
+    .sort((a, b) => councilRank(a) - councilRank(b));
+  const govSec = sec(
+    t('section.government'),
+    govForm ? h('p', null, t('gov.form', { form: govForm })) : null,
+    ...lawSubsections(laws),
+    council.length ? councilSubsection(council) : null,
+    successionRefs.length ? successionSubsection(successionRefs) : null,
+  );
+
   // Sections.
   const bioSec = sec(
     t('section.biography'),
@@ -464,6 +577,8 @@ export async function render(root, params) {
     sortedTitles,
     memoryList,
     artifactList,
+    laws,
+    succession: successionRefs,
   };
   const aiSec = bioSection({
     game: 'ck3',
@@ -497,6 +612,7 @@ export async function render(root, params) {
       aiSec,
       storedBio ? null : bioSec,
       titlesSec,
+      govSec,
       familySec,
       skillsSec,
       traitsSec,
