@@ -41,3 +41,25 @@ The default port is 8642 and the default home is `Documents\Chronique`.
 ## Releases
 
 `python tools/package_release.py` builds the site and the binaries and writes `release/Chronique-<version>-<platform>.zip`. Your own data in `front/public/` is never included. Pushing a `v*` tag runs the release workflow, which attaches the zip to a GitHub release.
+
+## Demo site
+
+The demo is served on GitHub Pages. The "Demo site (GitHub Pages)" workflow rebuilds it on every push to `main`, or by hand from Actions > Demo site (GitHub Pages) > Run workflow.
+
+The game files never go online, only the generated images and the extracted data. Everything in the save becomes public.
+
+To change the demo data:
+
+1. Extract the CK3 and EU4 sample campaigns with the launcher (same campaign for both).
+2. Export the site: `chronique.exe --export-site <dir>`.
+3. Make the bundle: `python tools/prepare_demo_bundle.py <dir>`. It writes `demo-data.zip`.
+4. Upload the zip to the `demo-data` release:
+
+   ```sh
+   gh release create demo-data --prerelease --title "Données de la démo" --notes "..."   # only if the release does not exist yet
+   gh release upload demo-data demo-data.zip --clobber
+   ```
+
+5. Rerun the workflow from the Actions tab.
+
+One-time setup: in the repository settings, Pages > Source = "GitHub Actions".

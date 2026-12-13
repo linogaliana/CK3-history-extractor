@@ -1,0 +1,77 @@
+name: Demo site (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front/package-lock.json
+
+      - name: Build the front in demo mode
+        working-directory: front
+        env:
+          VITE_DEMO: '1'
+        run: |
+          npm ci
+          npm run build
+
+      - name: Download the demo data
+        # The build empties front/dist/, so the data is unzipped after it.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release download demo-data --pattern demo-data.zip --dir "$RUNNER_TEMP" --clobber; then
+            echo "::error::Release demo-data or its asset demo-data.zip is missing. Run tools/prepare_demo_bundle.py on an export, then upload the zip with: gh release upload demo-data <zip> --clobber"
+            exit 1
+          fi
+          unzip -q "$RUNNER_TEMP/demo-data.zip" -d front/dist
+
+      - name: Check the demo data
+        run: |
+          if ! find front/dist/data -name game.json -print -quit 2>/dev/null | grep -q .; then
+            echo "::error::No game.json found under front/dist/data. Check the demo-data.zip content (run tools/prepare_demo_bundle.py again)."
+            exit 1
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: front/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
