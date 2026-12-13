@@ -24,7 +24,7 @@ const WORKERS: usize = 4;
 /// Taille maximale d'un corps de requête JSON.
 const MAX_BODY: usize = 64 * 1024;
 /// Types de biographies acceptés par `POST /api/bios`.
-const BIO_KINDS: [&str; 1] = ["character"];
+const BIO_KINDS: [&str; 3] = ["character", "ruler", "country"];
 
 /// Corps de réponse : flux d'octets de taille connue.
 type Body = Box<dyn Read + Send>;
@@ -473,9 +473,11 @@ fn pick_folder_route(request: &mut Request) -> Result<(u16, Value), ApiError> {
     }
 }
 
-/// Valide la charge utile de `POST /api/bios` : jeu, type, identifiant entier
-/// positif et biographie (objet JSON).
-fn parse_bio_payload(body: &Value) -> Result<(Game, &str, u64, &Map<String, Value>), ApiError> {
+/// Valide la charge utile de `POST /api/bios` : jeu, type, identifiant et
+/// biographie (objet JSON). L'identifiant est renvoyé sous forme de chaîne sûre
+/// pour le nom de fichier : un entier (personnage, souverain) ou une étiquette de
+/// pays EU4 validée (ne contient jamais de séparateur ni de point).
+fn parse_bio_payload(body: &Value) -> Result<(Game, &str, String, &Map<String, Value>), ApiError> {
     let obj = body
         .as_object()
         .ok_or_else(|| ApiError::bad_request("Corps de requête invalide."))?;
@@ -491,15 +493,43 @@ fn parse_bio_payload(body: &Value) -> Result<(Game, &str, u64, &Map<String, Valu
         .ok_or_else(|| {
             ApiError::bad_request(format!("Type de biographie inconnu. Types acceptés : {}.", BIO_KINDS.join(", ")))
         })?;
-    let id = obj
-        .get("id")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| ApiError::bad_request("L'identifiant doit être un entier positif."))?;
+    if matches!(kind, "ruler" | "country") && game != Game::Eu4 {
+        return Err(ApiError::bad_request(format!(
+            "Le type de biographie « {kind} » n'existe que pour EU4, pas pour {}.",
+            game.label()
+        )));
+    }
+    let id = match kind {
+        "country" => obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|tag| is_eu4_country_tag(tag))
+            .map(str::to_string)
+            .ok_or_else(|| {
+                ApiError::bad_request(
+                    "L'étiquette de pays doit faire 3 caractères : une majuscule, puis des majuscules ou des chiffres (ex. FRA, D01).",
+                )
+            })?,
+        _ => obj
+            .get("id")
+            .and_then(Value::as_u64)
+            .map(|n| n.to_string())
+            .ok_or_else(|| ApiError::bad_request("L'identifiant doit être un entier positif."))?,
+    };
     let bio = obj
         .get("bio")
         .and_then(Value::as_object)
         .ok_or_else(|| ApiError::bad_request("La biographie doit être un objet JSON."))?;
     Ok((game, kind, id, bio))
+}
+
+/// Vrai si `tag` est une étiquette de pays EU4 : exactement 3 caractères ASCII,
+/// une majuscule en premier, puis des majuscules ou des chiffres.
+fn is_eu4_country_tag(tag: &str) -> bool {
+    let bytes = tag.as_bytes();
+    bytes.len() == 3
+        && bytes[0].is_ascii_uppercase()
+        && bytes[1..].iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
 /// Lit les réglages d'un jeu. Une clé absente ne change rien ; `null` ou `""`
@@ -602,8 +632,66 @@ mod tests {
         let (game, kind, id, bio) = parse_bio_payload(&body).expect("charge valide");
         assert_eq!(game, Game::Ck3);
         assert_eq!(kind, "character");
-        assert_eq!(id, 123);
+        assert_eq!(id, "123");
         assert!(bio.contains_key("fr"));
+    }
+
+    #[test]
+    fn bio_payload_accepts_valid_ruler_on_eu4() {
+        let body = json!({ "game": "eu4", "kind": "ruler", "id": 42, "bio": { "fr": "texte" } });
+        let (game, kind, id, _) = parse_bio_payload(&body).expect("charge valide");
+        assert_eq!(game, Game::Eu4);
+        assert_eq!(kind, "ruler");
+        assert_eq!(id, "42");
+    }
+
+    #[test]
+    fn bio_payload_rejects_ruler_on_ck3() {
+        let body = json!({ "game": "ck3", "kind": "ruler", "id": 42, "bio": {} });
+        let err = parse_bio_payload(&body).expect_err("doit être refusé");
+        assert_eq!(err.status, 400);
+    }
+
+    #[test]
+    fn bio_payload_accepts_valid_country_tag_on_eu4() {
+        let body = json!({ "game": "eu4", "kind": "country", "id": "FRA", "bio": {} });
+        let (game, kind, id, _) = parse_bio_payload(&body).expect("charge valide");
+        assert_eq!(game, Game::Eu4);
+        assert_eq!(kind, "country");
+        assert_eq!(id, "FRA");
+    }
+
+    #[test]
+    fn bio_payload_accepts_country_tag_with_digits() {
+        for tag in ["D01", "K12"] {
+            let body = json!({ "game": "eu4", "kind": "country", "id": tag, "bio": {} });
+            let (_, _, id, _) = parse_bio_payload(&body).expect("charge valide");
+            assert_eq!(id, tag);
+        }
+    }
+
+    #[test]
+    fn bio_payload_rejects_invalid_country_tags() {
+        let tags = [json!("fra"), json!("FRAN"), json!("../"), json!("F.A"), json!(12), json!("")];
+        for tag in tags {
+            let body = json!({ "game": "eu4", "kind": "country", "id": tag, "bio": {} });
+            let err = parse_bio_payload(&body).expect_err("doit être refusé");
+            assert_eq!(err.status, 400, "étiquette {tag}");
+        }
+    }
+
+    #[test]
+    fn bio_payload_rejects_country_on_ck3() {
+        let body = json!({ "game": "ck3", "kind": "country", "id": "FRA", "bio": {} });
+        let err = parse_bio_payload(&body).expect_err("doit être refusé");
+        assert_eq!(err.status, 400);
+    }
+
+    #[test]
+    fn bio_payload_rejects_unknown_kind() {
+        let body = json!({ "game": "eu4", "kind": "empire", "id": 1, "bio": {} });
+        let err = parse_bio_payload(&body).expect_err("doit être refusé");
+        assert_eq!(err.status, 400);
     }
 
     #[test]
