@@ -2,6 +2,8 @@
 // Static text only: how to download, launch and unblock the Windows executable (SmartScreen warning included), and what it does on first use.
 import { h, article, section } from '../ui.js';
 import { makeT } from '../i18n.js';
+import './install.css';
+import smartscreenShot from './img/smartscreen-fr.png';
 
 const t = makeT({
   fr: {
@@ -28,6 +30,9 @@ const t = makeT({
       ', Windows peut afficher « Windows a protégé votre ordinateur » et le message « Microsoft Defender SmartScreen a empêché le démarrage d’une application non reconnue ».',
     smartWhy:
       'Ce message apparaît parce que Chronique est un petit projet indépendant dont l’exécutable n’est pas signé par un certificat payant ; il ne signale pas un virus détecté.',
+    smartShotAlt:
+      'Fenêtre « Windows a protégé votre ordinateur », avec une flèche vers le lien « Informations complémentaires ».',
+    smartShotCaption: 'Cliquez sur « Informations complémentaires », pas sur « Ne pas exécuter ».',
     smartStep1:
       'Cliquez sur le lien « Informations complémentaires », sous le message. Le seul bouton visible, « Ne pas exécuter », fermerait la fenêtre sans lancer Chronique.',
     smartStep2:
@@ -99,6 +104,8 @@ const t = makeT({
       ', Windows may show “Windows protected your PC” and the message “Microsoft Defender SmartScreen prevented an unrecognized app from starting”.',
     smartWhy:
       'This message appears because Chronique is a small independent project whose executable is not signed with a paid certificate; it does not report a detected virus.',
+    smartShotAlt: '“Windows protected your PC” window, with an arrow pointing at the “More info” link.',
+    smartShotCaption: 'Click “More info” (here in French: « Informations complémentaires »), not “Don’t run”.',
     smartStep1:
       'Click the “More info” link below the message. The only visible button, “Don’t run”, would close the window without starting Chronique.',
     smartStep2:
@@ -194,6 +201,18 @@ export async function render(root) {
         t('h2'),
         h('p', null, t('smartA'), code(t('smartFile')), t('smartB')),
         h('p', null, t('smartWhy')),
+        h(
+          'figure',
+          { class: 'install-figure' },
+          h('img', {
+            src: smartscreenShot,
+            alt: t('smartShotAlt'),
+            width: 653,
+            height: 496,
+            loading: 'lazy',
+          }),
+          h('figcaption', null, t('smartShotCaption')),
+        ),
         h(
           'ol',
           null,
