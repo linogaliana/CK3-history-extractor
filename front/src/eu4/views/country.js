@@ -10,6 +10,8 @@ import { stateForEu4Tag, stateLink, dynastyForEu4Name } from '../../core/world.j
 import { diplomacySection } from '../diplomacy.js';
 import { economySection } from '../economy.js';
 import { makeT } from '../../core/i18n.js';
+import { bioSection, loadBio } from '../../core/bio.js';
+import { countryFacts, COUNTRY_PROMPT } from '../countryBio.js';
 
 const t = makeT({
   fr: {
@@ -49,6 +51,9 @@ const t = makeT({
     noSovereigns: 'Aucun souverain connu.',
     heirsAndConsorts: 'Héritiers et consorts',
     noHeirs: 'Aucun héritier ou consort connu.',
+    historyTitle: 'Histoire',
+    noHistory: 'Aucune histoire rédigée pour ce pays.',
+    generateHistory: 'Rédiger l’histoire du pays',
     provinces: 'Provinces',
   },
   en: {
@@ -88,6 +93,9 @@ const t = makeT({
     noSovereigns: 'No known sovereign.',
     heirsAndConsorts: 'Heirs and consorts',
     noHeirs: 'No known heir or consort.',
+    historyTitle: 'History',
+    noHistory: 'No history written for this country.',
+    generateHistory: 'Write the country\'s history',
     provinces: 'Provinces',
   },
 });
@@ -128,6 +136,13 @@ function countryWars(tag) {
   );
 }
 
+// Date of the save (eu4_meta.date), or null when it is missing.
+function gameDate() {
+  return safely(
+    query('SELECT "date" AS game_date FROM eu4_meta LIMIT 1').then((rows) => rows[0]?.game_date ?? null),
+  );
+}
+
 // Provinces currently owned by the country, by development (tax + production + manpower).
 function ownedProvinces(tag) {
   return query(
@@ -143,12 +158,14 @@ export async function render(container, params) {
   const tag = String(params.id ?? '');
   if (!TAG_RE.test(tag)) throw new Error(t('notFound'));
 
-  const [c, monarchs, heirs, wars, provinces] = await Promise.all([
+  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate] = await Promise.all([
     loadCountry(tag),
     loadRulers(tag, ['monarch']),
     loadRulers(tag, ['heir', 'queen', 'consort']),
     countryWars(tag),
     ownedProvinces(tag),
+    loadBio('eu4', 'country', tag),
+    gameDate(),
   ]);
   if (!c) throw new Error(t('notFound'));
 
@@ -160,6 +177,17 @@ export async function render(container, params) {
     diplomacySection(tag).catch((err) => (console.error(err), null)),
     economySection(tag).catch((err) => (console.error(err), null)),
   ]);
+  // What the AI history is written from, built from the data loaded above.
+  const aiSec = bioSection({
+    game: 'eu4',
+    kind: 'country',
+    id: tag,
+    bio: storedBio,
+    buildFacts: () => countryFacts({ country: c, monarchs, heirs, wars, provinces, gameDate: currentDate }),
+    prompt: COUNTRY_PROMPT,
+    labels: { title: t('historyTitle'), noBio: t('noHistory'), generate: t('generateHistory') },
+  });
+
   const commonLine = stateTag
     ? h(
         'p',
@@ -231,6 +259,7 @@ export async function render(container, params) {
         }),
         lead: commonLine ? h('div', null, lead, commonLine) : lead,
       },
+      aiSec,
       section(
         t('sovereigns'),
         monarchs.length ? monarchsTable(monarchs, dynastyLinks) : muted(t('noSovereigns')),
