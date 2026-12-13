@@ -59,7 +59,10 @@ const REPO_URL = 'https://github.com/linogaliana/CK3-history-extractor';
 // Pages of the demo data that have a biography, linked from the third paragraph of the dialog.
 // The maintainer fills this list with the demo characters that have one. Each entry:
 // { href: '#/character/123', label: { fr: 'la biographie de X', en: 'the biography of X' } }.
-const BIO_EXAMPLES = [];
+const BIO_EXAMPLES = [
+  { href: '#/character/33764276', label: { fr: 'la biographie de Cerdic', en: 'the biography of Cerdic' } },
+  { href: '#/character/17097103', label: { fr: 'celle de l’impératrice Gunhilda', en: 'that of Empress Gunhilda' } },
+];
 
 // True when the site was built with VITE_DEMO=1.
 export function isDemo() {
