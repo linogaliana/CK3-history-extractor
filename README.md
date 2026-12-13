@@ -1,8 +1,9 @@
 # Chronique: wikipedia from your CK3 & EU4 games
 
-[![Demo](https://img.shields.io/badge/GitHub_Pages-Demo-fuchsia)](https://linogaliana.github.io/CK3-history-extractor/)
-[![Downloads](https://img.shields.io/github/downloads/linogaliana/CK3-history-extractor/total)](https://github.com/linogaliana/CK3-history-extractor/releases/latest)
-[![CI](https://github.com/linogaliana/CK3-history-extractor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/linogaliana/CK3-history-extractor/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/demo-online-3366cc?style=flat-square)](https://linogaliana.github.io/CK3-history-extractor/)
+[![Release](https://img.shields.io/github/v/release/linogaliana/CK3-history-extractor?style=flat-square&color=3366cc&label=release)](https://github.com/linogaliana/CK3-history-extractor/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-54595d?style=flat-square)
+![Games](https://img.shields.io/badge/games-CK3%20%C2%B7%20EU4-54595d?style=flat-square)
 
 > [!NOTE]
 > Work in progress, under active development. Expect bugs and changes. Bugs and ideas are welcome in the [issues](https://github.com/linogaliana/CK3-history-extractor/issues/new/choose).
