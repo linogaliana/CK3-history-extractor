@@ -16,7 +16,7 @@ const t = makeT({
     'no.lineage': 'Aucune lignée trouvée dans les données.',
     lead: (p) =>
       `La dynastie jouée compte ${p.count} ${p.count > 1 ? 'règnes successifs' : 'règne'}, de ${p.from} à ${p.to}. ` +
-      'Cette chronique retrace les guerres menées, les titres gagnés ou perdus et les captivités de chaque souverain de la dynastie.',
+      'Cette chronique retrace les guerres menées, les titres gagnés ou perdus, les captivités et les rivalités de chaque souverain de la dynastie.',
     years: (p) => (p.n === 1 ? '1 an' : `${p.n} ans`),
     'reign.length': 'Règne de {duration}',
     'reign.age': (p) => `accède au pouvoir à ${p.age} ${p.age === 1 ? 'an' : 'ans'}`,
@@ -29,6 +29,7 @@ const t = makeT({
     'section.battles': 'Batailles',
     'section.battlesCount': 'Batailles ({n})',
     'section.captivities': 'Captivités',
+    'section.rivalries': 'Rivalités et querelles',
     'prison.imprisoned': (p) => (p.female ? 'Emprisonnée par' : 'Emprisonné par'),
     'prison.date': ' le {date}',
     'prison.released': (p) => `, ${p.female ? 'libérée' : 'libéré'} le ${p.date}`,
@@ -38,6 +39,17 @@ const t = makeT({
     'prison.prisonersBy': 'Prisonniers faits par',
     'prison.prisonersCount': (p) => ` (${p.n}) : `,
     'prison.more': (p) => `et ${p.n} autres`,
+    'rival.start': (p) => `${p.female ? 'Rivale' : 'Rival'} de`,
+    'rival.since': (p) => ` depuis le ${p.date}`,
+    'rival.nemesis': (p) => `, ennemi juré à partir du ${p.date}`,
+    'rival.died': (p) => ` meurt le ${p.date}`,
+    'rival.dropped': (p) => `; rivalité abandonnée le ${p.date}`,
+    'rivalry.more': (p) => `et ${p.n} autres`,
+    'feud.with': 'Querelle de maison avec',
+    'feud.launchedBy': 'lancée par',
+    'feud.suffered': 'subie',
+    'feud.range': (p) => `du ${p.start} au ${p.end}`,
+    'feud.since': (p) => `depuis le ${p.start}`,
     'empty.titles': 'Aucun titre acquis ou perdu pendant ce règne.',
     'empty.titlesFilter': 'Aucun titre ne correspond à ces filtres.',
     'empty.wars': 'Aucune guerre recensée pendant ce règne.',
@@ -94,7 +106,7 @@ const t = makeT({
     'no.lineage': 'No lineage found in the data.',
     lead: (p) =>
       `The played dynasty spans ${p.count} ${p.count > 1 ? 'successive reigns' : 'reign'}, from ${p.from} to ${p.to}. ` +
-      'This chronicle traces the wars fought, the titles gained or lost and the imprisonments of each ruler of the dynasty.',
+      'This chronicle traces the wars fought, the titles gained or lost, the imprisonments and the rivalries of each ruler of the dynasty.',
     years: (p) => (p.n === 1 ? '1 year' : `${p.n} years`),
     'reign.length': 'Reign of {duration}',
     'reign.age': (p) => `came to power at age ${p.age}`,
@@ -107,6 +119,7 @@ const t = makeT({
     'section.battles': 'Battles',
     'section.battlesCount': 'Battles ({n})',
     'section.captivities': 'Imprisonments',
+    'section.rivalries': 'Rivalries and feuds',
     'prison.imprisoned': 'Imprisoned by',
     'prison.date': ' on {date}',
     'prison.released': (p) => `, released on ${p.date}`,
@@ -116,6 +129,17 @@ const t = makeT({
     'prison.prisonersBy': 'Prisoners taken by',
     'prison.prisonersCount': (p) => ` (${p.n}): `,
     'prison.more': (p) => `and ${p.n} more`,
+    'rival.start': (p) => 'Rival of',
+    'rival.since': (p) => ` since ${p.date}`,
+    'rival.nemesis': (p) => `, nemesis from ${p.date}`,
+    'rival.died': (p) => ` died on ${p.date}`,
+    'rival.dropped': (p) => `; rivalry dropped on ${p.date}`,
+    'rivalry.more': (p) => `and ${p.n} more`,
+    'feud.with': 'House feud with',
+    'feud.launchedBy': 'launched by',
+    'feud.suffered': 'suffered',
+    'feud.range': (p) => `from ${p.start} to ${p.end}`,
+    'feud.since': (p) => `since ${p.start}`,
     'empty.titles': 'No title gained or lost during this reign.',
     'empty.titlesFilter': 'No title matches these filters.',
     'empty.wars': 'No war recorded during this reign.',
@@ -249,6 +273,14 @@ const COL_BATTLE_LOST = '#d33';
 const PRISON_KEYS = ['imprisoned', 'imprisoned_other', 'released_from_prison_memory', 'escaped_from_prison_memory'];
 // Captivities listed per reign before the prisoners line is cut.
 const PRISONERS_CAP = 30;
+// Rivalry memory keys (type_key) read from the rulers' own memories, and the roles that name the rival.
+const RIVAL_KEYS = ['became_rivals', 'became_nemesis', 'let_go_of_rivalry', 'rival_died', 'nemesis_died'];
+const RIVAL_ROLES = ['new_relation', 'new_nemesis', 'rival', 'nemesis'];
+const FEUD_START = 'house_feud_started_memory';
+const FEUD_END = 'house_feud_ended_memory';
+const FEUD_ROLES = ['attacker', 'victim'];
+// Rivalries listed per reign before the list is cut.
+const RIVALRIES_CAP = 15;
 
 // Sortable integer key for a "Y.M.D" date (null when unparseable).
 function dateKey(s) {
@@ -962,7 +994,126 @@ function captivitiesBlock(ruler, prison) {
   return labelled(t('section.captivities'), h('div', null, ...content));
 }
 
-function reignSubsection(reign, analysis, battles, names, maps, prison) {
+function partsOf(mem) {
+  return (parseJson(mem.participants) ?? []).filter(Array.isArray);
+}
+
+// The character of a memory other than the ruler: the first participant with one of the roles, else the first
+// participant who is not the ruler (null when there is none).
+function otherRef(parts, rulerId, roles) {
+  const others = parts.filter(([, who]) => holderId(who) !== null && holderId(who) !== rulerId);
+  const found = others.find(([role]) => roles.includes(role)) ?? others[0];
+  return found ? found[1] : null;
+}
+
+// Rivalries and house feuds of one ruler, from the ruler's own memories (rulerId is their owner). A rivalry runs from
+// became_rivals (or became_nemesis when no rivalry is open) to a death of the rival or a let_go_of_rivalry. A feud pairs
+// each start with the first later end against the same character.
+function rivalryEvents(memories, rulerId) {
+  const dated = memories
+    .filter((m) => m && (RIVAL_KEYS.includes(m.type_key) || m.type_key === FEUD_START || m.type_key === FEUD_END))
+    .filter((m) => dateKey(m.date) !== null)
+    .map((m) => ({ ...m, key: dateKey(m.date), parts: partsOf(m) }))
+    .sort((a, b) => a.key - b.key);
+
+  const rivalries = [];
+  const open = new Map();
+  for (const m of dated) {
+    if (!RIVAL_KEYS.includes(m.type_key)) continue;
+    const rival = otherRef(m.parts, rulerId, RIVAL_ROLES);
+    const id = holderId(rival);
+    if (id === null) continue;
+
+    if (m.type_key === 'became_rivals' || m.type_key === 'became_nemesis') {
+      let entry = open.get(id);
+      if (!entry) {
+        entry = { rival, sinceKey: m.key, since: m.date, nemesisSince: null, endKey: null, endDate: null, endKind: null };
+        rivalries.push(entry);
+        open.set(id, entry);
+      }
+      if (m.type_key === 'became_nemesis' && entry.nemesisSince === null) entry.nemesisSince = m.date;
+      continue;
+    }
+
+    const entry = open.get(id);
+    if (!entry) continue;
+    entry.endKey = m.key;
+    entry.endDate = m.date;
+    entry.endKind = m.type_key === 'let_go_of_rivalry' ? 'letGo' : 'died';
+    open.delete(id);
+  }
+
+  const ends = dated
+    .filter((m) => m.type_key === FEUD_END)
+    .map((m) => ({ ...m, other: holderId(otherRef(m.parts.filter(([r]) => FEUD_ROLES.includes(r)), rulerId, FEUD_ROLES)) }));
+  const used = new Set();
+  const feuds = [];
+  for (const start of dated.filter((m) => m.type_key === FEUD_START)) {
+    const sides = start.parts.filter(([r]) => FEUD_ROLES.includes(r));
+    const other = otherRef(sides, rulerId, FEUD_ROLES);
+    const otherId = holderId(other);
+    if (otherId === null) continue;
+    const i = ends.findIndex((e, j) => !used.has(j) && e.key >= start.key && e.other === otherId);
+    if (i >= 0) used.add(i);
+    feuds.push({
+      other,
+      rulerIsAttacker: sides.some(([role, who]) => role === 'attacker' && holderId(who) === rulerId),
+      startKey: start.key,
+      start: start.date,
+      endKey: i >= 0 ? ends[i].key : null,
+      end: i >= 0 ? ends[i].date : null,
+    });
+  }
+  return { rivalries, feuds };
+}
+
+// Rivalries and feuds of one reign: kept when their start or their end falls in the reign.
+function reignRivalries(reign, events) {
+  return {
+    rivalries: events.rivalries.filter((r) => inReign(reign, r.sinceKey) || inReign(reign, r.endKey)),
+    feuds: events.feuds.filter((f) => inReign(reign, f.startKey) || inReign(reign, f.endKey)),
+  };
+}
+
+// One rivalry as a sentence: rival of X since ..., nemesis from ..., then X died on ... or rivalry dropped on ...
+function rivalryItem(ruler, r) {
+  const nodes = [t('rival.start', { female: isFemale(ruler) }), ' ', link('character', r.rival), t('rival.since', { date: ckDate(r.since) })];
+  if (r.nemesisSince !== null) nodes.push(t('rival.nemesis', { date: ckDate(r.nemesisSince) }));
+  if (r.endKind === 'died') nodes.push('; ', link('character', r.rival), t('rival.died', { date: ckDate(r.endDate) }));
+  else if (r.endKind === 'letGo') nodes.push(t('rival.dropped', { date: ckDate(r.endDate) }));
+  return h('li', null, ...nodes, '.');
+}
+
+// One house feud as a sentence, launched by the ruler or suffered by him, with its dates.
+function feudItem(ruler, f) {
+  const nodes = [t('feud.with'), ' ', link('character', f.other), ' ('];
+  if (f.rulerIsAttacker) nodes.push(t('feud.launchedBy'), ' ', link('character', ruler));
+  else nodes.push(t('feud.suffered'));
+  nodes.push('), ');
+  nodes.push(
+    f.end === null
+      ? t('feud.since', { start: ckDate(f.start) })
+      : t('feud.range', { start: ckDate(f.start), end: ckDate(f.end) }),
+  );
+  return h('li', null, ...nodes, '.');
+}
+
+// Rivalries and feuds of the ruler during one reign, sorted by start date; null when there is nothing to show.
+function rivalriesBlock(ruler, rivalry) {
+  const shown = rivalry.rivalries.slice(0, RIVALRIES_CAP);
+  const hidden = rivalry.rivalries.length - shown.length;
+  if (shown.length === 0 && rivalry.feuds.length === 0) return null;
+  const items = [
+    ...shown.map((r) => ({ key: r.sinceKey, node: rivalryItem(ruler, r) })),
+    ...rivalry.feuds.map((f) => ({ key: f.startKey, node: feudItem(ruler, f) })),
+  ]
+    .sort((a, b) => a.key - b.key)
+    .map((item) => item.node);
+  if (hidden > 0) items.push(h('li', null, t('rivalry.more', { n: hidden })));
+  return labelled(t('section.rivalries'), h('ul', null, ...items));
+}
+
+function reignSubsection(reign, analysis, battles, names, maps, prison, rivalry) {
   const { ruler } = reign;
   const dates = reign.isLast
     ? t('since', { year: reign.startYear ?? '?' })
@@ -992,6 +1143,7 @@ function reignSubsection(reign, analysis, battles, names, maps, prison) {
     warsBlock(analysis.wars, reign.isLast),
     battlesBlock(battles, names),
     captivitiesBlock(ruler, prison),
+    rivalriesBlock(ruler, rivalry),
   );
 }
 
@@ -1069,9 +1221,11 @@ export async function render(root) {
   const memories = await queryWarMemories(ids, idClause('participants'));
   const battleRows = await queryBattles(ids);
   const memoryRows = await queryRulerMemories(ids);
-  const prisonByRuler = new Map(
-    memoryRows.map((row) => [Number(row.id), prisonEvents((parseJson(row.memories) ?? []).filter((m) => m && typeof m === 'object'))]),
+  const memoryLists = new Map(
+    memoryRows.map((row) => [Number(row.id), (parseJson(row.memories) ?? []).filter((m) => m && typeof m === 'object')]),
   );
+  const prisonByRuler = new Map([...memoryLists].map(([id, list]) => [id, prisonEvents(list)]));
+  const rivalryByRuler = new Map([...memoryLists].map(([id, list]) => [id, rivalryEvents(list, id)]));
 
   const lastStartYear = ckYear(rulers[rulers.length - 1].reign_start);
   const currentYear = metaYear ?? lastStartYear;
@@ -1165,6 +1319,7 @@ export async function render(root) {
           names,
           maps[i],
           reignPrisons(reign, prisonByRuler.get(reign.ruler.id) ?? { captivities: [], taken: [] }),
+          reignRivalries(reign, rivalryByRuler.get(reign.ruler.id) ?? { rivalries: [], feuds: [] }),
         ),
       ),
     ),
