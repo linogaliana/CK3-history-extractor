@@ -83,6 +83,9 @@ export function resolveRoute(segs, search = '') {
   if (kind === 'war' && n === 2) {
     return { load: () => import('./views/war.js'), params: { id } };
   }
+  if (kind === 'ruler' && n === 2) {
+    return { load: () => import('./views/ruler.js'), params: { id } };
+  }
   if (kind === 'map' && n === 1) {
     return { load: () => import('./views/map.js'), params: { search } };
   }
