@@ -100,7 +100,7 @@ async function eu4Facts(c) {
 }
 
 // ctx: what the character page already computed:
-// { lineage, currentYear, age, dynastyRef, sortedTitles: [{ ref, tier }], memoryList, artifactList }
+// { lineage, currentYear, age, dynastyRef, sortedTitles: [{ ref, tier }], memoryList, artifactList, laws, succession }
 export async function characterFacts(c, ctx) {
   const alive = !c.dead;
   const skills = Array.isArray(c.skills) ? c.skills : [];
@@ -129,6 +129,9 @@ export async function characterFacts(c, ctx) {
         : undefined,
       titles: ctx.sortedTitles.map(({ ref, tier }) => ({ id: ref.id, name: ref.name, tier })),
       liege: refOf(c.liege),
+      government: c.government,
+      succession_law: ctx.laws.find((l) => l.key.endsWith('_succession_law'))?.name,
+      heir: refOf(ctx.succession[0]),
       vassal_count: refsOf(c.vassals).length,
       played_by: ctx.lineage ? playedBy(ctx.lineage) : undefined,
       resources: alive
