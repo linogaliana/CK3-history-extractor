@@ -4,6 +4,7 @@ import { h, link, article, section, loading, errorBox } from '../../core/ui.js';
 import { countryLink, provinceLink } from '../links.js';
 import { diplomaticClasses, opinionsOf, relationsWith, attitudeLabel, MISSING_DIPLOMACY } from '../diplomacy.js';
 import { makeT } from '../../core/i18n.js';
+import { N, WATER, LAND_NO_OWNER, parseHex, loadAssets, buildHistory, ownersAt } from '../mapModel.js';
 
 const t = makeT({
   fr: {
@@ -23,7 +24,6 @@ const t = makeT({
     pause: '❚❚ Pause',
     seaLabel: 'Mer',
     lakeLabel: 'Lac',
-    imageMissing: 'Image absente : {url}',
     assetsA: 'La carte ne peut pas être affichée : les fichiers ',
     assetsAnd: ' et ',
     assetsB: ' sont introuvables.',
@@ -72,7 +72,6 @@ const t = makeT({
     pause: '❚❚ Pause',
     seaLabel: 'Sea',
     lakeLabel: 'Lake',
-    imageMissing: 'Image missing: {url}',
     assetsA: 'The map cannot be displayed: the files ',
     assetsAnd: ' and ',
     assetsB: ' could not be found.',
@@ -106,8 +105,6 @@ const t = makeT({
   },
 });
 
-// Province ids fit in 16 bits.
-const N = 65536;
 const TITLE = t('title');
 const LEAD = t('lead');
 const CAPTION = t('caption');
@@ -137,73 +134,14 @@ const LEGEND_SIZE = 12;
 const KMAX = 8;
 const ZOOM_STEP = 1.25;
 const DRAG_THRESHOLD = 4;
-const LAND_NO_OWNER = [0xd6, 0xd6, 0xd6];
-const WATER = [0x8f, 0xb8, 0xd8];
 // Border of the hovered country: #d33 (CSS shorthand for #dd3333).
 const OUTLINE = [0xdd, 0x33, 0x33];
 const KIND_LABEL = { sea: t('seaLabel'), lake: t('lakeLabel') };
-const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
-
-function parseHex(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex ?? '').trim());
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
 
 // Signed opinion for display: +45, -12, 0.
 function signed(v) {
   const n = Math.round(v);
   return `${n > 0 ? '+' : ''}${n}`;
-}
-
-// "Y.M.D" -> Y*10000 + M*100 + D, so that keys sort by date. A null date (initial owner) is -Infinity; NaN if malformed.
-function dateKey(s) {
-  if (s === null || s === undefined || s === '') return -Infinity;
-  const m = DATE_RE.exec(String(s).trim());
-  if (!m) return NaN;
-  return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
-}
-
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(t('imageMissing', { url })));
-    img.src = url;
-  });
-}
-
-// Province raster (ids decoded from R + 256 G) and the province kinds and centroids.
-async function loadAssets() {
-  const base = import.meta.env.BASE_URL;
-  const [json, img] = await Promise.all([
-    fetch(`${base}eu4map/provinces.json`).then((r) => {
-      if (!r.ok) throw new Error(`provinces.json : HTTP ${r.status}`);
-      return r.json();
-    }),
-    loadImage(`${base}eu4map/provinces.png`),
-  ]);
-  const W = Number(json.width) || img.naturalWidth;
-  const H = Number(json.height) || img.naturalHeight;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, 0, 0, W, H);
-  const px = ctx.getImageData(0, 0, W, H).data;
-  const ids = new Uint16Array(W * H);
-  for (let i = 0, k = 0; i < ids.length; i++, k += 4) {
-    ids[i] = px[k] | (px[k + 1] << 8);
-  }
-  const provinces = new Map();
-  for (const [key, p] of Object.entries(json.provinces ?? {})) {
-    const id = Number(key);
-    if (!(id > 0 && id < N) || !p) continue;
-    if (p.kind === 'land' || p.kind === 'sea' || p.kind === 'lake') provinces.set(id, p);
-  }
-  return { W, H, ids, provinces };
 }
 
 // Owner changes and metadata. Province names and country colours are loaded once.
@@ -219,26 +157,6 @@ async function loadTables() {
   // The player's country tag (null when the save does not record it).
   const playerTag = playerRows[0]?.player_tag ? String(playerRows[0].player_tag) : null;
   return { ownerRows, countryRows, provinceRows, playerTag, maxYear: Number.isFinite(year) ? year : MIN_YEAR };
-}
-
-// Per province: [{ key, owner }] sorted by date, the initial owner first.
-function buildHistory(rows) {
-  const history = new Map();
-  for (const r of rows) {
-    const id = Number(r.province_id);
-    const key = dateKey(r.date);
-    if (!(id > 0 && id < N) || Number.isNaN(key)) continue;
-    let list = history.get(id);
-    if (!list) {
-      list = [];
-      history.set(id, list);
-    }
-    list.push({ key, owner: r.owner ? String(r.owner) : null });
-  }
-  for (const list of history.values()) {
-    list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  }
-  return history;
 }
 
 function buildModel(assets, tables) {
@@ -262,28 +180,6 @@ function buildModel(assets, tables) {
     playerTag: tables.playerTag,
     maxYear: tables.maxYear,
   };
-}
-
-// Owner of a province: the last change dated on or before `limit`, or null.
-function ownerAt(list, limit) {
-  if (!list) return null;
-  let owner = null;
-  for (const entry of list) {
-    if (entry.key > limit) break;
-    owner = entry.owner;
-  }
-  return owner;
-}
-
-// Owner tag per land province at the given year: the changes up to 31 December of that year count.
-function ownersAt(model, year) {
-  const limit = year * 10000 + 1231;
-  const owners = new Map();
-  for (const id of model.landIds) {
-    const owner = ownerAt(model.history.get(id), limit);
-    if (owner) owners.set(id, owner);
-  }
-  return owners;
 }
 
 // Fills the 65536-entry colour table (RGBA bytes) for one year. Id 0 and unknown ids stay transparent.
