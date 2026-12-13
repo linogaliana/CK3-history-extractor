@@ -28,8 +28,8 @@ const t = makeT({
     leadOngoing: ' est souverain de {country} depuis {start}.',
     leadOther: ' fut {role} de {country}.',
     succession: 'Succession',
-    predecessor: 'Prédécesseur',
-    successor: 'Successeur',
+    predecessor: 'Prédécesseur : ',
+    successor: 'Successeur : ',
     noSuccession: 'Aucun autre souverain connu pour ce pays.',
     wars: 'Guerres du règne',
     noWars: 'Aucune guerre pendant ce règne.',
@@ -60,8 +60,8 @@ const t = makeT({
     leadOngoing: ' is ruler of {country} since {start}.',
     leadOther: ' was {role} of {country}.',
     succession: 'Succession',
-    predecessor: 'Predecessor',
-    successor: 'Successor',
+    predecessor: 'Predecessor: ',
+    successor: 'Successor: ',
     noSuccession: 'No other known ruler of this country.',
     wars: 'Wars during the reign',
     noWars: 'No war during this reign.',
@@ -230,10 +230,10 @@ export async function render(container, params) {
   if (isMonarch) {
     const items = [];
     if (predecessor) {
-      items.push(h('li', null, `${t('predecessor')} : `, rulerLink(predecessor.id, rulerName(predecessor))));
+      items.push(h('li', null, t('predecessor'), rulerLink(predecessor.id, rulerName(predecessor))));
     }
     if (successor) {
-      items.push(h('li', null, `${t('successor')} : `, rulerLink(successor.id, rulerName(successor))));
+      items.push(h('li', null, t('successor'), rulerLink(successor.id, rulerName(successor))));
     }
     successionBody = items.length ? h('ul', null, items) : muted(t('noSuccession'));
 
