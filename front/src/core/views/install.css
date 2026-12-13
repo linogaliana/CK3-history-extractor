@@ -1,0 +1,20 @@
+/* Installation page (install.js). */
+
+.install-figure {
+  margin: 0.5em 0 1em;
+  padding: 0.5em;
+  border: 1px solid #a2a9b1;
+  display: table;
+  max-width: 100%;
+}
+
+.install-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.install-figure figcaption {
+  margin-top: 0.4em;
+  font-size: 0.9em;
+}
