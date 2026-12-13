@@ -248,9 +248,41 @@ fn resolve_save(state: &AppState, game: Game, save: &str) -> Result<PathBuf, Api
     Ok(path)
 }
 
+/// Travail d'extraction. Si ce travail crée la campagne et que l'extraction échoue, le
+/// dossier de la campagne (sans aucun jeu) est supprimé pour ne pas laisser une campagne vide.
+fn run_extract(
+    state: &AppState,
+    job: &JobHandle,
+    game: Game,
+    save_name: &str,
+    save_path: &Path,
+    campaign: &str,
+) -> Result<(), String> {
+    // Vrai si le dossier de la campagne n'existait pas avant ce travail : un dossier déjà
+    // présent, même sans manifeste, n'est jamais supprimé.
+    let created = !state.campaign_dir(campaign).exists();
+    let result = extract_into_campaign(state, job, game, save_name, save_path, campaign);
+    if result.is_err() && created {
+        remove_campaign_if_empty(state, job, campaign);
+    }
+    result
+}
+
+/// Supprime le dossier d'une campagne seulement si son manifeste ne contient aucun jeu.
+/// En cas d'échec de la suppression, journalise un avertissement (l'erreur d'origine reste la seule renvoyée).
+fn remove_campaign_if_empty(state: &AppState, job: &JobHandle, campaign: &str) {
+    let empty = state.load_manifest(campaign).is_some_and(|m| m.games.is_empty());
+    if !empty {
+        return;
+    }
+    if let Err(message) = remove_dir_if_exists(&state.campaign_dir(campaign)) {
+        job.log(format!("Avertissement : {message}"));
+    }
+}
+
 /// Corps du travail d'extraction : une extraction par langue du site, bascule
 /// atomique des données, manifeste, puis génération des images si nécessaire.
-fn run_extract(
+fn extract_into_campaign(
     state: &AppState,
     job: &JobHandle,
     game: Game,
