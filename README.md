@@ -11,19 +11,28 @@
 Chronique turns your Crusader Kings III and Europa Universalis IV histories into a small wiki of your campaign: rulers, characters, dynasties, titles, wars and maps, all linked together. If you have played both games, the two campaigns end up in the same wiki, so a dynasty can be followed from 1066 to 1821.
 
 ![Home page](docs/screenshots/home.png)
+*Home page of a campaign wiki.*
 
 | | |
 | --- | --- |
-| ![Line of rulers](docs/screenshots/lineage.png) | ![Dynasty chronicle](docs/screenshots/dynasty-chronicle.png) |
-| ![EU4 political map](docs/screenshots/eu4-map.png) | ![EU4 war](docs/screenshots/eu4-war.png) |
+| ![Line of rulers](docs/screenshots/lineage.png)<br>*Line of rulers of a CK3 title.* | ![Dynasty chronicle](docs/screenshots/dynasty-chronicle.png)<br>*Chronicle of a dynasty.* |
+| ![EU4 political map](docs/screenshots/eu4-map.png)<br>*EU4 political map.* | ![EU4 war](docs/screenshots/eu4-war.png)<br>*An EU4 war.* |
 
 ## Getting started
+
+> [!TIP]
+> **Try it without installing:** the [demo](https://linogaliana.github.io/CK3-history-extractor/) shows the wiki of a sample CK3 and EU4 campaign. Its [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) explains step by step how to run Chronique on your own saves.
+
+<details>
+<summary><b>Install on your computer</b></summary>
 
 1. Download the zip for your system from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it: `Chronique-<version>-windows-x64.zip`, `Chronique-<version>-macos-arm64.zip` for Apple silicon Macs, or `Chronique-<version>-linux-x64.zip`.
 2. Run `chronique.exe` on Windows, or `./chronique` on macOS and Linux. It opens in your browser. On macOS, first remove the quarantine flag once with `xattr -dr com.apple.quarantine <unzipped folder>`, otherwise macOS refuses to open the unsigned programs.
 3. On the Settings page, pick a save. Chronique extracts it and builds the maps and coats of arms from your game files.
 
-The macOS and Linux builds are new and little tested.
+The macOS and Linux builds are new and little tested. The [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) of the demo gives more details.
+
+</details>
 
 Everything is kept in `Documents\Chronique\` on Windows, and in `~/Documents/Chronique/` on macOS and Linux. The site is available in French and English, and can write character biographies with an AI provider of your choice (your API key stays in your browser).
 
