@@ -8,6 +8,7 @@ import { loadCountry, loadRulers, rulerName, rulerLink, relativesTable } from '.
 import { dynastyForEu4Name, dynastyLink } from '../../core/world.js';
 import { bioSection, loadBio } from '../../core/bio.js';
 import { asList, RULER_PROMPT, rulerFacts } from '../rulerBio.js';
+import { rulerLead, successionIntro, warsIntro, familyIntro } from '../rulerText.js';
 import { makeT } from '../../core/i18n.js';
 
 const t = makeT({
@@ -24,11 +25,6 @@ const t = makeT({
     roleHeir: 'Héritier',
     roleQueen: 'Reine consort',
     roleConsort: 'Consort',
-    leadReign: ' fut souverain de {country} de {start} à {end}.',
-    leadOngoing: ' est souverain de {country} depuis {start}.',
-    leadReignFemale: ' fut souveraine de {country} de {start} à {end}.',
-    leadOngoingFemale: ' est souveraine de {country} depuis {start}.',
-    leadOther: ' fut {role} de {country}.',
     culture: 'Culture',
     religion: 'Religion',
     personality: 'Personnalité',
@@ -61,11 +57,6 @@ const t = makeT({
     roleHeir: 'Heir',
     roleQueen: 'Queen consort',
     roleConsort: 'Consort',
-    leadReign: ' was ruler of {country} from {start} to {end}.',
-    leadOngoing: ' is ruler of {country} since {start}.',
-    leadReignFemale: ' was ruler of {country} from {start} to {end}.',
-    leadOngoingFemale: ' is ruler of {country} since {start}.',
-    leadOther: ' was {role} of {country}.',
     culture: 'Culture',
     religion: 'Religion',
     personality: 'Personality',
@@ -175,7 +166,6 @@ export async function render(container, params) {
   // It is ongoing when a monarch has neither.
   const start = main.date;
   const reignEnd = main.reign_end ?? main.death_date ?? null;
-  const ongoing = isMonarch && !reignEnd;
 
   const [c, monarchs, wars, family, meta, storedBio, dynastyId] = await Promise.all([
     loadCountry(tag),
@@ -217,19 +207,13 @@ export async function render(container, params) {
     ['MIL', num(main.mil)],
   ];
 
-  let leadText;
-  if (!isMonarch) {
-    leadText = t('leadOther', { role: roleName(main.kind).toLowerCase(), country: countryName });
-  } else if (ongoing) {
-    leadText = t(female ? 'leadOngoingFemale' : 'leadOngoing', { country: countryName, start: ckDate(start) });
-  } else {
-    leadText = t(female ? 'leadReignFemale' : 'leadReign', {
-      country: countryName,
-      start: ckDate(start),
-      end: ckDate(reignEnd),
-    });
-  }
-  const lead = h('p', null, h('b', null, name), leadText);
+  const leadText = rulerLead({ ruler: main, countryName, gameDate: meta });
+  const lead = h(
+    'div',
+    null,
+    h('p', null, h('b', null, name), leadText.opening),
+    leadText.detail ? h('p', null, leadText.detail) : null,
+  );
 
   const bioSec = bioSection({
     game: 'eu4',
@@ -253,21 +237,43 @@ export async function render(container, params) {
     if (successor) {
       items.push(h('li', null, t('successor'), rulerLink(successor.id, rulerName(successor))));
     }
-    successionBody = items.length ? h('ul', null, items) : muted(t('noSuccession'));
+    const succession = successionIntro({
+      female,
+      predecessor: predecessor ? rulerName(predecessor) : null,
+      successor: successor ? rulerName(successor) : null,
+    });
+    successionBody = h(
+      'div',
+      null,
+      succession ? h('p', null, succession) : null,
+      items.length ? h('ul', null, items) : muted(t('noSuccession')),
+    );
 
-    warsBody = wars.length
-      ? wikitable(
-          [t('headWar'), t('headSide'), t('headDates'), t('headOutcome')],
-          wars.map((w) => [
-            warLink(w.id, w.name),
-            label(SIDE_LABEL, w.side),
-            `${ckDate(w.start_date)} – ${endText(w)}`,
-            outcomeText(w.outcome) ?? '—',
-          ]),
-        )
-      : muted(t('noWars'));
+    const warsLine = warsIntro(wars);
+    warsBody = h(
+      'div',
+      null,
+      warsLine ? h('p', null, warsLine) : null,
+      wars.length
+        ? wikitable(
+            [t('headWar'), t('headSide'), t('headDates'), t('headOutcome')],
+            wars.map((w) => [
+              warLink(w.id, w.name),
+              label(SIDE_LABEL, w.side),
+              `${ckDate(w.start_date)} – ${endText(w)}`,
+              outcomeText(w.outcome) ?? '—',
+            ]),
+          )
+        : muted(t('noWars')),
+    );
 
-    familyBody = family.length ? relativesTable(family) : muted(t('noFamily'));
+    const familyLine = familyIntro(family);
+    familyBody = h(
+      'div',
+      null,
+      familyLine ? h('p', null, familyLine) : null,
+      family.length ? relativesTable(family) : muted(t('noFamily')),
+    );
   }
 
   container.append(
