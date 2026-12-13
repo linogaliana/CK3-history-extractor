@@ -21,10 +21,12 @@ Chronique turns your Crusader Kings III and Europa Universalis IV histories into
 ## Getting started
 
 > [!TIP]
-> **Try it without installing:** the [demo](https://linogaliana.github.io/CK3-history-extractor/) shows the wiki of a sample CK3 and EU4 campaign. Its [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) explains step by step how to run Chronique on your own saves.
+> **Want to look before installing?** The [demo instance](https://linogaliana.github.io/CK3-history-extractor/) shows the wiki of a sample CK3 and EU4 campaign. Its [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) explains step by step how to run Chronique on your own saves.
 
 <details>
-<summary><b>Install on your computer</b></summary>
+<summary><b>Install on your computer (Windows)</b></summary>
+
+<br>
 
 1. Download the zip for your system from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it: `Chronique-<version>-windows-x64.zip`, `Chronique-<version>-macos-arm64.zip` for Apple silicon Macs, or `Chronique-<version>-linux-x64.zip`.
 2. Run `chronique.exe` on Windows, or `./chronique` on macOS and Linux. It opens in your browser. On macOS, first remove the quarantine flag once with `xattr -dr com.apple.quarantine <unzipped folder>`, otherwise macOS refuses to open the unsigned programs.
@@ -32,11 +34,17 @@ Chronique turns your Crusader Kings III and Europa Universalis IV histories into
 
 The macOS and Linux builds are new and little tested. The [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) of the demo gives more details.
 
+Everything is kept in `Documents\Chronique\` on Windows, and in `~/Documents/Chronique/` on macOS and Linux.
+
 </details>
 
-Everything is kept in `Documents\Chronique\` on Windows, and in `~/Documents/Chronique/` on macOS and Linux. The site is available in French and English, and can write character biographies with an AI provider of your choice (your API key stays in your browser).
+<br>
 
-**Ironman saves don't work.** Only text saves can be read. For CK3, start the game with `-debug_mode`, load the save and let a month pass: it will be saved again as text. For EU4, play without Ironman.
+The site is available in French and English, following your browser's language.
+
+For fun, it can also write character biographies with an AI provider of your choice (your API key stays in your browser): the facts about the character or country are given as context, so each biography is personal.
+
+**Ironman saves don't work.** Only text saves can be read. For CK3, start the game with `-debug_mode`, load the save and let a month pass: it will be saved again as text. For EU4, play without Ironman. See the [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) for details.
 
 To share your wiki, `chronique --export-site <folder>` (`chronique.exe` on Windows) writes a static copy you can host anywhere. It contains your save's data, so only publish it if you are fine with that.
 
