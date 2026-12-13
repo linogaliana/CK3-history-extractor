@@ -19,6 +19,9 @@ const t = makeT({
     'toolbar.expandAll': 'Tout déplier',
     'toolbar.collapseAll': 'Tout replier',
     'toolbar.rulers': 'Lignée des souverains',
+    'view.label': 'Affichage',
+    'view.outline': 'Plan',
+    'view.tree': 'Arbre',
     'founders.one': 'Fondateur : ',
     'founders.many': 'Fondateurs : ',
     'lead.prefix': 'Arbre généalogique de la ',
@@ -48,6 +51,9 @@ const t = makeT({
     'toolbar.expandAll': 'Expand all',
     'toolbar.collapseAll': 'Collapse all',
     'toolbar.rulers': 'Lineage of rulers',
+    'view.label': 'View',
+    'view.outline': 'Outline',
+    'view.tree': 'Tree',
     'founders.one': 'Founder: ',
     'founders.many': 'Founders: ',
     'lead.prefix': 'Family tree of the ',
@@ -71,6 +77,27 @@ const ROMAN = [
 ];
 
 const DATE_RE = /^(-?\d+)\.(\d+)\.(\d+)$/;
+
+// Outline is the default view; the choice is remembered across visits.
+const VIEW_KEY = 'chronique.dynastyTree.view';
+// Default outline expansion: generations 1 to 3 below the roots are open, deeper ones stay collapsed.
+const OUTLINE_OPEN_DEPTH = 3;
+
+function readView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'tree' ? 'tree' : 'outline';
+  } catch {
+    return 'outline';
+  }
+}
+
+function writeView(view) {
+  try {
+    localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Storage unavailable: the choice simply is not remembered.
+  }
+}
 
 function roman(n) {
   let rest = n;
@@ -269,6 +296,80 @@ function renderNode(node, ctx, parentHouseId) {
   return li;
 }
 
+// Outline row: toggle, name, ruler badge, life years, cadet house, descendant count while collapsed.
+// Rulers' rows are bold; rows on the path to a played ruler get a left accent (the default-open set is exactly that path).
+// Children are built on first opening, like the tree.
+function renderOutlineNode(node, ctx, parentHouseId) {
+  const isRuler = node.ruler !== null;
+  const onPath = ctx.forest.defaultOpen.has(node.id);
+  const li = h('li', { class: 'dt-o-node' });
+  const row = h(
+    'div',
+    { class: `dt-o-row${isRuler ? ' dt-o-ruler' : ''}${onPath ? ' dt-o-path' : ''}` },
+  );
+
+  const hasChildren = node.children.length > 0;
+  const showHouse = Boolean(node.houseName) && (parentHouseId === undefined || node.houseId !== parentHouseId);
+  row.append(
+    hasChildren
+      ? h('button', { type: 'button', class: 'dt-o-toggle' }, '▸')
+      : h('span', { class: 'dt-o-toggle dt-o-spacer', 'aria-hidden': 'true' }),
+    link('character', { id: node.id, name: node.name }),
+    isRuler ? h('span', { class: 'dt-o-badge' }, t('ruler.title', { n: node.ruler })) : null,
+    h('span', { class: 'dt-o-life' }, lifeText(node)),
+    showHouse ? h('span', { class: 'dt-o-house' }, t('card.house', { name: node.houseName })) : null,
+  );
+  li.append(row);
+
+  if (!hasChildren) return li;
+
+  const toggle = row.querySelector('.dt-o-toggle');
+  const count = h('span', { class: 'dt-o-count' }, `(${descendantsLabel(node.descendants)})`);
+  row.append(count);
+
+  let body = null;
+  let open = false;
+  let loaded = false;
+  const fill = () => {
+    if (loaded) return;
+    loaded = true;
+    body = h(
+      'ul',
+      { class: 'dt-o-list' },
+      node.children.map((child) => renderOutlineNode(child, ctx, node.houseId)),
+    );
+    li.append(body);
+  };
+  const setOpen = (value) => {
+    open = value;
+    if (open) fill();
+    if (body) body.hidden = !open;
+    li.classList.toggle('dt-open', open);
+    toggle.textContent = open ? '▾' : '▸';
+    toggle.title = open ? t('toggle.collapse') : t('toggle.expand');
+    toggle.setAttribute('aria-expanded', String(open));
+    count.hidden = open;
+  };
+  toggle.addEventListener('click', () => setOpen(!open));
+  setOpen(ctx.isOpen(node.id));
+  return li;
+}
+
+// Same modes as the tree, except the default expands generations up to OUTLINE_OPEN_DEPTH (plus the ruler path).
+function buildOutline(forest, mode) {
+  let isOpen;
+  if (mode === 'all') isOpen = () => true;
+  else if (mode === 'none') isOpen = () => false;
+  else isOpen = (id) => forest.defaultOpen.has(id) || forest.nodes.get(id).depth <= OUTLINE_OPEN_DEPTH;
+
+  const ctx = { isOpen, forest };
+  return h(
+    'div',
+    { class: 'dt-outline' },
+    h('ul', { class: 'dt-o-roots' }, forest.roots.map((root) => renderOutlineNode(root, ctx, undefined))),
+  );
+}
+
 function buildTree(forest, mode) {
   let isOpen;
   if (mode === 'all') isOpen = () => true;
@@ -319,19 +420,49 @@ export async function render(root, params) {
   const forest = buildForest(memberMap, rulerOrder);
   const memberCount = forest.nodes.size;
 
+  let view = readView();
+  let mode = 'default';
   const treeBox = h('div', { class: 'dt-tree-box' });
-  const paint = (mode) => treeBox.replaceChildren(buildTree(forest, mode));
+  const paint = () =>
+    treeBox.replaceChildren(view === 'tree' ? buildTree(forest, mode) : buildOutline(forest, mode));
 
-  const button = (label, mode) =>
-    h('button', { type: 'button', class: 'dt-btn', onclick: () => paint(mode) }, label);
+  const viewButtons = new Map();
+  const viewButton = (value, label) => {
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'dt-btn dt-view',
+        'aria-pressed': String(view === value),
+        onclick: () => {
+          view = value;
+          writeView(value);
+          for (const [key, el] of viewButtons) el.setAttribute('aria-pressed', String(key === value));
+          paint();
+        },
+      },
+      label,
+    );
+    viewButtons.set(value, btn);
+    return btn;
+  };
+
+  const button = (label, value) =>
+    h('button', { type: 'button', class: 'dt-btn', onclick: () => { mode = value; paint(); } }, label);
   const toolbar = h(
     'div',
     { class: 'dt-toolbar' },
+    h(
+      'div',
+      { class: 'dt-view-switch', role: 'group', 'aria-label': t('view.label') },
+      viewButton('outline', t('view.outline')),
+      viewButton('tree', t('view.tree')),
+    ),
     button(t('toolbar.expandAll'), 'all'),
     button(t('toolbar.collapseAll'), 'none'),
     button(t('toolbar.rulers'), 'default'),
   );
-  paint('default');
+  paint();
 
   const founders = forest.roots.map((r) => link('character', { id: r.id, name: r.name }));
   const foundersNode =
