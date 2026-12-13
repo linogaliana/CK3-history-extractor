@@ -1,6 +1,6 @@
 import '../eu4.css';
 import { query, sqlString } from '../../core/db.js';
-import { h, ckDate, article, section, infobox, wikitable } from '../../core/ui.js';
+import { h, ckDate, ckYear, article, section, infobox, wikitable } from '../../core/ui.js';
 import { DATE_KEY } from '../sql.js';
 import { provinceLink, warLink, colorSwatch, flag } from '../links.js';
 import { num, label, outcomeText, muted, SIDE_LABEL, TAGLINE } from '../format.js';
@@ -12,14 +12,14 @@ import { economySection, economyRow, ledgerRows } from '../economy.js';
 import { makeT } from '../../core/i18n.js';
 import { bioSection, loadBio } from '../../core/bio.js';
 import { countryFacts, COUNTRY_PROMPT } from '../countryBio.js';
+import { territorySection } from '../territoryMaps.js';
+import { leadParagraphs, governmentRankText, sovereignsIntro, warsIntro, provincesIntro } from '../countryText.js';
 
 const t = makeT({
   fr: {
     notFound: 'Pays introuvable',
     commonPage: 'Page commune : ',
     alsoExisted: ' — ce royaume a aussi existé dans {game}.',
-    isPlayer: ' est le pays dirigé par le joueur.',
-    isOther: ' est un pays de la partie.',
     country: 'Pays',
     playerCountry: 'Pays du joueur',
     adjective: 'Adjectif',
@@ -60,8 +60,6 @@ const t = makeT({
     notFound: 'Country not found',
     commonPage: 'Common page: ',
     alsoExisted: ' — this realm also existed in {game}.',
-    isPlayer: ' is the country ruled by the player.',
-    isOther: ' is a country of the game.',
     country: 'Country',
     playerCountry: 'Player country',
     adjective: 'Adjective',
@@ -136,6 +134,18 @@ function countryWars(tag) {
   );
 }
 
+// Most frequent opponent across the country's wars (other countries on the opposite side), as { name, count }, or null.
+async function frequentEnemy(tag) {
+  const rows = await query(
+    `SELECT o.tag, c.name, COUNT(*) AS n ` +
+      `FROM eu4_war_participants me JOIN eu4_war_participants o ON o.war_id = me.war_id AND o.side <> me.side AND o.tag <> me.tag ` +
+      `LEFT JOIN eu4_countries c ON c.tag = o.tag ` +
+      `WHERE me.tag = ${sqlString(tag)} GROUP BY o.tag, c.name ORDER BY n DESC, o.tag LIMIT 1`,
+  );
+  const r = rows[0];
+  return r ? { name: r.name || r.tag, count: Number(r.n) } : null;
+}
+
 // Date of the save (eu4_meta.date), or null when it is missing.
 function gameDate() {
   return safely(
@@ -159,7 +169,8 @@ export async function render(container, params) {
   if (!TAG_RE.test(tag)) throw new Error(t('notFound'));
 
   // Diplomacy, opinions, economy and ledger feed the AI fact sheet only: a missing table must not break the page.
-  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate, relations, opinions, economyRows, ledger] =
+  // The frequent enemy feeds the wars intro only: a failed query must not break the page.
+  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate, relations, opinions, economyRows, ledger, enemy] =
     await Promise.all([
       loadCountry(tag),
       loadRulers(tag, ['monarch']),
@@ -172,11 +183,14 @@ export async function render(container, params) {
       safely(opinionsOf(tag)),
       safely(economyRow(tag)),
       safely(ledgerRows(tag)),
+      safely(frequentEnemy(tag)),
     ]);
   if (!c) throw new Error(t('notFound'));
 
   const name = c.name || tag;
   document.title = `${name} — Chronique`;
+  // Territory maps (null when the country never owned land or the map assets are missing).
+  const territory = await territorySection(tag, { name, mapColor: c.map_color });
 
   const [{ stateTag, dynastyLinks }, diplomacy, economy] = await Promise.all([
     commonLinks(tag, monarchs),
@@ -206,6 +220,24 @@ export async function render(container, params) {
     labels: { title: t('historyTitle'), noBio: t('noHistory'), generate: t('generateHistory') },
   });
 
+  // Editorial intros, built from the rows above; each is null when its data is missing.
+  const year = ckYear(currentDate);
+  const leadParas = leadParagraphs({
+    name,
+    tag: c.tag || tag,
+    rank: c.government_rank,
+    culture: c.culture,
+    religion: c.religion,
+    government: c.government,
+    capital: c.capital_name,
+    year,
+    monarchs,
+    wars,
+    provinces,
+    scorePlace: economyRows?.[0]?.score_place ?? null,
+  });
+  const intro = (text) => (text ? h('p', null, text) : null);
+
   const commonLine = stateTag
     ? h(
         'p',
@@ -221,20 +253,13 @@ export async function render(container, params) {
     [t('tag'), c.tag],
     [t('capital'), c.capital != null ? provinceLink(c.capital, c.capital_name) : null],
     [t('government'), c.government],
-    [t('governmentRank'), c.government_rank],
+    [t('governmentRank'), governmentRankText(c.government_rank)],
     [t('culture'), c.culture],
     [t('religion'), c.religion],
     [t('technologyGroup'), c.technology_group],
     [t('cities'), c.num_of_cities != null ? num(c.num_of_cities) : null],
     [t('status'), c.is_player ? t('playerCountry') : null],
   ];
-
-  const lead = h(
-    'p',
-    null,
-    h('b', null, name),
-    c.is_player ? t('isPlayer') : t('isOther'),
-  );
 
   const warsBody = wars.length
     ? wikitable(
@@ -275,11 +300,12 @@ export async function render(container, params) {
           subtitle: t('country'),
           image: flag(c.tag, { size: 96, mapColor: c.map_color }) ?? colorSwatch(c.map_color, true),
         }),
-        lead: commonLine ? h('div', null, lead, commonLine) : lead,
+        lead: h('div', null, leadParas.map((s) => h('p', null, s)), commonLine),
       },
       aiSec,
       section(
         t('sovereigns'),
+        intro(sovereignsIntro(monarchs, year)),
         monarchs.length ? monarchsTable(monarchs, dynastyLinks) : muted(t('noSovereigns')),
       ),
       section(
@@ -288,8 +314,9 @@ export async function render(container, params) {
       ),
       economy,
       diplomacy,
-      section(t('wars'), warsBody),
-      section(t('provinces'), provincesBody),
+      section(t('wars'), intro(warsIntro(wars, enemy, year)), warsBody),
+      territory,
+      section(t('provinces'), intro(provincesIntro(provinces)), provincesBody),
     ),
   );
 }

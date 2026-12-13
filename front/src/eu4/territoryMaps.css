@@ -1,0 +1,40 @@
+/* ---------- Territoire d'un pays EU4 au fil du temps ---------- */
+
+.eu4-territory-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1em;
+  margin: 0.5em 0 1em;
+}
+
+@media (max-width: 640px) {
+  .eu4-territory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.eu4-territory-figure {
+  margin: 0;
+  padding: 0.5em;
+  border: 1px solid #a2a9b1;
+  justify-self: center;
+  max-width: 100%;
+}
+
+.eu4-territory-canvas {
+  display: block;
+  width: 280px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.eu4-territory-caption {
+  margin-top: 0.4em;
+  text-align: center;
+  font-size: 0.9em;
+}
+
+.eu4-territory-link {
+  margin: 0.5em 0 0;
+}
