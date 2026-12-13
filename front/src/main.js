@@ -5,6 +5,7 @@ import { h, loading, errorBox } from './core/ui.js';
 import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/games.js';
 import { gameBadges } from './core/badge.js';
 import { LANGS, lang, setLang, makeT } from './core/i18n.js';
+import { isDemo, showDemoIntro, maybeShowDemoIntro } from './core/demo.js';
 
 const t = makeT({
   fr: {
@@ -13,11 +14,14 @@ const t = makeT({
     searchLabel: 'Rechercher dans la Chronique',
     searchButton: 'Rechercher',
     tagline: 'L’encyclopédie de votre partie',
+    demoTagline: 'Démo — l’encyclopédie d’une partie',
     home: 'Accueil',
     commonPages: 'Pages communes',
     wars: 'Guerres',
     search: 'Recherche',
     settings: 'Paramètres',
+    aboutDemo: 'À propos de cette démo',
+    installLink: 'Installer Chronique',
     languageSwitch: 'Langue',
   },
   en: {
@@ -26,11 +30,14 @@ const t = makeT({
     searchLabel: 'Search the Chronicle',
     searchButton: 'Search',
     tagline: 'The encyclopedia of your game',
+    demoTagline: 'Demo — the encyclopedia of a campaign',
     home: 'Home',
     commonPages: 'Common pages',
     wars: 'Wars',
     search: 'Search',
     settings: 'Settings',
+    aboutDemo: 'About this demo',
+    installLink: 'Installing Chronique',
     languageSwitch: 'Language',
   },
 });
@@ -154,6 +161,9 @@ function dispatch(segs, search) {
     if (!hasGame('ck3')) return null;
     return { load: () => import('./core/views/ck3War.js'), params: { id: segs[2] }, games: ['ck3'] };
   }
+  if (kind === 'installation' && n === 1) {
+    return { load: () => import('./core/views/install.js'), params: {}, games: [] };
+  }
   if (kind === 'parameters' && n === 1) {
     if (!isLauncher()) return null;
     return { load: () => import('./core/views/saves.js'), params: {}, games: [] };
@@ -190,8 +200,8 @@ async function renderRoute() {
     window.location.replace('#/parameters');
     return;
   }
-  // Launcher without game data: every page but Parameters would fail, so go there instead.
-  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'parameters') {
+  // Launcher without game data: every page but Parameters and Installation would fail, so go there instead.
+  if (isLauncher() && availableGames().length === 0 && segs[0] !== 'parameters' && segs[0] !== 'installation') {
     window.location.hash = '#/parameters';
     return;
   }
@@ -258,7 +268,7 @@ function buildHeader() {
           'span',
           { class: 'brand-text' },
           h('span', { class: 'brand-name' }, 'Chronique'),
-          h('span', { class: 'brand-sub' }, t('tagline')),
+          h('span', { class: 'brand-sub' }, isDemo() ? t('demoTagline') : t('tagline')),
         ),
       ),
       form,
@@ -328,6 +338,27 @@ function buildSidebar() {
   if (isLauncher()) {
     commonLinks.push(h('li', null, h('a', { href: '#/parameters' }, t('settings'))));
   }
+  if (isDemo()) {
+    // An anchor with href "#" so it keeps the link look; preventDefault stops the navigation.
+    commonLinks.push(
+      h(
+        'li',
+        null,
+        h(
+          'a',
+          {
+            href: '#',
+            onclick: (event) => {
+              event.preventDefault();
+              showDemoIntro();
+            },
+          },
+          t('aboutDemo'),
+        ),
+      ),
+    );
+    commonLinks.push(h('li', null, h('a', { href: '#/installation' }, t('installLink'))));
+  }
 
   const children = [
     h('h2', { class: 'sidebar-heading' }, 'Chronique'),
@@ -373,6 +404,7 @@ async function start() {
   buildLayout();
   window.addEventListener('hashchange', renderRoute);
   renderRoute();
+  if (isDemo()) maybeShowDemoIntro();
 }
 
 start();

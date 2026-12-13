@@ -58,6 +58,7 @@ const t = makeT({
     pickSaveTitle: ({ game }) => `Dossier des sauvegardes de ${game}`,
     choosing: 'Sélection en cours…',
     pickerHint: 'La fenêtre de sélection s’ouvre sur le bureau.',
+    pickerPrompt: 'Le sélecteur de dossier n’est pas disponible sur ce système. Collez le chemin complet du dossier :',
     reset: 'Réinitialiser',
     extract: 'Extraire',
     gameDate: 'Date du jeu : {date}',
@@ -118,6 +119,7 @@ const t = makeT({
     pickSaveTitle: ({ game }) => `Saves folder of ${game}`,
     choosing: 'Choosing…',
     pickerHint: 'The folder dialog opens on the desktop.',
+    pickerPrompt: 'The folder picker is not available on this system. Paste the full path of the folder:',
     reset: 'Reset',
     extract: 'Extract',
     gameDate: 'Game date: {date}',
@@ -488,8 +490,15 @@ function folderField(state, game, key, field, pickerTitle, error) {
         pathNode.textContent = t('choosing');
         hint.hidden = false;
         try {
-          const { path } = await pickFolder(current, pickerTitle);
-          if (path === null) return; // dialog cancelled: nothing to save
+          let path;
+          try {
+            ({ path } = await pickFolder(current, pickerTitle));
+          } catch (err) {
+            if (err.status !== 501) throw err;
+            // No native picker on this system: the user pastes the path instead.
+            path = window.prompt(t('pickerPrompt'), current ?? '')?.trim() || null;
+          }
+          if (path === null) return; // dialog cancelled or empty path: nothing to save
           await saveSettings({ games: { [key]: { [field]: path } } });
           await load(state);
         } catch (err) {

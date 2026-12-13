@@ -93,6 +93,9 @@ const INCOME_LABELS = {
   en: ['Taxes', 'Production', 'Trade', 'Gold'],
 }[lang()];
 
+// English keys of the same indexes, for the AI fact sheet (locale-independent).
+const INCOME_KEYS = ['taxation', 'production', 'trade', 'gold'];
+
 // Annual charts, one statistic each. Each is skipped when the country has no value for it.
 const CHARTS = [
   { statistic: 'income', title: t('chartIncome'), unit: t('unitDucats'), format: (v) => num(v) },
@@ -209,15 +212,29 @@ function evolutionCharts(rows) {
   return blocks.length > 0 ? h('div', { class: 'chart-multiples' }, blocks) : muted(t('noData'));
 }
 
-function economyRow(tag) {
+// Economy row of the country (eu4_country_economy), as an array of at most one row.
+export function economyRow(tag) {
   return query(`SELECT * FROM eu4_country_economy WHERE tag = ${sqlString(tag)}`);
 }
 
-function ledgerRows(tag) {
+// Annual ledger rows of the country, for the statistics shown in the charts.
+export function ledgerRows(tag) {
   return query(
     `SELECT statistic, year, value FROM eu4_ledger WHERE tag = ${sqlString(tag)} ` +
       `AND statistic IN ('income', 'nation_size', 'score', 'inflation') ORDER BY year`,
   );
+}
+
+// Last month's income by category as { taxation, production, trade, gold, other } (numbers),
+// or null when the table is missing. Uses the same indexes as INCOME_LABELS.
+export function incomeBreakdown(table) {
+  if (!Array.isArray(table)) return null;
+  const out = {};
+  INCOME_KEYS.forEach((key, i) => {
+    out[key] = Number(table[i]) || 0;
+  });
+  out.other = table.slice(INCOME_KEYS.length).reduce((sum, v) => sum + (Number(v) || 0), 0);
+  return out;
 }
 
 /**

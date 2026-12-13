@@ -6,8 +6,8 @@ use paradox_core::{localizer::Localizer, parser::GameObjectMap};
 use serde::Serialize;
 
 use crate::util::{
-    as_array, as_map, as_str, compare_dates, dated_entries, get_map, get_num, get_text, localized,
-    maps_at,
+    as_array, as_map, as_str, compare_dates, dated_entries, get_map, get_num, get_text, get_yes,
+    localized, maps_at, sorted_entries,
 };
 
 /// The keys of ruler entries found in a country history, with the kind of row each one gives.
@@ -72,6 +72,23 @@ pub struct RulerRow {
     pub monarch_name: Option<String>,
     /// The date of the next monarch of the same country. Monarchs only, null for the last one.
     pub reign_end: Option<String>,
+    /// The culture key of the ruler, null if the block has none.
+    pub culture: Option<String>,
+    /// The localised name of `culture`, null if the localisation has no entry for it.
+    pub culture_name: Option<String>,
+    /// The religion key of the ruler, null if the block has none.
+    pub religion: Option<String>,
+    /// The localised name of `religion`, null if the localisation has no entry for it.
+    pub religion_name: Option<String>,
+    /// True when the block says `female=yes`.
+    pub female: bool,
+    /// The keys of the personalities set to `yes`, sorted by key (the save does not keep its order).
+    pub personalities: Vec<String>,
+    /// The localised names of `personalities`, in the same order. Without a localisation, the key
+    /// with `_personality` removed and underscores replaced by spaces.
+    pub personality_names: Vec<String>,
+    /// The names of the wars this ruler declared (`has_declared_war` blocks), in save order.
+    pub declared_wars: Vec<String>,
 }
 
 /// Extracts the countries that ever existed and their rulers.
@@ -89,7 +106,7 @@ pub fn extract(
         let Some(country) = as_map(value) else {
             continue;
         };
-        let rulers = rulers_of(tag, country);
+        let rulers = rulers_of(tag, country, loc);
         let cities: u32 = get_num(country, "num_of_cities").unwrap_or(0);
         let has_monarch = rulers.iter().any(|r| r.kind == "monarch");
         if cities == 0 && !has_monarch {
@@ -166,12 +183,12 @@ fn map_color_hex(colors: &GameObjectMap) -> Option<String> {
 }
 
 /// Collects the monarchs, heirs and queens of one country, sorted by date, with their reign ends.
-pub fn rulers_of(tag: &str, country: &GameObjectMap) -> Vec<RulerRow> {
+pub fn rulers_of(tag: &str, country: &GameObjectMap, loc: &mut Localizer) -> Vec<RulerRow> {
     let mut rulers = Vec::new();
     for (date, entry) in dated_entries(get_map(country, "history")) {
         for (key, kind) in RULER_KEYS {
             for m in maps_at(entry, key) {
-                rulers.push(ruler_row(tag, kind, key, date, m));
+                rulers.push(ruler_row(tag, kind, key, date, m, loc));
             }
         }
     }
@@ -186,7 +203,21 @@ fn ruler_row(
     key: &'static str,
     date: &str,
     m: &GameObjectMap,
+    loc: &mut Localizer,
 ) -> RulerRow {
+    let culture = get_text(m, "culture");
+    let culture_name = culture.as_deref().and_then(|k| localized(loc, k));
+    let religion = get_text(m, "religion");
+    let religion_name = religion.as_deref().and_then(|k| localized(loc, k));
+    let personalities = personality_keys(m);
+    let personality_names = personalities
+        .iter()
+        .map(|k| personality_name(loc, k))
+        .collect();
+    let declared_wars = maps_at(m, "has_declared_war")
+        .into_iter()
+        .filter_map(|w| get_text(w, "war"))
+        .collect();
     RulerRow {
         tag: tag.to_string(),
         kind,
@@ -207,7 +238,36 @@ fn ruler_row(
             None
         },
         reign_end: None,
+        culture,
+        culture_name,
+        religion,
+        religion_name,
+        female: get_yes(m, "female"),
+        personalities,
+        personality_names,
+        declared_wars,
     }
+}
+
+/// Returns the keys of the `personalities` block that are set to `yes`, sorted by key.
+fn personality_keys(m: &GameObjectMap) -> Vec<String> {
+    let Some(block) = get_map(m, "personalities") else {
+        return Vec::new();
+    };
+    sorted_entries(block)
+        .into_iter()
+        .filter(|(_, v)| as_str(v) == Some("yes"))
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+/// Localises a personality key, falling back to the key without `_personality` and with spaces.
+fn personality_name(loc: &mut Localizer, key: &str) -> String {
+    localized(loc, key).unwrap_or_else(|| {
+        key.strip_suffix("_personality")
+            .unwrap_or(key)
+            .replace('_', " ")
+    })
 }
 
 /// Sets `reign_end` of every monarch to the date of the next monarch of the same country.
@@ -247,7 +307,7 @@ mod tests {
         );
         let countries = body.as_map();
         let fra = get_map(countries, "FRA").expect("FRA block");
-        let rulers = rulers_of("FRA", fra);
+        let rulers = rulers_of("FRA", fra, &mut Localizer::new());
 
         let monarchs: Vec<&RulerRow> = rulers.iter().filter(|r| r.kind == "monarch").collect();
         assert_eq!(monarchs.len(), 4);
@@ -278,5 +338,47 @@ mod tests {
         assert_eq!(queen.name.as_deref(), Some("Marie"));
         assert_eq!(queen.accession, None);
         assert_eq!(queen.reign_end, None);
+    }
+
+    #[test]
+    fn test_ruler_character_fields() {
+        let body = parse_text(
+            "countries={ FRA={ history={ \
+                1498.4.7={ monarch={ id={ id=3060 type=48 } name=\"Louis XII\" country=\"FRA\" \
+                    DIP=3 ADM=5 MIL=2 culture=cosmopolitan_french religion=catholic \
+                    personalities={ calm_personality=yes just_personality=yes \
+                        embezzler_personality=yes brave_personality=no } \
+                    has_declared_war={ date=1500.1.1 war=\"Guerre d'Italie\" } \
+                    has_declared_war={ date=1528.1.14 war=\"Conquête française de Mantova\" } \
+                    dynasty=\"de Valois\" birth_date=1462.6.27 } \
+                    queen={ name=\"Anne\" female=yes culture=breton religion=catholic \
+                    country_of_origin=FRA id={ id=3061 type=48 } } \
+            } } }",
+        );
+        let fra = get_map(body.as_map(), "FRA").expect("FRA block");
+        let rulers = rulers_of("FRA", fra, &mut Localizer::new());
+
+        let monarch = rulers.iter().find(|r| r.kind == "monarch").expect("monarch");
+        assert!(!monarch.female);
+        assert_eq!(monarch.culture.as_deref(), Some("cosmopolitan_french"));
+        assert_eq!(monarch.religion.as_deref(), Some("catholic"));
+        // The save has no order for the personalities, so they come sorted by key.
+        assert_eq!(
+            monarch.personalities,
+            vec!["calm_personality", "embezzler_personality", "just_personality"]
+        );
+        // Without localisation, every personality gets a name (the key form or the fallback).
+        assert_eq!(monarch.personality_names.len(), 3);
+        assert_eq!(
+            monarch.declared_wars,
+            vec!["Guerre d'Italie", "Conquête française de Mantova"]
+        );
+
+        let queen = rulers.iter().find(|r| r.kind == "queen").expect("queen");
+        assert!(queen.female);
+        assert_eq!(queen.culture.as_deref(), Some("breton"));
+        assert!(queen.personalities.is_empty());
+        assert!(queen.personality_names.is_empty());
+        assert!(queen.declared_wars.is_empty());
     }
 }

@@ -1,6 +1,7 @@
 //! A submodule that reads the dynasty and house definitions from the CK3 game files
-//! (`common/dynasties`, `common/dynasty_houses` and `common/named_colors`), and the landed titles
-//! (`common/landed_titles`, barony -> province and default title colours).
+//! (`common/dynasties`, `common/dynasty_houses` and `common/named_colors`), the landed titles
+//! (`common/landed_titles`, barony -> province and default title colours) and the council task
+//! positions (`common/council_tasks`).
 //! Historical dynasties and houses in a save carry only their key (e.g. `100009` or
 //! `house_british_isles_briain`), their names live in these files. Dynasty keys are numbers and
 //! house keys are identifiers, so both fit in one map.
@@ -60,6 +61,32 @@ pub fn read_landed_titles(game_path: &str) -> (HashMap<String, GameId>, HashMap<
     (provinces, colors)
 }
 
+/// Reads every `*.txt` file in `<game_path>/common/council_tasks/` (files in name order, later ones
+/// override earlier ones) and returns task key -> council position key (e.g. `councillor_chancellor`).
+/// Missing directories give an empty map.
+pub fn read_council_task_positions(game_path: &str) -> HashMap<String, String> {
+    let mut out = HashMap::default();
+    let dir = Path::new(game_path).join("common").join("council_tasks");
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(_) => return out,
+    };
+    let mut paths: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("txt"))
+        .collect();
+    paths.sort();
+    for path in paths {
+        if let Ok(bytes) = fs::read(&path) {
+            let raw = String::from_utf8_lossy(&bytes);
+            let text = raw.trim_start_matches('\u{feff}');
+            parse_council_task_positions(text, &mut out);
+        }
+    }
+    out
+}
+
 /// Reads every `*.txt` file in `<game_path>/common/named_colors/` and returns name -> `#rrggbb`.
 /// Missing directories give an empty map.
 pub fn read_named_colors(game_path: &str) -> HashMap<String, String> {
@@ -81,6 +108,44 @@ pub fn read_named_colors(game_path: &str) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// Parses the text of a council tasks file into `out`, see [read_council_task_positions].
+/// Top level blocks `<task> = { ... }` are tasks, their `position = <key>` line (depth 1) gives the position.
+fn parse_council_task_positions(text: &str, out: &mut HashMap<String, String>) {
+    let mut depth: i32 = 0;
+    let mut current_task: Option<String> = None;
+    for raw_line in text.lines() {
+        // strip comments
+        let line = match raw_line.find('#') {
+            Some(i) => &raw_line[..i],
+            None => raw_line,
+        };
+        let trimmed = line.trim();
+        if depth == 0 {
+            if let Some(key) = parse_block_start(trimmed) {
+                current_task = Some(key);
+            }
+        } else if depth == 1 {
+            if let (Some(task), Some(position)) =
+                (current_task.as_ref(), parse_assignment(trimmed, "position"))
+            {
+                out.insert(task.clone(), position);
+            }
+        }
+        for c in line.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        current_task = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Parses the text of a named colors file into `out`, see [read_named_colors].
@@ -523,6 +588,22 @@ mod tests {
         assert_eq!(colors.get("b_e"), Some(&"#ff0080".to_owned()));
         assert_eq!(colors.get("k_a"), None);
         assert_eq!(colors.len(), 2);
+    }
+
+    #[test]
+    fn council_task_positions_skip_comments_and_nested_blocks() {
+        let sample = "# header position = councillor_steward\ntask_foreign_affairs = {\n\tposition = councillor_chancellor # comment\n\tcost = { position = councillor_marshal }\n}\ntask_x = {\n\tposition = councillor_steward\n}\n";
+        let mut out = HashMap::default();
+        parse_council_task_positions(sample, &mut out);
+        assert_eq!(out.get("task_foreign_affairs"), Some(&"councillor_chancellor".to_owned()));
+        assert_eq!(out.get("task_x"), Some(&"councillor_steward".to_owned()));
+        assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn council_task_positions_missing_directory_gives_empty_map() {
+        let out = read_council_task_positions("this/path/does/not/exist");
+        assert!(out.is_empty());
     }
 
     #[test]

@@ -1,5 +1,5 @@
-// Biographies written by an LLM for character pages: prompt, response parsing, Markdown rendering,
-// storage through the launcher, and the "Récit biographique" section of a page.
+// Biographies written by an LLM for character (CK3), ruler and country (EU4) pages: prompt, response
+// parsing, Markdown rendering, storage through the launcher, and the "Récit biographique" section of a page.
 import './bio.css';
 import { h, link, section, loading, errorBox } from './ui.js';
 import { isLauncher, postApi } from './launcher.js';
@@ -37,6 +37,14 @@ const t = makeT({
   },
 });
 
+// Output format block shared by every bio prompt: one article per language, each after its marker.
+// Other modules append it to their own system prompts.
+export const BIO_OUTPUT_FORMAT = `Output format: exactly two blocks in this order, each starting with its marker alone on a line:
+<!-- lang:en -->
+(the English article)
+<!-- lang:fr -->
+(the French article)`;
+
 export const SYSTEM_PROMPT = `You are an encyclopedia writer. You write the biographical article of a character from a Crusader Kings III or Europa Universalis IV campaign, in the style of Wikipedia: neutral and factual tone, past tense, third person. The goal is to chronicle an alternate history built from players' campaigns. You write the article twice: once in English, then once in French.
 
 Rules:
@@ -49,11 +57,7 @@ Rules:
 7. When you mention a person or a title of the fact sheet, write [[character:ID|Name]] or [[title:ID|Name]] with its ID from the fact sheet. Keep personal names as written in the fact sheet; you may translate title names in the label.
 8. Answer only in Markdown (paragraphs, ##, bold, italics). No tables, no infobox, no preamble.
 
-Output format: exactly two blocks in this order, each starting with its marker alone on a line:
-<!-- lang:en -->
-(the English article)
-<!-- lang:fr -->
-(the French article)`;
+${BIO_OUTPUT_FORMAT}`;
 
 // User message: the fact sheet as a fenced JSON block.
 export function buildUserPrompt(facts) {
@@ -118,6 +122,29 @@ export function factsHash(facts) {
 }
 
 const LINKABLE_KINDS = new Set(['character', 'title']);
+const EU4_TAG_RE = /^[A-Z][A-Z0-9]{2}$/;
+
+// Anchor for an EU4 reference ([[ruler:ID|Label]], [[country:TAG|Label]], [[province:ID|Label]],
+// [[war:ID|Label]]). Hrefs mirror front/src/eu4/links.js, which is not imported (side effects).
+// Returns null when the id is invalid for the kind.
+function eu4Link(kind, ref, name) {
+  const id = ref.trim();
+  if (kind === 'ruler' || kind === 'province') {
+    if (!/^\d+$/.test(id)) return null;
+    return h('a', { class: `ref ref-${kind}`, href: `#/eu4/${kind}/${id}` }, name);
+  }
+  if (kind === 'country') {
+    const tag = id.toUpperCase();
+    if (!EU4_TAG_RE.test(tag)) return null;
+    return h('a', { class: 'ref ref-country', href: `#/eu4/country/${tag}` }, name);
+  }
+  if (kind === 'war') {
+    if (id === '') return null;
+    return h('a', { class: 'ref ref-war', href: `#/eu4/war/${encodeURIComponent(id)}` }, name);
+  }
+  return null;
+}
+
 // Groups: 1 kind, 2 id, 3 label of [[kind:ID|Label]]; 4 bold; 5 italic; 6 underscore italic.
 const INLINE_RE =
   /\[\[([a-z]+):([^\]|]+)(?:\|([^\]]*))?\]\]|\*\*([^*]+?)\*\*|\*([^*\n]+?)\*|(?<![\p{L}\p{N}_])_([^_\n]+?)_(?![\p{L}\p{N}_])/giu;
@@ -131,13 +158,15 @@ function inlineNodes(text) {
     const [whole, kind, ref, label, bold, italic, underscored] = match;
     if (kind !== undefined) {
       const kindName = kind.toLowerCase();
-      const id = Number(ref.trim());
       const name = (label ?? '').trim() || ref.trim();
-      if (LINKABLE_KINDS.has(kindName) && Number.isFinite(id)) {
-        nodes.push(link(kindName, { id, name }));
+      let node = null;
+      if (LINKABLE_KINDS.has(kindName)) {
+        const id = Number(ref.trim());
+        if (Number.isFinite(id)) node = link(kindName, { id, name });
       } else {
-        nodes.push(name);
+        node = eu4Link(kindName, ref, name);
       }
+      nodes.push(node ?? name);
     } else if (bold !== undefined) {
       nodes.push(h('strong', null, inlineNodes(bold)));
     } else if (italic !== undefined) {
@@ -182,7 +211,9 @@ export function renderMarkdown(md) {
 // Stored bio of an entity, or null when there is none (404, static site, non-JSON answer, parse error).
 export async function loadBio(game, kind, id) {
   try {
-    const response = await fetch(`data/bios/${game}/${kind}/${id}.json`, { cache: 'no-store' });
+    const response = await fetch(`data/bios/${game}/${kind}/${encodeURIComponent(String(id))}.json`, {
+      cache: 'no-store',
+    });
     if (!response.ok) return null;
     if (!(response.headers.get('content-type') ?? '').includes('application/json')) return null;
     return await response.json();
@@ -249,11 +280,11 @@ function renderEmpty(body, ctx, notes = []) {
   body.replaceChildren(
     ...present([
       ...notes,
-      h('p', { class: 'muted' }, t('noBio')),
+      h('p', { class: 'muted' }, ctx.labels.noBio),
       h(
         'button',
         { type: 'button', class: 'bio-button', onclick: () => onGenerate(body, ctx, null) },
-        t('generate'),
+        ctx.labels.generate,
       ),
     ]),
   );
@@ -333,7 +364,7 @@ async function onGenerate(body, ctx, existing) {
   );
   try {
     const facts = await ctx.buildFacts();
-    const raw = await complete(settings, { system: SYSTEM_PROMPT, user: buildUserPrompt(facts) });
+    const raw = await complete(settings, { system: ctx.prompt.system, user: ctx.prompt.user(facts) });
     const parsed = parseBioResponse(raw);
     const bio = {
       version: 1,
@@ -355,15 +386,32 @@ async function onGenerate(body, ctx, existing) {
   }
 }
 
+// Default prompt: the CK3 character article. Other pages pass their own `prompt` to bioSection.
+const DEFAULT_PROMPT = { system: SYSTEM_PROMPT, user: buildUserPrompt };
+
 // The "Récit biographique" section of an entity page. Pass `bio` when the page already loaded it
 // (loadBio), so a missing bio outside the launcher gives null and the section never enters the table
 // of contents. Without `bio`, the section is returned at once, filled asynchronously, and removed when empty.
 // `onGenerated` is called once after a bio was generated and saved from this section.
-export function bioSection({ game, kind, id, buildFacts, bio, onGenerated }) {
+// `prompt` is `{ system, user: (facts) => string }` (default: CK3 character prompt).
+// `labels` is `{ title, noBio, generate }`, already translated; missing ones use the default texts.
+export function bioSection({ game, kind, id, buildFacts, bio, onGenerated, prompt, labels }) {
   if (bio === null && !isLauncher()) return null;
-  const ctx = { game, kind, id, buildFacts, onGenerated };
+  const ctx = {
+    game,
+    kind,
+    id,
+    buildFacts,
+    onGenerated,
+    prompt: prompt ?? DEFAULT_PROMPT,
+    labels: {
+      title: labels?.title || t('bioTitle'),
+      noBio: labels?.noBio || t('noBio'),
+      generate: labels?.generate || t('generate'),
+    },
+  };
   const body = h('div', { class: 'bio-body' }, loading());
-  const node = section(t('bioTitle'), body);
+  const node = section(ctx.labels.title, body);
   node.classList.add('bio-section');
 
   const fill = (stored) => {

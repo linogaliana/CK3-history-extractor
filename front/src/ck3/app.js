@@ -17,6 +17,7 @@ const t = makeT({
     'sidebar.mapCultural': 'Carte culturelle',
     'sidebar.mapReligious': 'Carte religieuse',
     'sidebar.mapEvolution': 'Évolution de la carte',
+    'sidebar.mapDynasty': 'Terres de la dynastie',
     'sidebar.session': ({ date }) => `Partie au ${date}`,
   },
   en: {
@@ -30,6 +31,7 @@ const t = makeT({
     'sidebar.mapCultural': 'Cultural map',
     'sidebar.mapReligious': 'Religious map',
     'sidebar.mapEvolution': 'Map evolution',
+    'sidebar.mapDynasty': 'Dynasty lands',
     'sidebar.session': ({ date }) => `Game as of ${date}`,
   },
 });
@@ -79,6 +81,7 @@ const MAP_PAGES = {
   cultures: 'cultures',
   religions: 'fois',
   evolution: 'evolution',
+  dynastie: 'dynastie',
 };
 
 // Maps decoded hash segments to a view module and its params, or null for unknown routes.
@@ -168,6 +171,7 @@ export function sidebarSections() {
       h('li', null, h('a', { href: '#/map/cultures' }, t('sidebar.mapCultural'))),
       h('li', null, h('a', { href: '#/map/religions' }, t('sidebar.mapReligious'))),
       h('li', null, h('a', { href: '#/map/evolution' }, t('sidebar.mapEvolution'))),
+      h('li', null, h('a', { href: '#/map/dynastie' }, t('sidebar.mapDynasty'))),
     ),
     date,
   ];

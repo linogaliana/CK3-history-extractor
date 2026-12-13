@@ -8,9 +8,20 @@ on:
 
 jobs:
   package:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: macos-latest
+            name: macos-arm64
+          # ubuntu-22.04 on purpose: the Linux binary then runs on glibc 2.35 and newer.
+          - os: ubuntu-22.04
+            name: linux-x64
+    runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -23,29 +34,49 @@ jobs:
           cache: npm
           cache-dependency-path: front/package-lock.json
 
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Build and package
         run: python tools/package_release.py
 
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: chronique-windows-x64
+          name: chronique-${{ matrix.name }}
           path: release/*.zip
           if-no-files-found: error
 
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chronique-*
+          merge-multiple: true
+          path: release
+
       - name: Create GitHub release
-        # A release created from the web UI already exists for this tag: attach the zip to it instead.
-        if: startsWith(github.ref, 'refs/tags/v')
+        # A release created from the web UI already exists for this tag: attach the zips to it instead.
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           VERSION="${TAG#v}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/*.zip --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/*.zip --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" release/*.zip \
+              --repo "$GITHUB_REPOSITORY" \
               --title "Chronique $VERSION" \
-              --notes "Chronique $VERSION : lanceur local pour l'encyclopedie de vos parties CK3 et EU4. Telechargez le zip, decompressez-le et double-cliquez sur chronique.exe."
+              --notes "Chronique $VERSION : lanceur local pour l'encyclopedie de vos parties CK3 et EU4. Telechargez le zip de votre systeme (Windows, macOS ou Linux), decompressez-le et suivez la page Installation du site."
           fi

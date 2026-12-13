@@ -1,6 +1,6 @@
 // Queries and tables shared by several EU4 views (country, home, province, war).
 import { query, sqlString } from '../core/db.js';
-import { ckDate, wikitable } from '../core/ui.js';
+import { h, ckDate, wikitable } from '../core/ui.js';
 import { DATE_KEY, coalesceSql } from './sql.js';
 import { provinceLink, warLink, battleSide } from './links.js';
 import { num, label, winnerText } from './format.js';
@@ -108,11 +108,17 @@ export async function loadCountry(tag) {
   return rows[0] ?? null;
 }
 
+// Ruler name as a link to the ruler page; plain text when the save gives no EU4 monarch id.
+export function rulerLink(id, name) {
+  if (id === null || id === undefined || id === '') return name;
+  return h('a', { class: 'ref ref-ruler', href: `#/eu4/ruler/${encodeURIComponent(id)}` }, name);
+}
+
 // Rulers of a country for the given kinds ('monarch', 'heir', 'queen', 'consort'), in date order.
 export function loadRulers(tag, kinds) {
   const list = kinds.map((k) => sqlString(k)).join(', ');
   return query(
-    `SELECT name, monarch_name, dynasty, kind, accession, "date", reign_end, birth_date, death_date, adm, dip, mil ` +
+    `SELECT id, name, monarch_name, dynasty, kind, accession, "date", reign_end, birth_date, death_date, adm, dip, mil ` +
       `FROM eu4_rulers WHERE tag = ${sqlString(tag)} AND kind IN (${list}) ORDER BY ${DATE_KEY('"date"')}, name`,
   );
 }
@@ -122,7 +128,7 @@ export function monarchsTable(rows, dynastyLinks = new Map()) {
   return wikitable(
     [t('headName'), t('headDynasty'), t('headReign'), 'ADM', 'DIP', 'MIL', t('headAccession')],
     rows.map((r) => [
-      rulerName(r),
+      rulerLink(r.id, rulerName(r)),
       (r.dynasty && dynastyLinks.has(r.dynasty) ? dynastyLink(dynastyLinks.get(r.dynasty), r.dynasty) : r.dynasty) || '—',
       `${ckDate(r.date)} – ${r.reign_end ? ckDate(r.reign_end) : t('ongoing')}`,
       num(r.adm),
@@ -137,7 +143,7 @@ export function relativesTable(rows) {
   return wikitable(
     [t('headName'), t('headRole'), t('headDynasty'), t('headBirth'), t('headDeath'), t('headSince')],
     rows.map((r) => [
-      rulerName(r),
+      rulerLink(r.id, rulerName(r)),
       label(KIND_LABEL, r.kind),
       r.dynasty || '—',
       ckDate(r.birth_date),

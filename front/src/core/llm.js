@@ -81,13 +81,15 @@ export const PROVIDERS = {
   openai: { label: 'OpenAI', url: 'https://api.openai.com/v1', format: 'openai' },
   anthropic: { label: 'Anthropic', url: 'https://api.anthropic.com/v1', format: 'anthropic' },
   mistral: { label: 'Mistral', url: 'https://api.mistral.ai/v1', format: 'openai' },
-  sspcloud: { label: 'SSPCloud LLM', url: 'https://llm.lab.sspcloud.fr/api', format: 'openai', defaultModel: 'qwen4-35b-moe' },
   custom: { label: t('customProvider'), url: '', format: 'openai' },
 };
 
-// Model to preselect for a provider when the saved one is not in the list, or undefined.
-function providerDefaultModel(provider, models) {
-  const wanted = PROVIDERS[provider]?.defaultModel;
+// Model to preselect for some known addresses, when the saved one is not in the list.
+const DEFAULT_MODELS_BY_URL = { 'https://llm.lab.sspcloud.fr/api': 'qwen4-35b-moe' };
+
+// Model to preselect for the address of the settings when the saved one is not in the list, or undefined.
+function defaultModelFor(settings, models) {
+  const wanted = DEFAULT_MODELS_BY_URL[baseUrl(settings).toLowerCase()];
   if (!wanted) return undefined;
   return models.find((id) => {
     const lower = id.toLowerCase();
@@ -116,11 +118,13 @@ export function loadLlmSettings() {
   }
   if (!data || typeof data !== 'object') return defaultSettings();
 
-  const provider = Object.prototype.hasOwnProperty.call(PROVIDERS, data.provider) ? data.provider : 'openai';
+  // The former SSPCloud preset is now the custom provider.
+  const storedProvider = data.provider === 'sspcloud' ? 'custom' : data.provider;
+  const provider = Object.prototype.hasOwnProperty.call(PROVIDERS, storedProvider) ? storedProvider : 'openai';
   const text = (value, fallback) => (typeof value === 'string' ? value : fallback);
   return {
     provider,
-    url: text(data.url, PROVIDERS[provider].url),
+    url: text(data.url, data.provider === 'sspcloud' ? 'https://llm.lab.sspcloud.fr/api' : PROVIDERS[provider].url),
     model: text(data.model, ''),
     token: text(data.token, ''),
   };
@@ -417,7 +421,7 @@ export function llmSettingsPanel() {
   function showModels(models) {
     const preferred = models.includes(savedModel)
       ? savedModel
-      : (providerDefaultModel(currentSettings().provider, models) ?? models[0]);
+      : (defaultModelFor(currentSettings(), models) ?? models[0]);
     modelSelect.replaceChildren(
       ...models.map((id) => h('option', { value: id, selected: id === preferred }, id)),
     );
