@@ -24,7 +24,7 @@ const t = makeT({
     smartB:
       ', Windows peut afficher « Windows a protégé votre ordinateur » et le message « Microsoft Defender SmartScreen a empêché le démarrage d’une application non reconnue ».',
     smartWhy:
-      'Ce message apparaît parce que Chronique est un petit projet libre dont l’exécutable n’est pas signé par un certificat payant ; il ne signale pas un virus détecté.',
+      'Ce message apparaît parce que Chronique est un petit projet indépendant dont l’exécutable n’est pas signé par un certificat payant ; il ne signale pas un virus détecté.',
     smartStep1: 'Cliquez sur « Informations complémentaires ».',
     smartStep2: 'Cliquez sur « Exécuter quand même ».',
     smartOnce: 'Windows ne le redemande plus ensuite pour ce fichier.',
@@ -48,7 +48,8 @@ const t = makeT({
     ironmanEu4: 'EU4 : jouez sans Ironman.',
     // 5. AI
     aiText:
-      'Sur la page d’un personnage, choisissez un fournisseur et saisissez votre clé d’API ; elle reste dans votre navigateur.',
+      'Dans la page Paramètres, choisissez un fournisseur et saisissez votre clé d’API ; elle reste dans votre navigateur. ' +
+      'Sur la page d’un personnage, cliquez ensuite sur « Générer la biographie ».',
     // 6. Sharing
     shareA: ' écrit une copie statique du site, à héberger où vous voulez (par exemple GitHub Pages). ',
     shareWarn: 'Elle contient les données de votre sauvegarde : ne la publiez que si cela vous convient.',
@@ -77,7 +78,7 @@ const t = makeT({
     smartB:
       ', Windows may show “Windows protected your PC” and the message “Microsoft Defender SmartScreen prevented an unrecognized app from starting”.',
     smartWhy:
-      'This message appears because Chronique is a small open-source project whose executable is not signed with a paid certificate; it does not report a detected virus.',
+      'This message appears because Chronique is a small independent project whose executable is not signed with a paid certificate; it does not report a detected virus.',
     smartStep1: 'Click “More info”.',
     smartStep2: 'Click “Run anyway”.',
     smartOnce: 'Windows does not ask again for this file.',
@@ -98,7 +99,8 @@ const t = makeT({
     ironmanCk3B: ' option, load the save and let one month pass in game; it is then saved again as text.',
     ironmanEu4: 'EU4: play without Ironman.',
     aiText:
-      'On a character’s page, choose a provider and enter your API key; it stays in your browser.',
+      'On the Settings page, choose a provider and enter your API key; it stays in your browser. ' +
+      'Then, on a character’s page, click “Generate the biography”.',
     shareA: ' writes a static copy of the site, to host wherever you like (for example GitHub Pages). ',
     shareWarn: 'It contains the data of your save: publish it only if you are comfortable with that.',
     h1: 'Download',
