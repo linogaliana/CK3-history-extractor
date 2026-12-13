@@ -176,3 +176,106 @@
   bottom: auto;
   height: 0.9em;
 }
+
+/* View switch (Plan / Arbre): the pressed button is the active view. */
+.dt-view-switch {
+  display: inline-flex;
+}
+
+.dt-view-switch .dt-view + .dt-view {
+  margin-left: -1px;
+}
+
+.dt-view[aria-pressed="true"] {
+  background: #eaf3ff;
+  border-color: #36c;
+  font-weight: bold;
+}
+
+/* Outline (plan indenté). Scoped to .dt-outline; compact lines, no boxes. */
+.dt-outline {
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+
+.dt-outline ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Each nested list is indented 1.25rem, with a thin guide line on its left. */
+.dt-outline .dt-o-list {
+  margin-left: 0.45rem;
+  padding-left: 1.25rem;
+  border-left: 1px solid #a2a9b1;
+}
+
+.dt-outline .dt-o-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.4em;
+  padding: 0 0.3rem 0 0.5rem;
+  white-space: nowrap;
+}
+
+/* Path to a played ruler: left accent that does not shift the layout. */
+.dt-outline .dt-o-row.dt-o-path {
+  box-shadow: inset 3px 0 0 #b58b00;
+}
+
+/* Rulers' lines are bold. */
+.dt-outline .dt-o-row.dt-o-ruler {
+  font-weight: bold;
+}
+
+.dt-outline .dt-o-toggle {
+  flex: 0 0 1.1em;
+  width: 1.1em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #36c;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+}
+
+.dt-outline .dt-o-toggle:hover {
+  color: #002bb8;
+}
+
+.dt-outline .dt-o-spacer {
+  cursor: default;
+}
+
+.dt-outline .dt-o-badge {
+  padding: 0 0.4em;
+  border: 1px solid #b58b00;
+  border-radius: 2px;
+  background: #fef6e7;
+  color: #54595d;
+  font-size: 0.8em;
+  font-weight: normal;
+}
+
+.dt-outline .dt-o-life {
+  color: #54595d;
+  font-size: 0.9em;
+  font-weight: normal;
+}
+
+/* Cadet branch: house name, shown when it differs from the parent's (or on a root). */
+.dt-outline .dt-o-house {
+  color: #72777d;
+  font-size: 0.8em;
+  font-weight: normal;
+}
+
+.dt-outline .dt-o-count {
+  color: #72777d;
+  font-size: 0.85em;
+  font-weight: normal;
+}
