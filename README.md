@@ -1,8 +1,9 @@
 # Chronique: wikipedia from your CK3 & EU4 games
 
-[![Demo](https://img.shields.io/badge/GitHub_Pages-Demo-fuchsia)](https://linogaliana.github.io/CK3-history-extractor/)
-[![Downloads](https://img.shields.io/github/downloads/linogaliana/CK3-history-extractor/total)](https://github.com/linogaliana/CK3-history-extractor/releases/latest)
-[![CI](https://github.com/linogaliana/CK3-history-extractor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/linogaliana/CK3-history-extractor/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/demo-online-3366cc?style=flat-square)](https://linogaliana.github.io/CK3-history-extractor/)
+[![Release](https://img.shields.io/github/v/release/linogaliana/CK3-history-extractor?style=flat-square&color=3366cc&label=release)](https://github.com/linogaliana/CK3-history-extractor/releases/latest)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-54595d?style=flat-square)
+![Games](https://img.shields.io/badge/games-CK3%20%C2%B7%20EU4-54595d?style=flat-square)
 
 > [!NOTE]
 > Work in progress, under active development. Expect bugs and changes. Bugs and ideas are welcome in the [issues](https://github.com/linogaliana/CK3-history-extractor/issues/new/choose).
@@ -10,19 +11,28 @@
 Chronique turns your Crusader Kings III and Europa Universalis IV histories into a small wiki of your campaign: rulers, characters, dynasties, titles, wars and maps, all linked together. If you have played both games, the two campaigns end up in the same wiki, so a dynasty can be followed from 1066 to 1821.
 
 ![Home page](docs/screenshots/home.png)
+*Home page of a campaign wiki.*
 
 | | |
 | --- | --- |
-| ![Line of rulers](docs/screenshots/lineage.png) | ![Dynasty chronicle](docs/screenshots/dynasty-chronicle.png) |
-| ![EU4 political map](docs/screenshots/eu4-map.png) | ![EU4 war](docs/screenshots/eu4-war.png) |
+| ![Line of rulers](docs/screenshots/lineage.png)<br>*Line of rulers of a CK3 title.* | ![Dynasty chronicle](docs/screenshots/dynasty-chronicle.png)<br>*Chronicle of a dynasty.* |
+| ![EU4 political map](docs/screenshots/eu4-map.png)<br>*EU4 political map.* | ![EU4 war](docs/screenshots/eu4-war.png)<br>*An EU4 war.* |
 
 ## Getting started
+
+> [!TIP]
+> **Try it without installing:** the [demo](https://linogaliana.github.io/CK3-history-extractor/) shows the wiki of a sample CK3 and EU4 campaign. Its [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) explains step by step how to run Chronique on your own saves.
+
+<details>
+<summary><b>Install on your computer</b></summary>
 
 1. Download the zip for your system from the [latest release](https://github.com/linogaliana/CK3-history-extractor/releases/latest) and unzip it: `Chronique-<version>-windows-x64.zip`, `Chronique-<version>-macos-arm64.zip` for Apple silicon Macs, or `Chronique-<version>-linux-x64.zip`.
 2. Run `chronique.exe` on Windows, or `./chronique` on macOS and Linux. It opens in your browser. On macOS, first remove the quarantine flag once with `xattr -dr com.apple.quarantine <unzipped folder>`, otherwise macOS refuses to open the unsigned programs.
 3. On the Settings page, pick a save. Chronique extracts it and builds the maps and coats of arms from your game files.
 
-The macOS and Linux builds are new and little tested.
+The macOS and Linux builds are new and little tested. The [Installation page](https://linogaliana.github.io/CK3-history-extractor/#/installation) of the demo gives more details.
+
+</details>
 
 Everything is kept in `Documents\Chronique\` on Windows, and in `~/Documents/Chronique/` on macOS and Linux. The site is available in French and English, and can write character biographies with an AI provider of your choice (your API key stays in your browser).
 
