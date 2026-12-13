@@ -11,17 +11,17 @@ const t = makeT({
     rank1: 'Duché',
     rank2: 'Royaume',
     rank3: 'Empire',
-    subjectRank1: 'Le duché de {name}',
-    subjectRank2: 'Le royaume de {name}',
-    subjectRank3: 'L’empire de {name}',
+    subjectRank1: ({ name }) => `Le duché ${deName(name)}`,
+    subjectRank2: ({ name }) => `Le royaume ${deName(name)}`,
+    subjectRank3: ({ name }) => `L’empire ${deName(name)}`,
     subjectPlain: '{name}',
     leadSentence: '{subject} ({tag}) est un pays d’Europa Universalis IV',
     culture: 'de culture {value}',
     religion: 'de religion {value}',
     governmentClause: ({ government, year }) =>
       year
-        ? `gouverné en ${year} sous un régime de type ${government}`
-        : `gouverné sous un régime de type ${government}`,
+        ? `dont le gouvernement en ${year} est de type « ${government} »`
+        : `dont le gouvernement est de type « ${government} »`,
     capital: 'Sa capitale est {value}.',
     rulersOne: ({ from, to, name }) => `De ${from} à ${to}, ${name} est le seul souverain connu.`,
     rulersMany: ({ from, to, count, first, last }) =>
@@ -36,7 +36,7 @@ const t = makeT({
     whitePeaces: ({ n }) => (n > 1 ? `${n} paix blanches` : `${n} paix blanche`),
     ongoingWars: ({ n }) => `${n} en cours`,
     ownsProvinces: ({ count }) => `possède ${count} ${count > 1 ? 'provinces' : 'province'}`,
-    ranksAmong: ({ ord }) => `occupe le ${ord} rang des grandes puissances`,
+    ranksAmong: ({ ord }) => `occupe le ${ord} rang du classement des pays`,
     inYear: ({ year, clauses }) => (year ? `En ${year}, il ${clauses}.` : `Il ${clauses}.`),
     ordinal: ({ n }) => (n === 1 ? '1er' : `${n}e`),
     and: ' et ',
@@ -69,8 +69,8 @@ const t = makeT({
     religion: 'of {value} religion',
     governmentClause: ({ government, year }) =>
       year
-        ? `governed in ${year} with a government of type ${government}`
-        : `governed with a government of type ${government}`,
+        ? `whose government in ${year} is of the “${government}” type`
+        : `whose government is of the “${government}” type`,
     capital: 'Its capital is {value}.',
     rulersOne: ({ from, to, name }) => `From ${from} to ${to}, ${name} was the only known sovereign.`,
     rulersMany: ({ from, to, count, first, last }) =>
@@ -85,7 +85,7 @@ const t = makeT({
     whitePeaces: ({ n }) => (n > 1 ? `${n} white peaces` : `${n} white peace`),
     ongoingWars: ({ n }) => `${n} ongoing`,
     ownsProvinces: ({ count }) => `owns ${count} ${count > 1 ? 'provinces' : 'province'}`,
-    ranksAmong: ({ ord }) => `ranks ${ord} among the great powers`,
+    ranksAmong: ({ ord }) => `ranks ${ord} in the country ranking`,
     inYear: ({ year, clauses }) => (year ? `In ${year}, it ${clauses}.` : `It ${clauses}.`),
     ordinal: ({ n }) => {
       const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -110,6 +110,11 @@ const t = makeT({
     richest: ({ name, dev }) => `The richest is ${name} (development ${dev}).`,
   },
 });
+
+// French "de" before a name, elided before a vowel: « de France », « d’Autriche ».
+function deName(name) {
+  return /^[aeiouyàâäéèêëîïôöûüœ]/i.test(String(name)) ? `d’${name}` : `de ${name}`;
+}
 
 const RANK_NAME = { 1: 'rank1', 2: 'rank2', 3: 'rank3' };
 const RANK_SUBJECT = { 1: 'subjectRank1', 2: 'subjectRank2', 3: 'subjectRank3' };

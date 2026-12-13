@@ -12,6 +12,7 @@ import { economySection, economyRow, ledgerRows } from '../economy.js';
 import { makeT } from '../../core/i18n.js';
 import { bioSection, loadBio } from '../../core/bio.js';
 import { countryFacts, COUNTRY_PROMPT } from '../countryBio.js';
+import { territorySection } from '../territoryMaps.js';
 import { leadParagraphs, governmentRankText, sovereignsIntro, warsIntro, provincesIntro } from '../countryText.js';
 
 const t = makeT({
@@ -188,6 +189,8 @@ export async function render(container, params) {
 
   const name = c.name || tag;
   document.title = `${name} — Chronique`;
+  // Territory maps (null when the country never owned land or the map assets are missing).
+  const territory = await territorySection(tag, { name, mapColor: c.map_color });
 
   const [{ stateTag, dynastyLinks }, diplomacy, economy] = await Promise.all([
     commonLinks(tag, monarchs),
@@ -312,6 +315,7 @@ export async function render(container, params) {
       economy,
       diplomacy,
       section(t('wars'), intro(warsIntro(wars, enemy, year)), warsBody),
+      territory,
       section(t('provinces'), intro(provincesIntro(provinces)), provincesBody),
     ),
   );
