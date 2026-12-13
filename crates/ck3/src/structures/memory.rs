@@ -17,6 +17,8 @@ pub struct Memory {
     /// raw memory type key from the save, kept untranslated so consumers can match memories regardless of the localization language
     type_key: Option<GameString>,
     participants: Vec<(String, Shared<Character>)>,
+    /// raw participant role keys from the save, same order as `participants`, kept untranslated so consumers can match roles regardless of the localization language
+    role_keys: Vec<String>,
     /// province id of the battle, from `battle_location`
     location: Option<GameId>,
     /// raw war casus belli key (e.g. `war_memory_cb_conquest`), from `war_cb`
@@ -32,14 +34,17 @@ pub struct Memory {
     depth: usize,
 }
 
-/// Gets the participants of the memory and appends them to the participants vector
+/// Gets the participants of the memory and appends them to the participants vector,
+/// and their raw role keys to the role keys vector in the same order
 fn get_participants(
     participants: &mut Vec<(String, Shared<Character>)>,
+    role_keys: &mut Vec<String>,
     base: &GameObjectMap,
     game_state: &mut GameState,
 ) {
     if let Some(participants_node) = base.get("participants") {
         for part in participants_node.as_object().as_map() {
+            role_keys.push(part.0.clone());
             participants.push((
                 part.0.clone(),
                 game_state.get_character(&part.1.as_id()).clone(),
@@ -120,6 +125,7 @@ impl DummyInit for Memory {
             r#type: None,
             type_key: None,
             participants: Vec::new(),
+            role_keys: Vec::new(),
             location: None,
             war_cb: None,
             war_attacker: None,
@@ -137,7 +143,7 @@ impl DummyInit for Memory {
             self.type_key = Some(tp.as_string());
             self.r#type = Some(tp.as_string());
         }
-        get_participants(&mut self.participants, &base, game_state);
+        get_participants(&mut self.participants, &mut self.role_keys, &base, game_state);
         let vars = get_variables(base);
         self.location = vars.location;
         self.war_cb = vars.war_cb;
@@ -163,7 +169,7 @@ impl Serialize for Memory {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Memory", 10)?;
+        let mut state = serializer.serialize_struct("Memory", 11)?;
         state.serialize_field("date", &self.date)?;
         state.serialize_field("type", &self.r#type)?;
         state.serialize_field("type_key", &self.type_key)?;
@@ -173,6 +179,8 @@ impl Serialize for Memory {
             participants.push((part.0.clone(), DerivedRef::from_derived(part.1.clone())));
         }
         state.serialize_field("participants", &participants)?;
+        // raw role keys, same order as participants
+        state.serialize_field("role_keys", &self.role_keys)?;
         // province id of the battle, null when the memory has no battle location
         state.serialize_field("location", &self.location)?;
         // war fields from the memory variables, null when the memory has no such entry

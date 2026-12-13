@@ -28,6 +28,22 @@ const t = makeT({
     'mode.evolution.title': 'Évolution de la carte',
     'mode.evolution.lead': 'Évolution de la carte au fil des années : chaque comté est colorié selon la maison de son titulaire à l’année choisie, ou selon le royaume reconstitué qui le contrôle. Le curseur et la lecture permettent de parcourir le temps ; la maison du joueur est en rouge.',
     'mode.evolution.caption': 'Évolution : chaque comté est coloré selon la maison de son titulaire à l’année choisie ; la maison du joueur est en rouge.',
+    'mode.dynastie.title': 'Terres de la dynastie',
+    'mode.dynastie.lead': 'Carte des comtés que la dynastie du joueur a tenus au cours de la partie, reconstruite à partir de la carte du jeu et de la sauvegarde. Acquisition : chaque comté est coloré selon le souverain joué pendant lequel il est entré dans la dynastie, les tons clairs étant les plus anciennes acquisitions. Durée : chaque comté est coloré selon le nombre total d’années pendant lesquelles la dynastie l’a tenu.',
+    'dynasty.caption.acq': 'Acquisition : chaque comté est coloré selon le souverain joué pendant lequel il est entré dans la dynastie ; les tons clairs sont les plus anciennes acquisitions.',
+    'dynasty.caption.dur': 'Durée : chaque comté est coloré selon le nombre total d’années pendant lesquelles la dynastie l’a tenu, en cinq classes.',
+    'dynasty.noLineage': 'Aucune lignée de souverains joués dans la sauvegarde : tous les comtés sont gris.',
+    'dynasty.sub.acq': 'Acquisition',
+    'dynasty.sub.dur': 'Durée',
+    'dynasty.before': 'Avant le premier souverain joué',
+    'dynasty.reignNo': 'n° {k}',
+    'dynasty.counties': '({n} comtés)',
+    'dynasty.years': '{lo}–{hi} ans',
+    'dynasty.tip.reign': 'Entré dans la dynastie sous n° {k} ({name}) en {year}',
+    'dynasty.tip.before': 'Entré dans la dynastie avant le premier souverain joué, en {year}',
+    'dynasty.tip.held': 'tenu {n} ans',
+    'dynasty.tip.held1': 'tenu 1 an',
+    'dynasty.tip.lost': 'perdu en {year}',
     'units.realm': 'Royaume',
     'units.duchy': 'Duché',
     'units.empire': 'Empire',
@@ -93,6 +109,22 @@ const t = makeT({
     'mode.evolution.title': 'Map evolution',
     'mode.evolution.lead': 'Evolution of the map over the years: each county is coloured by the house of its holder at the chosen year, or by the reconstructed realm that controls it. The slider and playback move through time; the player’s house is in red.',
     'mode.evolution.caption': 'Evolution: each county is coloured by the house of its holder at the chosen year; the player’s house is in red.',
+    'mode.dynastie.title': 'Dynasty lands',
+    'mode.dynastie.lead': 'Map of the counties the played dynasty held during the game, rebuilt from the game map and the save file. Acquisition: each county is coloured by the played ruler during whose reign it first entered the dynasty; lighter tones are the oldest acquisitions. Duration: each county is coloured by the total number of years the dynasty held it.',
+    'dynasty.caption.acq': 'Acquisition: each county is coloured by the played ruler during whose reign it first entered the dynasty; lighter tones are the oldest acquisitions.',
+    'dynasty.caption.dur': 'Duration: each county is coloured by the total number of years the dynasty held it, in five classes.',
+    'dynasty.noLineage': 'No played ruler lineage in the save file: every county is grey.',
+    'dynasty.sub.acq': 'Acquisition',
+    'dynasty.sub.dur': 'Duration',
+    'dynasty.before': 'Before the first played ruler',
+    'dynasty.reignNo': 'no. {k}',
+    'dynasty.counties': '({n} counties)',
+    'dynasty.years': '{lo}–{hi} years',
+    'dynasty.tip.reign': 'Entered the dynasty under no. {k} ({name}) in {year}',
+    'dynasty.tip.before': 'Entered the dynasty before the first played ruler, in {year}',
+    'dynasty.tip.held': 'held {n} years',
+    'dynasty.tip.held1': 'held 1 year',
+    'dynasty.tip.lost': 'lost in {year}',
     'units.realm': 'Realm',
     'units.duchy': 'Duchy',
     'units.empire': 'Empire',
@@ -161,6 +193,12 @@ const NO_HOUSE_RGB = [0xcf, 0xca, 0xc0];
 const NO_HOUSE_ALPHA = 110;
 const YEAR_STEP = 2;
 const PLAY_DELAY = 120;
+// Terres de la dynastie: layers (acquisition by reign, or total years held) and their sequential ramps.
+const DYNASTY = 'dynastie';
+const SUB_ACQ = 'acquisition';
+const SUB_DURATION = 'duration';
+const NOT_DYNASTY = -3;
+const DURATION_CLASSES = 5;
 
 // One page per mode. `hash` is the page route, `link` the page kind of its legend entries.
 // Titles, leads, captions and unit names are looked up per language through `t` (keys `mode.<key>.*`, `units.*`).
@@ -172,6 +210,7 @@ const MODES = [
   { key: 'cultures', unit: 'units.culture', link: 'culture', hash: '#/map/cultures', titleKey: 'mode.cultures.title' },
   { key: 'fois', unit: 'units.faith', link: 'faith', hash: '#/map/religions', titleKey: 'mode.fois.title' },
   { key: EVOLUTION, unit: 'units.house', link: 'house', hash: '#/map/evolution', titleKey: 'mode.evolution.title' },
+  { key: DYNASTY, unit: 'units.house', link: 'house', hash: '#/map/dynastie', titleKey: 'mode.dynastie.title' },
 ];
 // Number of groups listed in the Légende section of the non-Évolution pages.
 const LEGEND_GROUPS = 20;
@@ -250,9 +289,22 @@ function noHouses() {
   };
 }
 
+// Played lineage (rulers in position order, with their house) and the dynasty of each house. Empty without lineage.
+async function loadDynastyRows() {
+  const lineageRows = await query(
+    `SELECT l.character_id AS id, c.name AS name, l.date AS date, c.house.id AS house
+     FROM lineage l JOIN characters c ON c.id = l.character_id
+     WHERE l.player_id = (SELECT p.id FROM players p WHERE p.id IN (SELECT player_id FROM lineage) ORDER BY p.id LIMIT 1)
+     ORDER BY l.position`,
+  ).catch(() => []);
+  const houseRows = await query('SELECT id, parent.id AS dynasty FROM houses').catch(() => []);
+  return { lineageRows, houseRows };
+}
+
 // Missing provinces table is reported as `missing`; other query errors propagate to the router.
 async function loadTables(modeKey) {
   const evolution = modeKey === EVOLUTION;
+  const dynasty = modeKey === DYNASTY;
   let provinceRows;
   try {
     provinceRows = await query('SELECT id, barony_id FROM provinces');
@@ -267,7 +319,7 @@ async function loadTables(modeKey) {
     query('SELECT id, name, color FROM faiths'),
     query('SELECT character_id FROM players').catch(() => []),
     // Holder history is kept for counties and the titles above them; absent in older saves, so failures are tolerated.
-    evolution
+    evolution || dynasty
       ? query("SELECT id, tier, history FROM titles WHERE tier IN ('County', 'Duchy', 'Kingdom', 'Empire')").catch(() => [])
       : Promise.resolve([]),
     query('SELECT current_year FROM meta').catch(() => []),
@@ -275,10 +327,11 @@ async function loadTables(modeKey) {
     query('SELECT start_year FROM meta').catch(() => []),
   ]);
   const histories = parseHistories(historyRows);
-  const houses = evolution ? await loadHouses(histories.titles, toId(playerRows[0]?.character_id)) : noHouses();
+  const houses = evolution || dynasty ? await loadHouses(histories.titles, toId(playerRows[0]?.character_id)) : noHouses();
+  const { lineageRows, houseRows } = dynasty ? await loadDynastyRows() : { lineageRows: [], houseRows: [] };
   const currentYear = Math.floor(Number(metaRows[0]?.current_year));
   const startYear = Math.floor(Number(startRows[0]?.start_year));
-  return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, currentYear, startYear };
+  return { provinceRows, titleRows, cultureRows, faithRows, playerRows, histories, houses, lineageRows, houseRows, currentYear, startYear };
 }
 
 // Everything derived from the rows, as typed arrays indexed by province id.
@@ -455,6 +508,7 @@ function buildModel({ json, W, H, ids }, tables) {
     modes,
     focus,
     groupName,
+    dynasty: buildDynasty(tables),
     timeline: {
       counties: new Map([...tables.histories.titles].filter(([, hist]) => hist.tier === 'County')),
       holderNames: tables.histories.holderNames,
@@ -594,6 +648,179 @@ function groupRgb(house, playerHouse) {
   return rgb;
 }
 
+// Terres de la dynastie: colours of the two ramps (acquisition: light to dark; duration: light to dark blue).
+const ACQ_FROM = parseHex('#f6e7c1');
+const ACQ_TO = parseHex('#7a3b0c');
+const DUR_FROM = parseHex('#e3eef9');
+const DUR_TO = parseHex('#08306b');
+
+// Linear mix of two RGB colours, t from 0 to 1.
+function mixRgb(from, to, t) {
+  return from.map((v, i) => Math.round(v + (to[i] - v) * t));
+}
+
+// Colour of an acquisition reign on the ramp: reign 0 (before the first played ruler) is the lightest.
+function reignRgb(reign, reigns) {
+  return mixRgb(ACQ_FROM, ACQ_TO, reigns ? reign / reigns : 0);
+}
+
+// Colour of a duration class on the ramp (class 0 is the lightest).
+function classRgb(c) {
+  return mixRgb(DUR_FROM, DUR_TO, c / (DURATION_CLASSES - 1));
+}
+
+// Periods (start and end years) during which a member of the dynasty holds the county, up to the horizon.
+function dynastyPeriods(hist, memberOf, horizon) {
+  const periods = [];
+  hist.years.forEach((start, i) => {
+    if (start >= horizon || !memberOf(hist.holders[i])) return;
+    const next = i + 1 < hist.years.length ? hist.years[i + 1] : horizon;
+    const end = Math.min(next, horizon);
+    if (end > start) periods.push({ start, end });
+  });
+  return periods;
+}
+
+// Dynasty record of a county from its periods: reign of the first entry (0 before the first played ruler),
+// entry year, whole years held, and the year it was lost (null while still held at the horizon).
+function countyRecord(periods, reigns, horizon) {
+  if (periods.length === 0) return null;
+  const first = periods[0].start;
+  const last = periods[periods.length - 1];
+  const total = periods.reduce((sum, p) => sum + p.end - p.start, 0);
+  return {
+    reign: reigns.filter((r) => r.start <= first).length,
+    entry: Math.floor(first),
+    years: Math.round(total),
+    lost: last.end >= horizon ? null : Math.floor(last.end),
+  };
+}
+
+// Quantile breaks of the duration classes (whole years, 5 classes), with the minimum and maximum.
+function durationClasses(counties) {
+  const values = [...counties.values()].map((rec) => rec.years).sort((a, b) => a - b);
+  if (values.length === 0) return { breaks: [0, 0, 0, 0], min: 0, max: 0 };
+  const at = (i) => values[Math.floor((i * (values.length - 1)) / DURATION_CLASSES)];
+  return { breaks: [1, 2, 3, 4].map(at), min: values[0], max: values[values.length - 1] };
+}
+
+// Duration class of a county: the number of breaks at or below its years (0 to 4).
+function classOf(classes, years) {
+  return classes.breaks.filter((b) => years >= b).length;
+}
+
+// Dynasty lands: the played lineage (rulers in order), the dynasty of the first ruler's house, and for each
+// county ever held by a member of that dynasty its record. `played` is false when the save has no lineage.
+function buildDynasty(tables) {
+  const reigns = tables.lineageRows
+    .map((r) => ({ id: toId(r.id), name: r.name || `#${toId(r.id)}`, start: parseDate(r.date), house: toId(r.house) }))
+    .filter((r) => r.id && Number.isFinite(r.start));
+  const dynastyOfHouse = new Map(tables.houseRows.map((r) => [Number(r.id), toId(r.dynasty)]));
+  const played = reigns.length > 0 ? dynastyOfHouse.get(reigns[0].house) ?? 0 : 0;
+  if (!played) return { played: false, reigns: [], counties: new Map(), classes: durationClasses(new Map()) };
+
+  const memberOf = (holder) => dynastyOfHouse.get(tables.houses.houseOf.get(holder)) === played;
+  const horizon = Number.isFinite(tables.currentYear) ? tables.currentYear + 1 : 0;
+  const counties = new Map();
+  for (const [county, hist] of tables.histories.titles) {
+    if (hist.tier !== 'County') continue;
+    const rec = countyRecord(dynastyPeriods(hist, memberOf, horizon), reigns, horizon);
+    if (rec) counties.set(county, rec);
+  }
+  return { played: true, reigns, counties, classes: durationClasses(counties) };
+}
+
+// Group and RGB of a county on the dynasty page; counties never held by the dynasty are grey (group NOT_DYNASTY).
+function dynastyStyle(dyn, layer, county) {
+  const rec = dyn.counties.get(county);
+  if (!rec) return [NOT_DYNASTY, GREY];
+  if (layer === SUB_DURATION) {
+    const c = classOf(dyn.classes, rec.years);
+    return [c, classRgb(c)];
+  }
+  return [rec.reign, reignRgb(rec.reign, dyn.reigns.length)];
+}
+
+// Overlay of one dynasty layer: counties coloured by their style, the other counties grey.
+function buildDynastyOverlay(data, dyn, layer) {
+  const { W, H, provIds, land, county } = data;
+  const canvas = createOverlayCanvas(data);
+  const ctx = canvas.getContext('2d');
+  const image = ctx.createImageData(W, H);
+  const grp = new Int32Array(N).fill(INVISIBLE);
+  const colors = new Uint8ClampedArray(N * 4);
+  for (const id of provIds) {
+    if (!land[id] || county[id] < 0) continue;
+    const [g, [r, gg, b]] = dynastyStyle(dyn, layer, county[id]);
+    grp[id] = g;
+    const o = id * 4;
+    colors[o] = r;
+    colors[o + 1] = gg;
+    colors[o + 2] = b;
+    colors[o + 3] = OVERLAY_ALPHA;
+  }
+  paintOverlay(image.data, data, grp, colors);
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
+// Tooltip sentence of a county held by the dynasty: entry reign and year, years held, year lost (omitted while held).
+function dynastyTipText(rec, reigns) {
+  const entry =
+    rec.reign > 0
+      ? t('dynasty.tip.reign', { k: rec.reign, name: reigns[rec.reign - 1].name, year: rec.entry })
+      : t('dynasty.tip.before', { year: rec.entry });
+  const parts = [entry, rec.years === 1 ? t('dynasty.tip.held1') : t('dynasty.tip.held', { n: rec.years })];
+  if (rec.lost !== null) parts.push(t('dynasty.tip.lost', { year: rec.lost }));
+  return parts.join(' · ');
+}
+
+// Legend of the acquisition layer: one entry per reign with counties (0 = before the first played ruler).
+function reignLegendItems(dyn) {
+  const counts = new Map();
+  for (const rec of dyn.counties.values()) counts.set(rec.reign, (counts.get(rec.reign) ?? 0) + 1);
+  return [...counts.keys()].sort((a, b) => a - b).map((k) => {
+    const [r, g, b] = reignRgb(k, dyn.reigns.length);
+    const ruler = dyn.reigns[k - 1];
+    const label =
+      k === 0
+        ? h('span', null, t('dynasty.before'))
+        : h('span', null, `${t('dynasty.reignNo', { k })} — `, plainLink('character', { id: ruler.id, name: ruler.name }));
+    return h(
+      'li',
+      null,
+      h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
+      label,
+      ` ${t('dynasty.counties', { n: counts.get(k) })}`,
+    );
+  });
+}
+
+// Legend of the duration layer: the five classes with their year ranges and county counts.
+function durationLegendItems(dyn) {
+  const { breaks, min, max } = dyn.classes;
+  const counts = Array(DURATION_CLASSES).fill(0);
+  for (const rec of dyn.counties.values()) counts[classOf(dyn.classes, rec.years)]++;
+  return counts.map((n, c) => {
+    const lo = c === 0 ? min : breaks[c - 1];
+    const hi = c === DURATION_CLASSES - 1 ? max : Math.max(lo, breaks[c] - 1);
+    const [r, g, b] = classRgb(c);
+    return h(
+      'li',
+      null,
+      h('span', { class: 'map-swatch', style: `background:rgb(${r},${g},${b})` }),
+      t('dynasty.years', { lo, hi }),
+      ` ${t('dynasty.counties', { n })}`,
+    );
+  });
+}
+
+// Legend of the dynasty page for its layer; empty without a played lineage.
+function dynastyLegendItems(dyn, layer) {
+  if (!dyn.played) return [];
+  return layer === SUB_DURATION ? durationLegendItems(dyn) : reignLegendItems(dyn);
+}
+
 function notice(...children) {
   return h('div', { class: 'map-notice', role: 'note' }, ...children);
 }
@@ -627,7 +854,9 @@ function buildMap(data, modeKey) {
   const base = import.meta.env.BASE_URL;
   const view = { x: 0, y: 0, k: 1 };
   const tl = data.timeline;
+  const dyn = data.dynasty;
   const evolution = modeKey === EVOLUTION;
+  const dynastyMode = modeKey === DYNASTY;
   const maxYear = Number.isFinite(tl.currentYear) ? tl.currentYear : 0;
   // The slider starts at the game start: holders before it are only setup history, not played history.
   let minYear = maxYear;
@@ -638,7 +867,7 @@ function buildMap(data, modeKey) {
     minYear = Math.min(Math.floor(tl.minYear), maxYear);
   }
   // state.mode stays null until setMode() runs at the end, so setSub() does not repaint twice.
-  const state = { mode: null, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES };
+  const state = { mode: null, year: maxYear, sub: tl.realmsAvailable ? SUB_REALMS : SUB_HOUSES, layer: SUB_ACQ };
   const overlays = new Map();
   let overlayEl = null;
   let kmin = 0;
@@ -704,6 +933,35 @@ function buildMap(data, modeKey) {
   // Always visible on the Évolution page; hidden on the other map pages.
   timelineBar.hidden = !evolution;
 
+  // Terres de la dynastie: the two layers (acquisition by reign, duration). Hidden on the other map pages.
+  const layerButtons = new Map();
+  const layerButton = (key, label) => {
+    const button = h('button', { type: 'button', class: 'map-sub-btn', 'aria-pressed': 'false', onclick: () => setLayer(key) }, label);
+    layerButtons.set(key, button);
+    return button;
+  };
+  const dynastyBar = h(
+    'div',
+    { class: 'map-timeline', role: 'group', 'aria-label': t('group.label') },
+    h(
+      'div',
+      { class: 'map-sub', role: 'group', 'aria-label': t('group.label') },
+      layerButton(SUB_ACQ, t('dynasty.sub.acq')),
+      layerButton(SUB_DURATION, t('dynasty.sub.dur')),
+    ),
+  );
+  dynastyBar.hidden = !dynastyMode;
+  // One reusable overlay canvas per dynasty layer, built on first use.
+  const dynastyCanvases = new Map();
+  const getDynastyOverlay = (layer) => {
+    let el = dynastyCanvases.get(layer);
+    if (!el) {
+      el = buildDynastyOverlay(data, dyn, layer);
+      dynastyCanvases.set(layer, el);
+    }
+    return el;
+  };
+
   // Évolution overlay: one reusable canvas and buffer, repainted for the current year only.
   const timelineCanvas = createOverlayCanvas(data);
   const timelineCtx = timelineCanvas.getContext('2d');
@@ -714,7 +972,7 @@ function buildMap(data, modeKey) {
   // Per county at state.year: { holder, group, ruler } (group = house, or realm title in realm mode); playerRealm.
   let frame = null;
 
-  const wrapper = h('div', { class: 'map-wrap' }, timelineBar, figure, ...(evolution ? [legend] : []));
+  const wrapper = h('div', { class: 'map-wrap' }, timelineBar, dynastyBar, figure, ...(evolution || dynastyMode ? [legend] : []));
 
   function clampK(k) {
     return Math.min(KMAX, Math.max(kmin, k));
@@ -770,6 +1028,13 @@ function buildMap(data, modeKey) {
       return lines;
     }
     const c = titles.get(county[id]);
+    // Dynasty counties get the dynasty sentence; the other counties keep the generic tooltip below.
+    const rec = state.mode === DYNASTY ? dyn.counties.get(county[id]) : undefined;
+    if (rec) {
+      lines.push(h('div', null, t('tip.county'), c.name));
+      lines.push(h('div', null, dynastyTipText(rec, dyn.reigns)));
+      return lines;
+    }
     if (state.mode === EVOLUTION) {
       if (c) lines.push(h('div', null, t('tip.county'), c.name));
       const info = frame?.info.get(county[id]);
@@ -947,6 +1212,7 @@ function buildMap(data, modeKey) {
 
   function captionOf(key) {
     if (key === EVOLUTION && state.sub === SUB_REALMS) return t('realms.caption');
+    if (key === DYNASTY) return dyn.played ? t(state.layer === SUB_DURATION ? 'dynasty.caption.dur' : 'dynasty.caption.acq') : t('dynasty.noLineage');
     return modeCaption(MODE_BY_KEY[key]);
   }
 
@@ -1004,14 +1270,34 @@ function buildMap(data, modeKey) {
     hideTip();
     stopPlay();
     timelineBar.hidden = key !== EVOLUTION;
+    dynastyBar.hidden = key !== DYNASTY;
     if (key === EVOLUTION) {
       computeFrame();
       showOverlay(timelineCanvas);
       legend.replaceChildren(...timelineLegendItems());
+    } else if (key === DYNASTY) {
+      showOverlay(getDynastyOverlay(state.layer));
+      legend.replaceChildren(...dynastyLegendItems(dyn, state.layer));
     } else {
       showOverlay(getOverlay(key));
     }
     caption.textContent = `${captionOf(key)} ${t('hint')}`;
+  }
+
+  // Terres de la dynastie layer (acquisition or duration): highlights its button and repaints when shown.
+  function setLayer(key) {
+    state.layer = key;
+    hideTip();
+    for (const [k, b] of layerButtons) {
+      const on = k === key;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (state.mode === DYNASTY) {
+      showOverlay(getDynastyOverlay(key));
+      legend.replaceChildren(...dynastyLegendItems(dyn, key));
+      caption.textContent = `${captionOf(DYNASTY)} ${t('hint')}`;
+    }
   }
 
   // Évolution grouping: realms (reconstructed) or houses. Repaints at once when Évolution is shown.
@@ -1133,6 +1419,7 @@ function buildMap(data, modeKey) {
   ro.observe(viewport);
 
   setSub(state.sub);
+  setLayer(state.layer);
   setMode(modeKey);
   return wrapper;
 }
@@ -1189,6 +1476,6 @@ export async function render(root, params = {}) {
   }
 
   const data = buildModel(assets.value, tables);
-  const legend = mode.key === EVOLUTION ? null : legendSection(data, mode.key);
+  const legend = mode.key === EVOLUTION || mode.key === DYNASTY ? null : legendSection(data, mode.key);
   root.append(article(modeTitle(mode), { lead }, section(t('section.map'), buildMap(data, mode.key)), legend, others));
 }

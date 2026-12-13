@@ -272,6 +272,26 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
             let r = i.parse().unwrap();
             game_state.add_active_wars(wars::parse_active_wars(r.as_map()));
         }
+        "council_task_manager" => {
+            let r = i.parse().unwrap();
+            // the active tasks are keyed by their id, the type and owner are kept for the council seats
+            if let Some(SaveFileValue::Object(SaveFileObject::Map(active))) = r.as_map().get("active")
+            {
+                for (key, task) in active.into_iter() {
+                    let task = match task {
+                        SaveFileValue::Object(SaveFileObject::Map(t)) => t,
+                        _ => continue,
+                    };
+                    let id = match key.parse::<GameId>() {
+                        Ok(id) => id,
+                        Err(_) => continue,
+                    };
+                    if let (Some(kind), Some(owner)) = (task.get("type"), task.get("owner")) {
+                        game_state.add_council_task(id, kind.as_string(), owner.as_id());
+                    }
+                }
+            }
+        }
         _ => {
             i.skip();
         }

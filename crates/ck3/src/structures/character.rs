@@ -117,6 +117,33 @@ impl Renderable for Vassal {
     }
 }
 
+/// A council position held by a character: the council task, its position in the council and the
+/// character holding it. Resolved after parsing by [GameState::link_council_tasks](crate::parser::GameState::link_council_tasks).
+pub struct CouncilSeat {
+    task_key: GameString,
+    task_name: GameString,
+    position_key: Option<GameString>,
+    position_name: Option<GameString>,
+    councillor: Option<Shared<Character>>,
+}
+
+impl CouncilSeat {
+    /// Creates a seat, the names are the keys until the character is localized
+    pub fn new(
+        task_key: GameString,
+        position_key: Option<GameString>,
+        councillor: Option<Shared<Character>>,
+    ) -> Self {
+        CouncilSeat {
+            task_name: task_key.clone(),
+            task_key,
+            position_name: position_key.clone(),
+            position_key,
+            councillor,
+        }
+    }
+}
+
 /// Represents a character in the game.
 /// Implements [GameObjectDerived], [Renderable] and [Cullable].
 pub struct Character {
@@ -153,6 +180,20 @@ pub struct Character {
     female: bool,
     depth: usize,
     artifacts: Vec<Shared<Artifact>>,
+    /// Government key of the realm, from landed_data
+    government: Option<GameString>,
+    /// Localized name of the government
+    government_name: Option<GameString>,
+    /// Law keys of the realm, from landed_data
+    laws: Vec<GameString>,
+    /// Localized names of the laws, same order as `laws`
+    law_names: Vec<GameString>,
+    /// The first heirs of the character, in succession order
+    succession: Vec<Shared<Character>>,
+    /// Council task ids, from landed_data
+    council: Vec<GameId>,
+    /// Council tasks resolved to their position and councillor
+    council_seats: Vec<CouncilSeat>,
 }
 
 // So both faith and culture can be stored for a character in the latest leader of their house.
@@ -189,6 +230,7 @@ fn get_dead(
     reason: &mut Option<GameString>,
     data: &mut Option<GameString>,
     titles: &mut Vec<Shared<Title>>,
+    memories: &mut Vec<Shared<Memory>>,
     liege: &mut Option<DerivedRef<Character>>,
     liege_title: &mut Option<GameId>,
     self_id: &GameId,
@@ -204,6 +246,11 @@ fn get_dead(
         if let Some(domain_node) = o.get("domain") {
             for t in domain_node.as_object().as_array().into_iter() {
                 titles.push(game_state.get_title(&t.as_id()));
+            }
+        }
+        if let Some(memory_node) = o.get("memories") {
+            for m in memory_node.as_object().as_array() {
+                memories.push(game_state.get_memory(&m.as_id()));
             }
         }
         *data = Some(o.get("date").unwrap().as_string());
@@ -392,12 +439,19 @@ fn parse_alive_data(
     }
 }
 
+/// Number of heirs kept from the succession list of a character
+const SUCCESSION_SHOWN: usize = 10;
+
 /// Parses the landed_data field of the character
 fn get_landed_data(
     dread: &mut f32,
     strength: &mut f32,
     titles: &mut Vec<Shared<Title>>,
     vassals: &mut Vec<Vassal>,
+    government: &mut Option<GameString>,
+    laws: &mut Vec<GameString>,
+    succession: &mut Vec<Shared<Character>>,
+    council: &mut Vec<GameId>,
     base: &GameObjectMap,
     game_state: &mut GameState,
 ) {
@@ -417,6 +471,30 @@ fn get_landed_data(
         if let Some(vassals_node) = landed_data.get("vassal_contracts") {
             for v in vassals_node.as_object().as_array() {
                 vassals.push(Vassal::Reference(game_state.get_vassal(&v.as_id())));
+            }
+        }
+        if let Some(government_node) = landed_data.get("government") {
+            *government = Some(government_node.as_string());
+        }
+        if let Some(laws_node) = landed_data.get("laws") {
+            for l in laws_node.as_object().as_array() {
+                laws.push(l.as_string());
+            }
+        }
+        if let Some(succession_node) = landed_data.get("succession") {
+            for s in succession_node
+                .as_object()
+                .as_array()
+                .into_iter()
+                .take(SUCCESSION_SHOWN)
+            {
+                succession.push(game_state.get_character(&s.as_id()));
+            }
+        }
+        // council entries are council task ids, resolved after parsing
+        if let Some(council_node) = landed_data.get("council") {
+            for t in council_node.as_object().as_array() {
+                council.push(t.as_id());
             }
         }
     }
@@ -605,6 +683,16 @@ impl Character {
             return None;
         }
     }
+
+    /// Gets the council task ids of the character
+    pub fn get_council_ids(&self) -> Vec<GameId> {
+        self.council.clone()
+    }
+
+    /// Sets the resolved council seats of the character
+    pub fn set_council_seats(&mut self, seats: Vec<CouncilSeat>) {
+        self.council_seats = seats;
+    }
 }
 
 impl DummyInit for Character {
@@ -643,6 +731,13 @@ impl DummyInit for Character {
             id: id,
             depth: 0,
             artifacts: Vec::new(),
+            government: None,
+            government_name: None,
+            laws: Vec::new(),
+            law_names: Vec::new(),
+            succession: Vec::new(),
+            council: Vec::new(),
+            council_seats: Vec::new(),
         }
     }
 
@@ -655,6 +750,7 @@ impl DummyInit for Character {
             &mut self.reason,
             &mut self.date,
             &mut self.titles,
+            &mut self.memories,
             &mut self.liege,
             &mut self.liege_title,
             &self.id,
@@ -701,6 +797,10 @@ impl DummyInit for Character {
             &mut self.strength,
             &mut self.titles,
             &mut self.vassals,
+            &mut self.government,
+            &mut self.laws,
+            &mut self.succession,
+            &mut self.council,
             &base,
             game_state,
         );
@@ -752,12 +852,29 @@ impl TreeNode for Character {
     }
 }
 
+/// A law of a character's realm, serialized as an item of the `laws` column.
+#[derive(Serialize)]
+struct LawRow<'a> {
+    key: &'a GameString,
+    name: &'a GameString,
+}
+
+/// A council position of a character, serialized as an item of the `council` column.
+#[derive(Serialize)]
+struct CouncilRow<'a> {
+    task_key: &'a GameString,
+    task: &'a GameString,
+    position_key: Option<&'a GameString>,
+    position: Option<&'a GameString>,
+    councillor: Option<DerivedRef<Character>>,
+}
+
 impl Serialize for Character {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Character", 32)?;
+        let mut state = serializer.serialize_struct("Character", 37)?;
         state.serialize_field("name", &self.get_name())?;
         state.serialize_field("female", &self.female)?;
         state.serialize_field("nick", &self.nick)?;
@@ -830,6 +947,37 @@ impl Serialize for Character {
         }
         state.serialize_field("artifacts", &self.artifacts)?;
         state.serialize_field("vassals", &vassals)?;
+        // government and laws are always present, empty lists when the realm has none
+        state.serialize_field("government", &self.government_name)?;
+        state.serialize_field("government_key", &self.government)?;
+        let laws: Vec<LawRow> = self
+            .laws
+            .iter()
+            .enumerate()
+            .map(|(i, key)| LawRow {
+                key,
+                name: self.law_names.get(i).unwrap_or(key),
+            })
+            .collect();
+        state.serialize_field("laws", &laws)?;
+        //serialize succession as DerivedRef
+        let succession = serialize_array::<Character>(&self.succession);
+        state.serialize_field("succession", &succession)?;
+        let council: Vec<CouncilRow> = self
+            .council_seats
+            .iter()
+            .map(|seat| CouncilRow {
+                task_key: &seat.task_key,
+                task: &seat.task_name,
+                position_key: seat.position_key.as_ref(),
+                position: seat.position_name.as_ref(),
+                councillor: seat
+                    .councillor
+                    .as_ref()
+                    .map(|c| DerivedRef::<Character>::from_derived(c.clone())),
+            })
+            .collect();
+        state.serialize_field("council", &council)?;
         state.serialize_field("id", &self.id)?;
         if let Some(liege) = &self.liege {
             state.serialize_field("liege", liege)?;
@@ -1054,6 +1202,21 @@ impl Localizable for Character {
         }
         for t in self.languages.iter_mut() {
             *t = localization.localize(t.as_str());
+        }
+        if let Some(government) = &self.government {
+            self.government_name = Some(localization.localize(government.as_str()));
+        }
+        self.law_names = self
+            .laws
+            .iter()
+            .map(|law| localization.localize(law.as_str()))
+            .collect();
+        for seat in self.council_seats.iter_mut() {
+            seat.task_name = localization.localize(seat.task_key.as_str());
+            seat.position_name = seat
+                .position_key
+                .as_ref()
+                .map(|p| localization.localize(p.as_str()));
         }
     }
 }
