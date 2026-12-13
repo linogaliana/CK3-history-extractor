@@ -16,7 +16,7 @@ const t = makeT({
     'no.lineage': 'Aucune lignée trouvée dans les données.',
     lead: (p) =>
       `La dynastie jouée compte ${p.count} ${p.count > 1 ? 'règnes successifs' : 'règne'}, de ${p.from} à ${p.to}. ` +
-      'Cette chronique retrace les guerres menées et les titres gagnés ou perdus par chaque souverain de la dynastie.',
+      'Cette chronique retrace les guerres menées, les titres gagnés ou perdus et les captivités de chaque souverain de la dynastie.',
     years: (p) => (p.n === 1 ? '1 an' : `${p.n} ans`),
     'reign.length': 'Règne de {duration}',
     'reign.age': (p) => `accède au pouvoir à ${p.age} ${p.age === 1 ? 'an' : 'ans'}`,
@@ -28,6 +28,16 @@ const t = makeT({
     'section.wars': 'Guerres',
     'section.battles': 'Batailles',
     'section.battlesCount': 'Batailles ({n})',
+    'section.captivities': 'Captivités',
+    'prison.imprisoned': (p) => (p.female ? 'Emprisonnée par' : 'Emprisonné par'),
+    'prison.date': ' le {date}',
+    'prison.released': (p) => `, ${p.female ? 'libérée' : 'libéré'} le ${p.date}`,
+    'prison.escaped': (p) => `, ${p.female ? 'évadée' : 'évadé'} le ${p.date}`,
+    'prison.releasedFrom': (p) => `${p.female ? 'Libérée' : 'Libéré'} de la prison de`,
+    'prison.escapedFrom': (p) => `${p.female ? 'Évadée' : 'Évadé'} de la prison de`,
+    'prison.prisonersBy': 'Prisonniers faits par',
+    'prison.prisonersCount': (p) => ` (${p.n}) : `,
+    'prison.more': (p) => `et ${p.n} autres`,
     'empty.titles': 'Aucun titre acquis ou perdu pendant ce règne.',
     'empty.titlesFilter': 'Aucun titre ne correspond à ces filtres.',
     'empty.wars': 'Aucune guerre recensée pendant ce règne.',
@@ -84,7 +94,7 @@ const t = makeT({
     'no.lineage': 'No lineage found in the data.',
     lead: (p) =>
       `The played dynasty spans ${p.count} ${p.count > 1 ? 'successive reigns' : 'reign'}, from ${p.from} to ${p.to}. ` +
-      'This chronicle traces the wars fought and the titles gained or lost by each ruler of the dynasty.',
+      'This chronicle traces the wars fought, the titles gained or lost and the imprisonments of each ruler of the dynasty.',
     years: (p) => (p.n === 1 ? '1 year' : `${p.n} years`),
     'reign.length': 'Reign of {duration}',
     'reign.age': (p) => `came to power at age ${p.age}`,
@@ -96,6 +106,16 @@ const t = makeT({
     'section.wars': 'Wars',
     'section.battles': 'Battles',
     'section.battlesCount': 'Battles ({n})',
+    'section.captivities': 'Imprisonments',
+    'prison.imprisoned': 'Imprisoned by',
+    'prison.date': ' on {date}',
+    'prison.released': (p) => `, released on ${p.date}`,
+    'prison.escaped': (p) => `, escaped on ${p.date}`,
+    'prison.releasedFrom': 'Released from the prison of',
+    'prison.escapedFrom': 'Escaped from the prison of',
+    'prison.prisonersBy': 'Prisoners taken by',
+    'prison.prisonersCount': (p) => ` (${p.n}): `,
+    'prison.more': (p) => `and ${p.n} more`,
     'empty.titles': 'No title gained or lost during this reign.',
     'empty.titlesFilter': 'No title matches these filters.',
     'empty.wars': 'No war recorded during this reign.',
@@ -225,6 +245,10 @@ const COL_GAINED = '#e8a33d';
 const COL_LOST = '#c9a3a8';
 const COL_WON = '#14866d';
 const COL_BATTLE_LOST = '#d33';
+// Prison memory keys (type_key) read from the rulers' own memories.
+const PRISON_KEYS = ['imprisoned', 'imprisoned_other', 'released_from_prison_memory', 'escaped_from_prison_memory'];
+// Captivities listed per reign before the prisoners line is cut.
+const PRISONERS_CAP = 30;
 
 // Sortable integer key for a "Y.M.D" date (null when unparseable).
 function dateKey(s) {
@@ -545,6 +569,15 @@ async function queryBattles(ids) {
   }
 }
 
+// Memories of the rulers (their own prison events live there), one query. Empty when the column is missing.
+async function queryRulerMemories(ids) {
+  try {
+    return await query(`SELECT id, memories FROM characters WHERE id IN (${ids.map(sqlId).join(', ')})`);
+  } catch {
+    return [];
+  }
+}
+
 // Barony name of each battle province (provinces.barony_id, then titles.name). Empty when the tables are missing.
 async function queryLocations(provinceIds) {
   if (provinceIds.length === 0) return new Map();
@@ -808,7 +841,128 @@ function battlesBlock(battles, names) {
   );
 }
 
-function reignSubsection(reign, analysis, battles, names, maps) {
+// The character named with a role among a memory's participants (null when absent).
+function participantRef(mem, role) {
+  const parts = (parseJson(mem.participants) ?? []).filter(Array.isArray);
+  const found = parts.find(([r, who]) => r === role && holderId(who) !== null);
+  return found ? found[1] : null;
+}
+
+// One captivity: its start and end dates (either may be null), the end kind and the jailer.
+function captivity(start, end) {
+  return {
+    startKey: start ? start.key : null,
+    startDate: start ? start.date : null,
+    endKey: end ? end.key : null,
+    endDate: end ? end.date : null,
+    endKind: end ? (end.type_key === 'escaped_from_prison_memory' ? 'escaped' : 'released') : null,
+    jailer: (start ?? end).jailer,
+  };
+}
+
+// Captivities and prisoners taken, from the memories of one ruler. Each imprisonment is paired with the first later
+// release or escape by the same jailer; an unpaired release or escape still gives a captivity without start.
+function prisonEvents(memories) {
+  const dated = memories
+    .filter((m) => m && PRISON_KEYS.includes(m.type_key) && dateKey(m.date) !== null)
+    .map((m) => ({ ...m, key: dateKey(m.date), jailer: participantRef(m, 'imprisoner') }))
+    .sort((a, b) => a.key - b.key);
+  const imprisonments = dated.filter((m) => m.type_key === 'imprisoned');
+  const ends = dated.filter((m) => m.type_key === 'released_from_prison_memory' || m.type_key === 'escaped_from_prison_memory');
+
+  const used = new Set();
+  const captivities = [];
+  for (const imp of imprisonments) {
+    const jailerId = holderId(imp.jailer);
+    const i = ends.findIndex((e, j) => !used.has(j) && e.key >= imp.key && jailerId !== null && holderId(e.jailer) === jailerId);
+    if (i >= 0) used.add(i);
+    captivities.push(captivity(imp, i >= 0 ? ends[i] : null));
+  }
+  ends.forEach((e, j) => {
+    if (!used.has(j)) captivities.push(captivity(null, e));
+  });
+  captivities.sort((a, b) => (a.startKey ?? a.endKey) - (b.startKey ?? b.endKey));
+
+  const taken = dated
+    .filter((m) => m.type_key === 'imprisoned_other')
+    .map((m) => ({ key: m.key, date: m.date, prisoner: participantRef(m, 'imprisoned') }))
+    .filter((p) => p.prisoner !== null);
+  return { captivities, taken };
+}
+
+// Captivities and prisoners taken of one reign: a captivity belongs to the reign where its start falls, else where
+// its end falls; prisoners are deduplicated by (prisoner, date).
+function reignPrisons(reign, prison) {
+  const captivities = prison.captivities.filter((c) => inReign(reign, c.startKey) || inReign(reign, c.endKey));
+  const taken = new Map();
+  for (const p of prison.taken) {
+    if (!inReign(reign, p.key)) continue;
+    const key = `${holderId(p.prisoner)}|${p.date}`;
+    if (!taken.has(key)) taken.set(key, p);
+  }
+  return { captivities, taken: [...taken.values()] };
+}
+
+// Gender of the ruler, for the French agreement of the captivity sentences.
+function isFemale(ruler) {
+  return ruler.female === true || Number(ruler.female) === 1;
+}
+
+// One captivity as a sentence: imprisoned by X on ..., released or escaped on ...
+function captivityItem(ruler, c) {
+  const female = isFemale(ruler);
+  const jailer = c.jailer ? link('character', c.jailer) : t('common.unknown');
+  if (c.startDate === null) {
+    const key = c.endKind === 'escaped' ? 'prison.escapedFrom' : 'prison.releasedFrom';
+    return h('li', null, t(key, { female }), ' ', jailer, t('prison.date', { date: ckDate(c.endDate) }), '.');
+  }
+  const end = c.endDate === null
+    ? ''
+    : t(c.endKind === 'escaped' ? 'prison.escaped' : 'prison.released', { female, date: ckDate(c.endDate) });
+  return h(
+    'li',
+    null,
+    t('prison.imprisoned', { female }),
+    ' ',
+    jailer,
+    t('prison.date', { date: ckDate(c.startDate) }),
+    end,
+    '.',
+  );
+}
+
+// Prisoners taken by the ruler, as a comma-separated list of links with the year, capped at PRISONERS_CAP.
+function prisonersLine(ruler, taken) {
+  const shown = taken.slice(0, PRISONERS_CAP);
+  const nodes = [];
+  shown.forEach((p, i) => {
+    if (i > 0) nodes.push(', ');
+    nodes.push(link('character', p.prisoner), ` (${ckYear(p.date) ?? '?'})`);
+  });
+  if (taken.length > PRISONERS_CAP) nodes.push(`, ${t('prison.more', { n: taken.length - PRISONERS_CAP })}`);
+  return h(
+    'p',
+    null,
+    t('prison.prisonersBy'),
+    ' ',
+    link('character', ruler),
+    t('prison.prisonersCount', { n: taken.length }),
+    ...nodes,
+  );
+}
+
+// Captivities of the ruler and prisoners taken during one reign; null when there is nothing to show.
+function captivitiesBlock(ruler, prison) {
+  if (prison.captivities.length === 0 && prison.taken.length === 0) return null;
+  const content = [];
+  if (prison.captivities.length > 0) {
+    content.push(h('ul', null, ...prison.captivities.map((c) => captivityItem(ruler, c))));
+  }
+  if (prison.taken.length > 0) content.push(prisonersLine(ruler, prison.taken));
+  return labelled(t('section.captivities'), h('div', null, ...content));
+}
+
+function reignSubsection(reign, analysis, battles, names, maps, prison) {
   const { ruler } = reign;
   const dates = reign.isLast
     ? t('since', { year: reign.startYear ?? '?' })
@@ -837,6 +991,7 @@ function reignSubsection(reign, analysis, battles, names, maps) {
     titlesBlock(analysis.acquired, analysis.lost),
     warsBlock(analysis.wars, reign.isLast),
     battlesBlock(battles, names),
+    captivitiesBlock(ruler, prison),
   );
 }
 
@@ -913,6 +1068,10 @@ export async function render(root) {
 
   const memories = await queryWarMemories(ids, idClause('participants'));
   const battleRows = await queryBattles(ids);
+  const memoryRows = await queryRulerMemories(ids);
+  const prisonByRuler = new Map(
+    memoryRows.map((row) => [Number(row.id), prisonEvents((parseJson(row.memories) ?? []).filter((m) => m && typeof m === 'object'))]),
+  );
 
   const lastStartYear = ckYear(rulers[rulers.length - 1].reign_start);
   const currentYear = metaYear ?? lastStartYear;
@@ -998,7 +1157,16 @@ export async function render(root) {
     ),
     section(
       t('section.reigns'),
-      reigns.map((reign, i) => reignSubsection(reign, analyses[i], battlesPerReign[i], names, maps[i])),
+      reigns.map((reign, i) =>
+        reignSubsection(
+          reign,
+          analyses[i],
+          battlesPerReign[i],
+          names,
+          maps[i],
+          reignPrisons(reign, prisonByRuler.get(reign.ruler.id) ?? { captivities: [], taken: [] }),
+        ),
+      ),
     ),
   );
 
