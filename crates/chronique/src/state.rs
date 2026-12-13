@@ -307,6 +307,8 @@ impl AppState {
                 let text = fs::read_to_string(e.path().join(MANIFEST_FILE)).ok()?;
                 serde_json::from_str::<Manifest>(&text).ok()
             })
+            // Une campagne sans jeu est un reste d'extraction échouée (avant le nettoyage des échecs) : on ne la liste pas.
+            .filter(|m| !m.games.is_empty())
             .collect();
         campaigns.sort_by(|a, b| a.name.cmp(&b.name));
         campaigns
@@ -466,6 +468,23 @@ mod tests {
         assert!(validate_campaign_name("lpt9").is_err());
         assert!(validate_campaign_name("COM10").is_ok());
         assert!(validate_campaign_name("conquête").is_ok());
+    }
+
+    #[test]
+    fn campaigns_skips_campaigns_without_games() {
+        let root = std::env::temp_dir().join(format!("chronique-test-campaigns-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let state = AppState::open(root.clone()).expect("ouverture du dossier de test");
+        state.ensure_campaign("Vide").expect("campagne vide");
+        let mut with_game = state.ensure_campaign("Pleine").expect("campagne");
+        with_game.games.insert(
+            "ck3".to_string(),
+            CampaignGame { save: "partie.ck3".to_string(), extracted_at: 1, game_version: None },
+        );
+        state.save_manifest(&with_game).expect("manifeste");
+        let names: Vec<String> = state.campaigns().into_iter().map(|m| m.name).collect();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(names, vec!["Pleine".to_string()]);
     }
 }
 
