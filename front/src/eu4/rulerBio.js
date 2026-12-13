@@ -17,6 +17,14 @@ const outcomeOf = (raw) => {
 
 const orNull = (v) => (v === null || v === undefined || v === '' ? null : v);
 
+// DuckDB list columns come back as arrays or as Arrow vectors; a missing column gives an empty list.
+export function asList(v) {
+  if (v === null || v === undefined) return [];
+  if (Array.isArray(v)) return v;
+  if (typeof v.toArray === 'function') return Array.from(v.toArray());
+  return Array.from(v);
+}
+
 // Compact, JSON-serialisable fact sheet. Ids are kept so that the model can write links.
 // `data` comes from ruler.js: { ruler, country, predecessor, successor, wars, family, gameDate }.
 //   ruler: the main eu4_rulers row of the page; wars: war rows of the reign (with `side`);
@@ -35,9 +43,14 @@ export function rulerFacts(data) {
       death: orNull(r.death_date),
       reign_start: orNull(r.date),
       reign_end: orNull(r.reign_end),
+      gender: r.female ? 'female' : 'male',
       adm: orNull(r.adm),
       dip: orNull(r.dip),
       mil: orNull(r.mil),
+      culture: orNull(r.culture_name || r.culture),
+      religion: orNull(r.religion_name || r.religion),
+      personality_traits: asList(r.personality_names),
+      declared_wars: asList(r.declared_wars),
     },
     country: {
       tag: r.tag,
@@ -72,12 +85,15 @@ const SYSTEM_TEXT = `You are an encyclopedia writer. You write the biographical 
 
 Rules:
 1. Base the article on the facts of the JSON fact sheet. You may embellish some events to make the narrative flow, but stay faithful to the facts described: never contradict them, and never change dates, places, relationships or outcomes.
-2. The EU4 facts are sparse. Do not pad: write between 200 and 450 words per language, and only as much as the facts support.
+2. The EU4 facts are sparse. Do not pad: write between 200 and 450 words per language, up to 550 when personality_traits and declared_wars are rich, and only as much as the facts support.
 3. The fields adm, dip and mil are the ruler's administrative, diplomatic and military scores on a 0 to 6 scale. Interpret them as administrative, diplomatic and military talent (for example "a capable administrator"), never as numbers to recite at length.
 4. If a piece of information is missing, do not mention it, and do not point out that it is missing. Never invent dates, places, battles, marriages or outcomes.
-5. Structure: one introductory paragraph, then "##" sections chosen among: Accession, Reign, Wars and conflicts, Succession (in French: Accession au trône, Règne, Guerres et conflits, Succession). Keep only the sections you have material for.
+5. Structure: one introductory paragraph, then "##" sections chosen among: Accession, Reign, Personality, Wars and conflicts, Succession (in French: Accession au trône, Règne, Personnalité, Guerres et conflits, Succession). Keep only the sections you have material for.
 6. Links: when you mention the ruler, a country, a province or a war of the fact sheet, write [[ruler:ID|Name]], [[country:TAG|Name]], [[province:ID|Name]] or [[war:ID|Name]], with the ID taken from the fact sheet. Skip the link when the fact sheet gives no ID. Keep personal names as written in the fact sheet.
-7. Answer only in Markdown (paragraphs, ##, bold, italics). No tables, no infobox, no preamble.`;
+7. The field personality_traits lists the ruler's character traits from the game (for example Calm, Just or Embezzler). They shape the portrait of the ruler, and belong in the Personality section when you write one. Never list them mechanically: describe the character through the narrative.
+8. The field declared_wars lists the wars this ruler personally declared. Present them as the ruler's own decisions.
+9. The field gender gives the ruler's gender. Use the matching forms throughout, including grammatical agreement in French for a female ruler.
+10. Answer only in Markdown (paragraphs, ##, bold, italics). No tables, no infobox, no preamble.`;
 
 // Prompt of the ruler biography: the system text, then the output format shared with the other biographies.
 export const RULER_PROMPT = {
