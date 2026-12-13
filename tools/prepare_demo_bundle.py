@@ -1,9 +1,10 @@
 """Zip the data and images of an exported Chronique site for the demo.
 
 The demo site is built by the "Demo site (GitHub Pages)" workflow. That workflow
-downloads demo-data.zip from the "demo-data" GitHub release and unzips it into
-front/dist/, next to the built front. This script produces that zip from the
-output of `chronique.exe --export-site <dir>`.
+downloads demo-data.zip from https://minio.lab.sspcloud.fr/lgaliana/data/chronique/demo-data.zip
+(DEMO_DATA_URL in .github/workflows/pages.yml) and unzips it into front/dist/,
+next to the built front. This script produces that zip from the output of
+`chronique.exe --export-site <dir>`.
 
 Usage (from anywhere; the export dir is the only required argument):
 
@@ -15,13 +16,9 @@ eu4flags/ (those that exist), with paths relative to the export dir. Anything
 named .tmp-* is skipped.
 
 Once the zip is uploaded, the content is public: everything in the save that
-ends up in data/ becomes readable by anyone. Upload with:
-
-    gh release upload demo-data <zip> --clobber
-
-If the release does not exist yet, create it first:
-
-    gh release create demo-data --prerelease --title "Données de la démo" --notes "..."
+ends up in data/ becomes readable by anyone. The zip must be uploaded so that
+it is served at https://minio.lab.sspcloud.fr/lgaliana/data/chronique/demo-data.zip
+(the URL the workflow downloads), then the Demo site workflow is rerun.
 
 Standard library only.
 """
@@ -122,11 +119,10 @@ def main():
     print("Reminder: once deployed, this content is public. Everything in the save")
     print("that ends up in data/ becomes readable by anyone who visits the demo site.")
     print()
-    print("Next step: upload the zip to the demo-data release:")
-    print(f'    gh release upload demo-data "{out_path}" --clobber')
-    print("(If the release does not exist yet, create it first with:")
-    print('    gh release create demo-data --prerelease --title "Données de la démo" --notes "..."')
-    print("Then rerun the Demo site workflow from the Actions tab.)")
+    print("Next step: upload the zip so that it is served at")
+    print("    https://minio.lab.sspcloud.fr/lgaliana/data/chronique/demo-data.zip")
+    print("(the URL the workflow downloads, DEMO_DATA_URL in .github/workflows/pages.yml).")
+    print("Then rerun the Demo site workflow from the Actions tab.")
 
 
 if __name__ == "__main__":

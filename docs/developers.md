@@ -53,13 +53,7 @@ To change the demo data:
 1. Extract the CK3 and EU4 sample campaigns with the launcher (same campaign for both).
 2. Export the site: `chronique.exe --export-site <dir>`.
 3. Make the bundle: `python tools/prepare_demo_bundle.py <dir>`. It writes `demo-data.zip`.
-4. Upload the zip to the `demo-data` release:
-
-   ```sh
-   gh release create demo-data --prerelease --title "Données de la démo" --notes "..."   # only if the release does not exist yet
-   gh release upload demo-data demo-data.zip --clobber
-   ```
-
+4. Upload `demo-data.zip` so it is served at `https://minio.lab.sspcloud.fr/lgaliana/data/chronique/demo-data.zip`, overwriting the previous file. This is the `DEMO_DATA_URL` in `.github/workflows/pages.yml`.
 5. Rerun the workflow from the Actions tab.
 
 One-time setup: in the repository settings, Pages > Source = "GitHub Actions".

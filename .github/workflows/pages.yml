@@ -41,10 +41,10 @@ jobs:
       - name: Download the demo data
         # The build empties front/dist/, so the data is unzipped after it.
         env:
-          GH_TOKEN: ${{ github.token }}
+          DEMO_DATA_URL: https://minio.lab.sspcloud.fr/lgaliana/data/chronique/demo-data.zip
         run: |
-          if ! gh release download demo-data --pattern demo-data.zip --dir "$RUNNER_TEMP" --clobber; then
-            echo "::error::Release demo-data or its asset demo-data.zip is missing. Run tools/prepare_demo_bundle.py on an export, then upload the zip with: gh release upload demo-data <zip> --clobber"
+          if ! curl -fsSL --retry 3 -o "$RUNNER_TEMP/demo-data.zip" "$DEMO_DATA_URL"; then
+            echo "::error::demo-data.zip could not be downloaded from $DEMO_DATA_URL. Produce it with tools/prepare_demo_bundle.py and upload it to that location."
             exit 1
           fi
           unzip -q "$RUNNER_TEMP/demo-data.zip" -d front/dist
