@@ -274,11 +274,12 @@ const PRISON_KEYS = ['imprisoned', 'imprisoned_other', 'released_from_prison_mem
 // Captivities listed per reign before the prisoners line is cut.
 const PRISONERS_CAP = 30;
 // Rivalry memory keys (type_key) read from the rulers' own memories, and the roles that name the rival.
-const RIVAL_KEYS = ['became_rivals', 'became_nemesis', 'let_go_of_rivalry', 'rival_died', 'nemesis_died'];
+const RIVAL_KEYS = ['became_rivals', 'became_nemesis', 'let_go_of_rivalry', 'stopped_being_rivals', 'rival_died', 'nemesis_died'];
 const RIVAL_ROLES = ['new_relation', 'new_nemesis', 'rival', 'nemesis'];
+const RIVAL_LET_GO_KEYS = ['let_go_of_rivalry', 'stopped_being_rivals'];
 const FEUD_START = 'house_feud_started_memory';
 const FEUD_END = 'house_feud_ended_memory';
-const FEUD_ROLES = ['attacker', 'victim'];
+const FEUD_ROLES = ['attacker', 'victim', 'target', 'defender'];
 // Rivalries listed per reign before the list is cut.
 const RIVALRIES_CAP = 15;
 
@@ -873,10 +874,24 @@ function battlesBlock(battles, names) {
   );
 }
 
-// The character named with a role among a memory's participants (null when absent).
-function participantRef(mem, role) {
-  const parts = (parseJson(mem.participants) ?? []).filter(Array.isArray);
-  const found = parts.find(([r, who]) => r === role && holderId(who) !== null);
+function partsOf(mem) {
+  return (parseJson(mem.participants) ?? []).filter(Array.isArray);
+}
+
+// Raw role key of each participant (same order as partsOf), null for each when the extraction predates role_keys.
+function rolesOf(mem) {
+  const keys = Array.isArray(mem.role_keys) ? mem.role_keys : [];
+  return partsOf(mem).map((_, i) => keys[i] ?? null);
+}
+
+// The character with a raw role among a memory's participants (null when absent). With fallbackFirst, a memory
+// without that role (old extractions) gives its first participant instead.
+function participantRef(mem, role, fallbackFirst = false) {
+  const parts = partsOf(mem);
+  const roles = rolesOf(mem);
+  const found =
+    parts.find(([, who], i) => roles[i] === role && holderId(who) !== null) ??
+    (fallbackFirst ? parts.find(([, who]) => holderId(who) !== null) : undefined);
   return found ? found[1] : null;
 }
 
@@ -897,7 +912,7 @@ function captivity(start, end) {
 function prisonEvents(memories) {
   const dated = memories
     .filter((m) => m && PRISON_KEYS.includes(m.type_key) && dateKey(m.date) !== null)
-    .map((m) => ({ ...m, key: dateKey(m.date), jailer: participantRef(m, 'imprisoner') }))
+    .map((m) => ({ ...m, key: dateKey(m.date), jailer: participantRef(m, 'imprisoner', true) }))
     .sort((a, b) => a.key - b.key);
   const imprisonments = dated.filter((m) => m.type_key === 'imprisoned');
   const ends = dated.filter((m) => m.type_key === 'released_from_prison_memory' || m.type_key === 'escaped_from_prison_memory');
@@ -917,7 +932,7 @@ function prisonEvents(memories) {
 
   const taken = dated
     .filter((m) => m.type_key === 'imprisoned_other')
-    .map((m) => ({ key: m.key, date: m.date, prisoner: participantRef(m, 'imprisoned') }))
+    .map((m) => ({ key: m.key, date: m.date, prisoner: participantRef(m, 'imprisoned', true) }))
     .filter((p) => p.prisoner !== null);
   return { captivities, taken };
 }
@@ -994,33 +1009,54 @@ function captivitiesBlock(ruler, prison) {
   return labelled(t('section.captivities'), h('div', null, ...content));
 }
 
-function partsOf(mem) {
-  return (parseJson(mem.participants) ?? []).filter(Array.isArray);
+// The character of a memory other than the ruler: the first non-ruler participant with one of the raw roles, else the
+// first non-ruler participant (null when there is none).
+function otherRef(mem, rulerId, roles) {
+  const keys = rolesOf(mem);
+  const others = partsOf(mem)
+    .map(([, who], i) => ({ who, key: keys[i] }))
+    .filter(({ who }) => holderId(who) !== null && holderId(who) !== rulerId);
+  const found = others.find(({ key }) => roles.includes(key)) ?? others[0];
+  return found ? found.who : null;
 }
 
-// The character of a memory other than the ruler: the first participant with one of the roles, else the first
-// participant who is not the ruler (null when there is none).
-function otherRef(parts, rulerId, roles) {
-  const others = parts.filter(([, who]) => holderId(who) !== null && holderId(who) !== rulerId);
-  const found = others.find(([role]) => roles.includes(role)) ?? others[0];
-  return found ? found[1] : null;
+// The other house head of a feud memory (null when there is none). With raw roles: the non-ruler participant among
+// FEUD_ROLES. Without them (old extractions): with three participants, index 0 is the house head, so the first
+// non-ruler participant after it; else the first non-ruler participant.
+function feudOther(mem, rulerId) {
+  const parts = partsOf(mem);
+  const keys = rolesOf(mem);
+  const others = parts
+    .map(([, who], i) => ({ who, key: keys[i], index: i }))
+    .filter(({ who }) => holderId(who) !== null && holderId(who) !== rulerId);
+  const found = Array.isArray(mem.role_keys)
+    ? others.find(({ key }) => FEUD_ROLES.includes(key))
+    : (parts.length === 3 ? others.find(({ index }) => index !== 0) : undefined) ?? others[0];
+  return found ? found.who : null;
+}
+
+// Whether the ruler declared the feud, from the raw roles; null when the extraction has no raw roles.
+function rulerIsAttacker(mem, rulerId) {
+  if (!Array.isArray(mem.role_keys)) return null;
+  const keys = rolesOf(mem);
+  return partsOf(mem).some(([, who], i) => keys[i] === 'attacker' && holderId(who) === rulerId);
 }
 
 // Rivalries and house feuds of one ruler, from the ruler's own memories (rulerId is their owner). A rivalry runs from
-// became_rivals (or became_nemesis when no rivalry is open) to a death of the rival or a let_go_of_rivalry. A feud pairs
-// each start with the first later end against the same character.
+// became_rivals (or became_nemesis when no rivalry is open) to a death of the rival or a let go (let_go_of_rivalry or
+// stopped_being_rivals). A feud pairs each start with the first later end against the same character.
 function rivalryEvents(memories, rulerId) {
   const dated = memories
     .filter((m) => m && (RIVAL_KEYS.includes(m.type_key) || m.type_key === FEUD_START || m.type_key === FEUD_END))
     .filter((m) => dateKey(m.date) !== null)
-    .map((m) => ({ ...m, key: dateKey(m.date), parts: partsOf(m) }))
+    .map((m) => ({ ...m, key: dateKey(m.date) }))
     .sort((a, b) => a.key - b.key);
 
   const rivalries = [];
   const open = new Map();
   for (const m of dated) {
     if (!RIVAL_KEYS.includes(m.type_key)) continue;
-    const rival = otherRef(m.parts, rulerId, RIVAL_ROLES);
+    const rival = otherRef(m, rulerId, RIVAL_ROLES);
     const id = holderId(rival);
     if (id === null) continue;
 
@@ -1039,25 +1075,24 @@ function rivalryEvents(memories, rulerId) {
     if (!entry) continue;
     entry.endKey = m.key;
     entry.endDate = m.date;
-    entry.endKind = m.type_key === 'let_go_of_rivalry' ? 'letGo' : 'died';
+    entry.endKind = RIVAL_LET_GO_KEYS.includes(m.type_key) ? 'letGo' : 'died';
     open.delete(id);
   }
 
   const ends = dated
     .filter((m) => m.type_key === FEUD_END)
-    .map((m) => ({ ...m, other: holderId(otherRef(m.parts.filter(([r]) => FEUD_ROLES.includes(r)), rulerId, FEUD_ROLES)) }));
+    .map((m) => ({ ...m, other: holderId(feudOther(m, rulerId)) }));
   const used = new Set();
   const feuds = [];
   for (const start of dated.filter((m) => m.type_key === FEUD_START)) {
-    const sides = start.parts.filter(([r]) => FEUD_ROLES.includes(r));
-    const other = otherRef(sides, rulerId, FEUD_ROLES);
+    const other = feudOther(start, rulerId);
     const otherId = holderId(other);
     if (otherId === null) continue;
     const i = ends.findIndex((e, j) => !used.has(j) && e.key >= start.key && e.other === otherId);
     if (i >= 0) used.add(i);
     feuds.push({
       other,
-      rulerIsAttacker: sides.some(([role, who]) => role === 'attacker' && holderId(who) === rulerId),
+      rulerIsAttacker: rulerIsAttacker(start, rulerId),
       startKey: start.key,
       start: start.date,
       endKey: i >= 0 ? ends[i].key : null,
@@ -1084,12 +1119,17 @@ function rivalryItem(ruler, r) {
   return h('li', null, ...nodes, '.');
 }
 
-// One house feud as a sentence, launched by the ruler or suffered by him, with its dates.
+// One house feud as a sentence, launched by the ruler or suffered by him (no parenthesis when unknown), with its dates.
 function feudItem(ruler, f) {
-  const nodes = [t('feud.with'), ' ', link('character', f.other), ' ('];
-  if (f.rulerIsAttacker) nodes.push(t('feud.launchedBy'), ' ', link('character', ruler));
-  else nodes.push(t('feud.suffered'));
-  nodes.push('), ');
+  const nodes = [t('feud.with'), ' ', link('character', f.other)];
+  if (f.rulerIsAttacker === null) {
+    nodes.push(', ');
+  } else {
+    nodes.push(' (');
+    if (f.rulerIsAttacker) nodes.push(t('feud.launchedBy'), ' ', link('character', ruler));
+    else nodes.push(t('feud.suffered'));
+    nodes.push('), ');
+  }
   nodes.push(
     f.end === null
       ? t('feud.since', { start: ckDate(f.start) })
