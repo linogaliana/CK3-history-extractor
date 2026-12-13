@@ -1,5 +1,5 @@
 // Installation page "Installer Chronique" / "Installing Chronique" (route #/installation).
-// Static text only: how to download, unblock and run the Windows launcher, and what it does on first use.
+// Static text only: how to download, launch and unblock the Windows executable (SmartScreen warning included), and what it does on first use.
 import { h, article, section } from '../ui.js';
 import { makeT } from '../i18n.js';
 
@@ -17,6 +17,9 @@ const t = makeT({
     downloadC: ' sur GitHub.',
     downloadUnzip:
       'Décompressez-le (clic droit > « Extraire tout… ») ; ne lancez pas l’exécutable depuis l’intérieur du zip.',
+    downloadKeepA: 'Gardez le dossier ',
+    downloadKeepB: ' à côté de ',
+    downloadKeepC: ' : l’exécutable en a besoin pour afficher Chronique.',
     downloadOs: 'Chronique fonctionne uniquement sous Windows 64 bits.',
     // 2. SmartScreen
     smartA: 'Au premier lancement de ',
@@ -25,15 +28,18 @@ const t = makeT({
       ', Windows peut afficher « Windows a protégé votre ordinateur » et le message « Microsoft Defender SmartScreen a empêché le démarrage d’une application non reconnue ».',
     smartWhy:
       'Ce message apparaît parce que Chronique est un petit projet indépendant dont l’exécutable n’est pas signé par un certificat payant ; il ne signale pas un virus détecté.',
-    smartStep1: 'Cliquez sur « Informations complémentaires ».',
-    smartStep2: 'Cliquez sur « Exécuter quand même ».',
+    smartStep1:
+      'Cliquez sur le lien « Informations complémentaires », sous le message. Le seul bouton visible, « Ne pas exécuter », fermerait la fenêtre sans lancer Chronique.',
+    smartStep2:
+      'La fenêtre affiche alors « Application : chronique.exe » et « Éditeur : Éditeur inconnu ». Vérifiez que le nom de l’application est bien chronique.exe.',
+    smartStep3:
+      'Un bouton « Exécuter quand même » apparaît en bas, à côté de « Ne pas exécuter » : cliquez dessus.',
     smartOnce: 'Windows ne le redemande plus ensuite pour ce fichier.',
     smartUnblockA:
       'Autre possibilité, avant de décompresser : clic droit sur le zip > Propriétés > cocher « Débloquer » > OK. ',
     smartUnblockB:
       'Ne faites cela que pour un fichier téléchargé depuis la page officielle des versions.',
     // 3. Choosing campaigns
-    chooseA: ' s’ouvre dans votre navigateur.',
     chooseSettings:
       'Sur la page Paramètres, les dossiers des jeux et des sauvegardes sont détectés automatiquement ; sinon, indiquez-les.',
     chooseSave:
@@ -54,6 +60,17 @@ const t = makeT({
     shareA: ' écrit une copie statique du site, à héberger où vous voulez (par exemple GitHub Pages). ',
     shareWarn: 'Elle contient les données de votre sauvegarde : ne la publiez que si cela vous convient.',
     h1: 'Télécharger',
+    hLaunch: 'Lancer Chronique',
+    launchA: 'Double-cliquez sur ',
+    launchB: ' dans le dossier décompressé.',
+    launchWarn:
+      'La première fois, Windows affichera sans doute un avertissement sur fond bleu : la section suivante explique comment le passer.',
+    launchConsole:
+      'Une fenêtre noire s’ouvre avec le message « Chronique est disponible sur http://127.0.0.1:8642/ — fermez cette fenêtre pour arrêter. », puis Chronique s’ouvre dans votre navigateur.',
+    launchNoBrowser:
+      'Si le navigateur ne s’ouvre pas, copiez l’adresse affichée dans la fenêtre noire dans la barre d’adresse de votre navigateur. Le numéro de port peut différer si 8642 est déjà occupé.',
+    launchKeepOpen:
+      'Laissez cette fenêtre ouverte tant que vous utilisez Chronique ; fermez-la pour l’arrêter.',
     h2: 'Premier lancement : l’avertissement de Windows',
     h3: 'Choisir vos parties',
     h4: 'Sauvegardes Ironman',
@@ -72,6 +89,9 @@ const t = makeT({
     downloadC: ' on GitHub.',
     downloadUnzip:
       'Unzip it (right click > “Extract All…”); do not run the executable from inside the zip.',
+    downloadKeepA: 'Keep the ',
+    downloadKeepB: ' folder next to ',
+    downloadKeepC: ': the executable needs it to display Chronique.',
     downloadOs: 'Chronique works only on 64-bit Windows.',
     smartA: 'On the first launch of ',
     smartFile: 'chronique.exe',
@@ -79,14 +99,16 @@ const t = makeT({
       ', Windows may show “Windows protected your PC” and the message “Microsoft Defender SmartScreen prevented an unrecognized app from starting”.',
     smartWhy:
       'This message appears because Chronique is a small independent project whose executable is not signed with a paid certificate; it does not report a detected virus.',
-    smartStep1: 'Click “More info”.',
-    smartStep2: 'Click “Run anyway”.',
+    smartStep1:
+      'Click the “More info” link below the message. The only visible button, “Don’t run”, would close the window without starting Chronique.',
+    smartStep2:
+      'The window then shows “App: chronique.exe” and “Publisher: Unknown publisher”. Check that the app name is chronique.exe.',
+    smartStep3: 'A “Run anyway” button appears at the bottom, next to “Don’t run”: click it.',
     smartOnce: 'Windows does not ask again for this file.',
     smartUnblockA:
       'Another option, before unzipping: right click the zip > Properties > tick “Unblock” > OK. ',
     smartUnblockB:
       'Only do this for a file downloaded from the official releases page.',
-    chooseA: ' opens in your browser.',
     chooseSettings:
       'On the Settings page, the game and save folders are detected automatically; otherwise, enter them yourself.',
     chooseSave:
@@ -104,6 +126,17 @@ const t = makeT({
     shareA: ' writes a static copy of the site, to host wherever you like (for example GitHub Pages). ',
     shareWarn: 'It contains the data of your save: publish it only if you are comfortable with that.',
     h1: 'Download',
+    hLaunch: 'Launching Chronique',
+    launchA: 'Double-click ',
+    launchB: ' in the unzipped folder.',
+    launchWarn:
+      'The first time, Windows will probably show a warning on a blue background: the next section explains how to get past it.',
+    launchConsole:
+      'A black window opens and shows Chronique’s local address (for example http://127.0.0.1:8642/; the message is in French), then Chronique opens in your browser.',
+    launchNoBrowser:
+      'If the browser does not open, copy the address shown in the black window into your browser’s address bar. The port number may differ if 8642 is already in use.',
+    launchKeepOpen:
+      'Leave this window open while you use Chronique; close it to stop Chronique.',
     h2: 'First launch: the Windows warning',
     h3: 'Choosing your campaigns',
     h4: 'Ironman saves',
@@ -138,19 +171,41 @@ export async function render(root) {
           t('downloadC'),
         ),
         h('p', null, t('downloadUnzip')),
+        h(
+          'p',
+          null,
+          t('downloadKeepA'),
+          code('site'),
+          t('downloadKeepB'),
+          code(t('smartFile')),
+          t('downloadKeepC'),
+        ),
         h('p', null, t('downloadOs')),
+      ),
+      section(
+        t('hLaunch'),
+        h('p', null, t('launchA'), code(t('smartFile')), t('launchB')),
+        h('p', null, t('launchWarn')),
+        h('p', null, t('launchConsole')),
+        h('p', null, t('launchNoBrowser')),
+        h('p', null, t('launchKeepOpen')),
       ),
       section(
         t('h2'),
         h('p', null, t('smartA'), code(t('smartFile')), t('smartB')),
         h('p', null, t('smartWhy')),
-        h('ol', null, h('li', null, t('smartStep1')), h('li', null, t('smartStep2'))),
+        h(
+          'ol',
+          null,
+          h('li', null, t('smartStep1')),
+          h('li', null, t('smartStep2')),
+          h('li', null, t('smartStep3')),
+        ),
         h('p', null, t('smartOnce')),
         h('p', null, t('smartUnblockA'), t('smartUnblockB')),
       ),
       section(
         t('h3'),
-        h('p', null, code(t('smartFile')), t('chooseA')),
         h('p', null, t('chooseSettings')),
         h('p', null, t('chooseSave')),
         h('p', null, t('chooseSameCampaign')),
