@@ -21,12 +21,14 @@
   max-width: 100%;
 }
 
-.eu4-territory-canvas {
-  display: block;
-  width: 280px;
-  max-width: 100%;
-  height: auto;
+/* The pz-map wrapper (panZoom.css) centres the canvas, 280px wide (max-width 100%), in the figure. */
+.eu4-territory-figure .pz-map {
   margin: 0 auto;
+}
+
+.eu4-territory-hint {
+  margin: 0.5em 0 0;
+  font-size: 0.9em;
 }
 
 .eu4-territory-caption {
