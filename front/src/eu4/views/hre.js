@@ -8,6 +8,7 @@ import { muted, TAGLINE } from '../format.js';
 import { rulerLink, rulerName } from '../shared.js';
 import { columnsOf } from '../sql.js';
 import { makeT, fmtNum } from '../../core/i18n.js';
+import { hreMapsSection } from '../territoryMaps.js';
 
 const t = makeT({
   fr: {
@@ -110,16 +111,17 @@ const yesNo = (v) => (v === null || v === undefined ? null : v ? t('yes') : t('n
 export async function render(container) {
   document.title = `${t('title')} — Chronique`;
 
-  const [hreRows, emperorRows, countries, meta] = await Promise.all([
+  const [hreRows, emperorRows, countries, meta, mapsSec] = await Promise.all([
     optional(hreRowQuery()),
     optional(emperorRowsQuery()),
     optional(query('SELECT tag, name, map_color FROM eu4_countries')),
     optional(query('SELECT "date" AS game_date FROM eu4_meta LIMIT 1')),
+    hreMapsSection(),
   ]);
 
   const hre = hreRows[0] ?? null;
   if (!hre) {
-    container.append(article(t('title'), { tagline: TAGLINE }, muted(t('absent'))));
+    container.append(article(t('title'), { tagline: TAGLINE }, muted(t('absent')), mapsSec));
     return;
   }
 
@@ -209,6 +211,7 @@ export async function render(container) {
         infobox: infobox(t('title'), infoRows),
         lead,
       },
+      mapsSec,
       section(t('listTitle'), listBody),
       byCountrySection,
     ),

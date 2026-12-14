@@ -314,6 +314,7 @@ export async function render(container, params) {
         }),
         lead: h('div', null, leadParas.map((s) => h('p', null, s)), commonLine),
       },
+      territory,
       aiSec,
       section(
         t('sovereigns'),
@@ -327,7 +328,6 @@ export async function render(container, params) {
       economy,
       diplomacy,
       section(t('wars'), intro(warsIntro(wars, enemy, year)), warsBody),
-      territory,
       section(t('provinces'), intro(provincesIntro(provinces)), provincesBody),
     ),
   );

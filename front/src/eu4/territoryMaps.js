@@ -5,7 +5,7 @@ import './territoryMaps.css';
 import { query } from '../core/db.js';
 import { h, section } from '../core/ui.js';
 import { makeT, fmtNum } from '../core/i18n.js';
-import { N, WATER, parseHex, loadAssets, loadOwnerHistory, ownersAt } from './mapModel.js';
+import { N, WATER, parseHex, dateKey, loadAssets, loadOwnerHistory, ownersAt } from './mapModel.js';
 
 const t = makeT({
   fr: {
@@ -13,12 +13,20 @@ const t = makeT({
     seeMap: 'Voir sur la carte politique',
     provinces: ({ n }) => `${fmtNum(n)} province${Number(n) > 1 ? 's' : ''}`,
     alt: '{name} : territoire en {year}',
+    hreTitle: 'L’Empire au fil du temps',
+    hreAlt: 'Le Saint-Empire en {year}',
+    emperor: 'empereur : {name}',
+    hreLegend: 'Les provinces de l’Empire sont colorées selon leur propriétaire ; liseré doré : frontière de l’Empire.',
   },
   en: {
     title: 'Territory over time',
     seeMap: 'See on the political map',
     provinces: ({ n }) => `${fmtNum(n)} province${Number(n) === 1 ? '' : 's'}`,
     alt: '{name}: territory in {year}',
+    hreTitle: 'The Empire over time',
+    hreAlt: 'The Holy Roman Empire in {year}',
+    emperor: 'emperor: {name}',
+    hreLegend: 'Imperial provinces are coloured by owner; gold edge: border of the Empire.',
   },
 });
 
@@ -35,6 +43,10 @@ const CROP_MARGIN = 0.15;
 const CANVAS_CSS_WIDTH = 280;
 // Spans shorter than this many years get two maps (first and last year) instead of four.
 const SHORT_SPAN = 30;
+// Holy Roman Empire: outline of the imperial provinces next to non-imperial land or water, and the colour of
+// imperial provinces whose owner has no map colour.
+const HRE_OUTLINE = [0x5c, 0x4a, 0x00];
+const HRE_FALLBACK = parseHex('#c8a400');
 
 // Computation per country tag, shared by territorySection and territoryStats. A failed computation is dropped.
 const cache = new Map();
@@ -57,6 +69,48 @@ async function loadData() {
 
 function mix(a, b, share) {
   return a.map((c, i) => Math.round(c * (1 - share) + b[i] * share));
+}
+
+function shade(rgb) {
+  return rgb.map((c) => Math.round(c * BORDER_SHADE));
+}
+
+// Colour of a land province by its owner: another country's province is grey blended with the owner's colour,
+// unowned land is UNOWNED.
+function otherColour(owner, colours) {
+  if (!owner) return UNOWNED;
+  const own = colours.get(owner);
+  return own ? mix(OTHER_GREY, own, OTHER_SHARE) : OTHER_GREY;
+}
+
+// Crop of the raster around the provinces flagged in `flags` (by id), with CROP_MARGIN on each side. Null when none is flagged.
+function boundingCrop(assets, flags) {
+  const { W, H, ids } = assets;
+  let x0 = W;
+  let y0 = H;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (!flags[ids[y * W + x]]) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return null;
+  const marginX = Math.round((x1 - x0 + 1) * CROP_MARGIN);
+  const marginY = Math.round((y1 - y0 + 1) * CROP_MARGIN);
+  const crop = {
+    x0: Math.max(0, x0 - marginX),
+    y0: Math.max(0, y0 - marginY),
+    x1: Math.min(W - 1, x1 + marginX),
+    y1: Math.min(H - 1, y1 + marginY),
+  };
+  crop.w = crop.x1 - crop.x0 + 1;
+  crop.h = crop.y1 - crop.y0 + 1;
+  return crop;
 }
 
 // Owned years and the snapshot maps of one country. Returns null when it never owned a land province.
@@ -109,37 +163,14 @@ function computeCountry(tag, { assets, history, maxYear, colours }) {
   });
 
   // Bounding box of every province the country owned in any snapshot, then the crop with its margin.
-  const { W, H, ids } = assets;
   const member = new Uint8Array(N);
   for (const snapshot of snapshots) {
     for (const [id, owner] of snapshot.owners) {
       if (owner === tag) member[id] = 1;
     }
   }
-  let x0 = W;
-  let y0 = H;
-  let x1 = -1;
-  let y1 = -1;
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (!member[ids[y * W + x]]) continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-  }
-  if (x1 < 0) return null;
-  const marginX = Math.round((x1 - x0 + 1) * CROP_MARGIN);
-  const marginY = Math.round((y1 - y0 + 1) * CROP_MARGIN);
-  const crop = {
-    x0: Math.max(0, x0 - marginX),
-    y0: Math.max(0, y0 - marginY),
-    x1: Math.min(W - 1, x1 + marginX),
-    y1: Math.min(H - 1, y1 + marginY),
-  };
-  crop.w = crop.x1 - crop.x0 + 1;
-  crop.h = crop.y1 - crop.y0 + 1;
+  const crop = boundingCrop(assets, member);
+  if (!crop) return null;
 
   return { stats, snapshots, crop, assets, colours };
 }
@@ -165,65 +196,59 @@ export async function territoryStats(tag) {
   }
 }
 
-// Colour table over the province ids (as map.js) for one snapshot, then the pixels of the crop.
-// The country's provinces get tagRgb, other countries a grey blended with their colour, unowned land UNOWNED, water WATER.
-// Country pixels next to another province are drawn darker.
-function renderCrop(assets, crop, owners, tag, tagRgb, colours) {
+// Paints the crop of the province raster. rgbOf(id) is the colour of a province (null: not drawn). edgeOf(id, neighbours)
+// is the colour of a pixel of province id next to other provinces (null: no edge); neighbours are the province ids of
+// its four adjacent pixels, given only for pixels that are not on the raster border.
+function renderMap(assets, crop, rgbOf, edgeOf) {
   const { W, H, ids, provinces } = assets;
-  const lut8 = new Uint8Array(N * 4);
-  const lut32 = new Uint32Array(lut8.buffer);
-  const ownFlag = new Uint8Array(N);
-  for (const [id, p] of provinces) {
-    let rgb = WATER;
-    if (p.kind === 'land') {
-      const owner = owners.get(id);
-      if (owner === tag) {
-        rgb = tagRgb;
-        ownFlag[id] = 1;
-      } else if (owner) {
-        const ownColour = colours.get(owner);
-        rgb = ownColour ? mix(OTHER_GREY, ownColour, OTHER_SHARE) : OTHER_GREY;
-      } else {
-        rgb = UNOWNED;
-      }
-    }
-    const o = id * 4;
-    lut8[o] = rgb[0];
-    lut8[o + 1] = rgb[1];
-    lut8[o + 2] = rgb[2];
-    lut8[o + 3] = 255;
+  const lut = new Uint8Array(N * 4);
+  for (const id of provinces.keys()) {
+    const rgb = rgbOf(id);
+    if (rgb) lut.set([rgb[0], rgb[1], rgb[2], 255], id * 4);
   }
-  const borderBytes = new Uint8Array([...tagRgb.map((c) => Math.round(c * BORDER_SHADE)), 255]);
-  const borderPacked = new Uint32Array(borderBytes.buffer)[0];
 
   const canvas = document.createElement('canvas');
   canvas.width = crop.w;
   canvas.height = crop.h;
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(crop.w, crop.h);
-  const out32 = new Uint32Array(image.data.buffer);
+  const out = image.data;
   for (let y = 0; y < crop.h; y++) {
     const sy = crop.y0 + y;
     for (let x = 0; x < crop.w; x++) {
       const sx = crop.x0 + x;
       const i = sy * W + sx;
       const id = ids[i];
-      let packed = lut32[id];
-      if (
-        ownFlag[id] &&
-        sx > 0 &&
-        sx < W - 1 &&
-        sy > 0 &&
-        sy < H - 1 &&
-        (ids[i - 1] !== id || ids[i + 1] !== id || ids[i - W] !== id || ids[i + W] !== id)
-      ) {
-        packed = borderPacked;
-      }
-      out32[y * crop.w + x] = packed;
+      const edge =
+        sx > 0 && sx < W - 1 && sy > 0 && sy < H - 1
+          ? edgeOf(id, [ids[i - 1], ids[i + 1], ids[i - W], ids[i + W]])
+          : null;
+      const o = (y * crop.w + x) * 4;
+      if (edge) out.set([edge[0], edge[1], edge[2], 255], o);
+      else out.set(lut.subarray(id * 4, id * 4 + 4), o);
     }
   }
   ctx.putImageData(image, 0, 0);
   return canvas;
+}
+
+// One map as a figure at the grid's CSS width (device pixel ratio included), with its caption nodes.
+function mapFigure(source, alt, caption) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pixelWidth = Math.round(CANVAS_CSS_WIDTH * dpr);
+  const pixelHeight = Math.round((source.height * pixelWidth) / source.width);
+  const canvas = h('canvas', {
+    class: 'eu4-territory-canvas',
+    width: String(pixelWidth),
+    height: String(pixelHeight),
+    role: 'img',
+    'aria-label': alt,
+  });
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, pixelWidth, pixelHeight);
+  return h('figure', { class: 'eu4-territory-figure' }, canvas, h('figcaption', { class: 'eu4-territory-caption' }, ...caption));
 }
 
 // Section for the country page: one static map per snapshot year. Null when the country never owned land or the assets are missing.
@@ -237,35 +262,26 @@ export async function territorySection(tag, { name, mapColor } = {}) {
   }
   if (!data) return null;
 
+  const { assets, colours, crop } = data;
   const tagRgb = parseHex(mapColor) ?? parseHex(DEFAULT_COLOUR);
+  const borderRgb = shade(tagRgb);
   const label = name || tag;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const pixelWidth = Math.round(CANVAS_CSS_WIDTH * dpr);
   const figures = data.snapshots.map((snapshot) => {
-    const source = renderCrop(data.assets, data.crop, snapshot.owners, tag, tagRgb, data.colours);
-    const pixelHeight = Math.round((source.height * pixelWidth) / source.width);
-    const canvas = h('canvas', {
-      class: 'eu4-territory-canvas',
-      width: String(pixelWidth),
-      height: String(pixelHeight),
-      role: 'img',
-      'aria-label': t('alt', { name: label, year: String(snapshot.year) }),
-    });
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(source, 0, 0, pixelWidth, pixelHeight);
-    return h(
-      'figure',
-      { class: 'eu4-territory-figure' },
-      canvas,
-      h(
-        'figcaption',
-        { class: 'eu4-territory-caption' },
-        h('strong', null, String(snapshot.year)),
-        ' — ',
-        t('provinces', { n: snapshot.count }),
-      ),
+    const { owners } = snapshot;
+    const source = renderMap(
+      assets,
+      crop,
+      (id) => {
+        if (assets.provinces.get(id).kind !== 'land') return WATER;
+        const owner = owners.get(id);
+        return owner === tag ? tagRgb : otherColour(owner, colours);
+      },
+      (id, neighbours) => (owners.get(id) === tag && neighbours.some((n) => n !== id) ? borderRgb : null),
+    );
+    return mapFigure(
+      source,
+      t('alt', { name: label, year: String(snapshot.year) }),
+      [h('strong', null, String(snapshot.year)), ' — ', t('provinces', { n: snapshot.count })],
     );
   });
 
@@ -273,5 +289,162 @@ export async function territorySection(tag, { name, mapColor } = {}) {
     t('title'),
     h('div', { class: 'eu4-territory-grid' }, figures),
     h('p', { class: 'eu4-territory-link' }, h('a', { href: '#/eu4/map' }, t('seeMap'))),
+  );
+}
+
+// Year of a "Y.M.D" game date, or null.
+function yearOf(date) {
+  const m = /^(-?\d+)\./.exec(String(date ?? ''));
+  return m ? Number(m[1]) : null;
+}
+
+// Value of the last change dated on or before `limit` (undated changes first); false before the first change.
+function valueAt(list, limit) {
+  let value = false;
+  for (const entry of list) {
+    if (entry.key > limit) break;
+    value = entry.yes;
+  }
+  return value;
+}
+
+// Land provinces that belong to the Holy Roman Empire at a year (the hre rows, see valueAt).
+function hreMembersAt(hre, assets, year) {
+  const limit = year * 10000 + 1231;
+  const ids = [];
+  for (const [id, list] of hre) {
+    if (assets.provinces.get(id)?.kind === 'land' && valueAt(list, limit)) ids.push(id);
+  }
+  return ids;
+}
+
+// Country of the last emperor elected on or before a year, or null.
+function emperorAt(emperors, year) {
+  const limit = year * 10000 + 1231;
+  let country = null;
+  for (const e of emperors) {
+    if (e.key > limit) break;
+    country = e.country;
+  }
+  return country;
+}
+
+// Data of the HRE maps, or null when no province was ever in the Empire (or a table is missing).
+async function loadHreData() {
+  const [assets, history, hreRows, metaRows, countryRows, emperorRows] = await Promise.all([
+    loadAssets(),
+    loadOwnerHistory(),
+    query(`SELECT province_id, "date", value FROM eu4_province_history WHERE kind = 'hre'`),
+    query('SELECT "date", start_date FROM eu4_meta'),
+    query('SELECT tag, name, map_color FROM eu4_countries'),
+    query('SELECT "date", country FROM eu4_hre_emperors'),
+  ]);
+
+  // Per province, the hre rows sorted by date (undated first).
+  const hre = new Map();
+  for (const r of hreRows) {
+    const id = Number(r.province_id);
+    const key = dateKey(r.date);
+    if (!(id > 0 && id < N) || Number.isNaN(key)) continue;
+    let list = hre.get(id);
+    if (!list) {
+      list = [];
+      hre.set(id, list);
+    }
+    list.push({ key, yes: String(r.value).trim().toLowerCase() === 'yes' });
+  }
+  for (const list of hre.values()) {
+    list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  }
+  if (![...hre.values()].some((list) => list.some((e) => e.yes))) return null;
+
+  const meta = metaRows[0] ?? {};
+  const gameYear = yearOf(meta.date);
+  if (gameYear === null) return null;
+  let firstYear = yearOf(meta.start_date);
+  if (firstYear === null) {
+    for (let year = MIN_YEAR; year <= gameYear && firstYear === null; year++) {
+      if (hreMembersAt(hre, assets, year).length) firstYear = year;
+    }
+  }
+  if (firstYear === null) return null;
+
+  // Snapshot years: campaign start and game year, plus two evenly spaced years in between for a long enough span.
+  const span = Math.max(0, gameYear - firstYear);
+  const picks =
+    span < SHORT_SPAN
+      ? [firstYear, gameYear]
+      : [firstYear, Math.round(firstYear + span / 3), Math.round(firstYear + (2 * span) / 3), gameYear];
+
+  const names = new Map(countryRows.map((r) => [String(r.tag), r.name]));
+  const colours = new Map(countryRows.map((r) => [String(r.tag), parseHex(r.map_color)]));
+  const emperors = emperorRows
+    .map((r) => ({ key: dateKey(r.date), country: r.country ? String(r.country) : null }))
+    .filter((e) => !Number.isNaN(e.key))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const model = {
+    landIds: [...assets.provinces].filter(([, p]) => p.kind === 'land').map(([id]) => id),
+    history,
+  };
+
+  const snapshots = [];
+  for (const year of new Set(picks)) {
+    const ids = hreMembersAt(hre, assets, year);
+    if (!ids.length) continue;
+    const flags = new Uint8Array(N);
+    for (const id of ids) flags[id] = 1;
+    snapshots.push({ year, ids, flags, count: ids.length, owners: ownersAt(model, year) });
+  }
+  if (!snapshots.length) return null;
+
+  // Crop around every province that belonged to the Empire in any snapshot.
+  const union = new Uint8Array(N);
+  for (const snapshot of snapshots) {
+    for (const id of snapshot.ids) union[id] = 1;
+  }
+  const crop = boundingCrop(assets, union);
+  if (!crop) return null;
+
+  return { assets, crop, snapshots, colours, names, emperors };
+}
+
+// Section for the HRE page: one map per snapshot year of the Empire's extent. Null when the data is missing.
+export async function hreMapsSection() {
+  let data;
+  try {
+    data = await loadHreData();
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+  if (!data) return null;
+
+  const { assets, crop, colours, names, emperors } = data;
+  const figures = data.snapshots.map(({ year, flags, count, owners }) => {
+    const rgbOf = (id) => {
+      if (assets.provinces.get(id).kind !== 'land') return WATER;
+      const owner = owners.get(id);
+      if (!flags[id]) return otherColour(owner, colours);
+      return (owner && colours.get(owner)) || HRE_FALLBACK;
+    };
+    const edgeOf = (id, neighbours) => {
+      if (!flags[id]) return null;
+      // Gold where the Empire meets land outside it or water; darker where two imperial owners meet.
+      if (neighbours.some((n) => !flags[n])) return HRE_OUTLINE;
+      const owner = owners.get(id) ?? null;
+      if (neighbours.some((n) => (owners.get(n) ?? null) !== owner)) return shade(rgbOf(id));
+      return null;
+    };
+    const source = renderMap(assets, crop, rgbOf, edgeOf);
+    const emperor = emperorAt(emperors, year);
+    const caption = [h('strong', null, String(year)), ' — ', t('provinces', { n: count })];
+    if (emperor) caption.push(' — ', t('emperor', { name: names.get(emperor) || emperor }));
+    return mapFigure(source, t('hreAlt', { year: String(year) }), caption);
+  });
+
+  return section(
+    t('hreTitle'),
+    h('div', { class: 'eu4-territory-grid' }, figures),
+    h('p', { class: 'muted' }, t('hreLegend')),
   );
 }
