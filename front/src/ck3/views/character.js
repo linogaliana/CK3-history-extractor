@@ -3,6 +3,7 @@ import { query, sqlId } from '../../core/db.js';
 import {
   h,
   link,
+  plainLink,
   ckDate,
   ckYear,
   parseJson,
@@ -18,6 +19,7 @@ import { coatOfArms } from '../coa.js';
 import { titlesMap, TITLE_TIER_COLORS } from '../locator.js';
 import { bioSection, loadBio } from '../../core/bio.js';
 import { characterFacts } from '../characterFacts.js';
+import { accoladeName, epidemicName, dateIndex, tryQuery } from '../labels.js';
 
 const t = makeT({
   fr: {
@@ -63,6 +65,11 @@ const t = makeT({
     'section.traits': 'Traits',
     'section.vassals': 'Vassaux',
     'section.artifacts': 'Artefacts',
+    'section.accolades': 'Distinctions',
+    'accolades.held': 'Distinctions portées',
+    'accolades.owned': 'Distinctions dont il est suzerain',
+    'accolades.current': '(actuel)',
+    'accolades.epidemics': 'Épidémies',
     'section.government': 'Gouvernement',
     'gov.form': 'Forme de gouvernement : {form}',
     'gov.lawSuccession': 'Loi de succession',
@@ -133,6 +140,11 @@ const t = makeT({
     'section.traits': 'Traits',
     'section.vassals': 'Vassals',
     'section.artifacts': 'Artifacts',
+    'section.accolades': 'Distinctions',
+    'accolades.held': 'Accolades held',
+    'accolades.owned': 'Accolades owned as liege',
+    'accolades.current': '(current)',
+    'accolades.epidemics': 'Epidemics',
     'section.government': 'Government',
     'gov.form': 'Form of government: {form}',
     'gov.lawSuccession': 'Succession law',
@@ -234,6 +246,46 @@ function personList(refs) {
     null,
     refList(refs).map((r) => h('li', null, link('character', r), yearSpan(r))),
   );
+}
+
+// Accolades of a character (held, "(actuel)" for the current knight; owned as liege) and the epidemics whose
+// infected list has the character. Null when there is nothing to show or the tables are missing.
+async function characterAccolades(id) {
+  const sid = sqlId(id);
+  const [held, owned, epidemics] = await Promise.all([
+    tryQuery(
+      `SELECT a.*, ah.date AS held_date
+       FROM accolade_holders ah
+       JOIN accolades a ON a.id = ah.accolade_id
+       WHERE ah."character" = ${sid}`,
+    ),
+    tryQuery(`SELECT * FROM accolades WHERE owner = ${sid}`),
+    tryQuery(`SELECT * FROM epidemics WHERE list_contains(characters, ${sid})`),
+  ]);
+
+  const heldItems = [...held]
+    .sort((x, y) => dateIndex(x.held_date) - dateIndex(y.held_date))
+    .map((r) =>
+      h(
+        'li',
+        null,
+        plainLink('accolade', { id: Number(r.id), name: accoladeName(r) }),
+        ' — ',
+        ckDate(r.held_date),
+        Number(r.acclaimed) === Number(id) ? h('span', { class: 'muted' }, ` ${t('accolades.current')}`) : null,
+      ),
+    );
+  const ownedItems = owned.map((r) => h('li', null, plainLink('accolade', { id: Number(r.id), name: accoladeName(r) })));
+  const epidemicItems = epidemics.map((r) =>
+    h('li', null, plainLink('epidemic', { id: Number(r.id), name: epidemicName(r) })),
+  );
+
+  const parts = [
+    held.length ? subsection(t('accolades.held'), h('ul', null, heldItems)) : null,
+    owned.length ? subsection(t('accolades.owned'), h('ul', null, ownedItems)) : null,
+    epidemics.length ? subsection(t('accolades.epidemics'), h('ul', null, epidemicItems)) : null,
+  ].filter(Boolean);
+  return parts.length ? section(t('section.accolades'), parts) : null;
 }
 
 // Wraps children in a section only when at least one child has content.
@@ -374,7 +426,7 @@ export async function render(root, params) {
   const titleIds = titleRefs.map((r) => sqlId(r.id));
   const houseId = c.house && c.house.id != null ? sqlId(c.house.id) : null;
 
-  const [lineageRows, metaRows, tierRows, houseRows, storedBio] = await Promise.all([
+  const [lineageRows, metaRows, tierRows, houseRows, storedBio, accoladesSec] = await Promise.all([
     query(
       `SELECT l.* FROM lineage l WHERE l.character_id = ${sqlId(c.id)}`,
     ),
@@ -386,6 +438,7 @@ export async function render(root, params) {
       ? query(`SELECT parent, coat_of_arms_id FROM houses WHERE id = ${houseId}`)
       : Promise.resolve([]),
     loadBio('ck3', 'character', Number(c.id)),
+    characterAccolades(Number(c.id)),
   ]);
 
   const lineage = lineageRows[0] || null;
@@ -618,6 +671,7 @@ export async function render(root, params) {
       traitsSec,
       vassalsSec,
       artifactsSec,
+      accoladesSec,
     ),
   );
   document.title = t('pageTitle', { name: c.name });

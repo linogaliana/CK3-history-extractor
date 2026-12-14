@@ -24,6 +24,9 @@ mod economy;
 /// The diplomacy, rival and country_relations tables.
 mod diplomacy;
 
+/// The hre, hre_emperors and great_powers tables.
+mod empire;
+
 /// The ledger table.
 mod ledger;
 
@@ -33,7 +36,7 @@ mod meta;
 /// The war_peace_terms table, reconstructed from the traces the peaces leave.
 mod peace;
 
-/// The provinces and province_owners tables.
+/// The provinces, province_owners, province_history and advisors tables.
 mod province;
 
 /// The wars, war_participants and battles tables.
@@ -44,13 +47,15 @@ mod util;
 use util::to_rows;
 
 /// The top-level sections the tables are built from.
-const WANTED_SECTIONS: [&str; 10] = [
+const WANTED_SECTIONS: [&str; 12] = [
     "players_countries",
     "countries",
     "provinces",
     "active_war",
     "previous_war",
     "diplomacy",
+    "empire",
+    "great_powers",
     "income_statistics",
     "nation_size_statistics",
     "score_statistics",
@@ -93,6 +98,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut countries = None;
     let mut provinces = None;
     let mut diplomacy_section = None;
+    let mut empire_section = None;
+    let mut great_powers_section = None;
     // The statistics sections, each with the name its ledger rows get.
     let mut ledgers: Vec<(&'static str, SaveFileObject)> = Vec::new();
     let mut wars: Vec<(bool, SaveFileObject)> = Vec::new();
@@ -114,6 +121,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             "countries" => countries = Some(body),
             "provinces" => provinces = Some(body),
             "diplomacy" => diplomacy_section = Some(body),
+            "empire" => empire_section = Some(body),
+            "great_powers" => great_powers_section = Some(body),
             "income_statistics" => ledgers.push(("income", body)),
             "nation_size_statistics" => ledgers.push(("nation_size", body)),
             "score_statistics" => ledgers.push(("score", body)),
@@ -141,11 +150,27 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut owner_rows = Vec::new();
     if let Some(SaveFileObject::Map(map)) = &provinces {
         println!("Extracting provinces");
-        let (province_rows, history) = province::extract(map, &mut localizer);
-        write_table(&out.join("provinces.parquet"), to_rows(&province_rows))?;
-        write_table(&out.join("province_owners.parquet"), to_rows(&history))?;
-        owner_rows = history;
+        let tables = province::extract(map, &mut localizer);
+        write_table(&out.join("provinces.parquet"), to_rows(&tables.provinces))?;
+        write_table(&out.join("province_owners.parquet"), to_rows(&tables.owners))?;
+        write_table(&out.join("province_history.parquet"), to_rows(&tables.history))?;
+        write_table(&out.join("advisors.parquet"), to_rows(&tables.advisors))?;
+        owner_rows = tables.owners;
     }
+
+    // The HRE and the great powers are small top-level sections of their own.
+    println!("Extracting HRE and great powers");
+    let (hre_table, hre_emperor_table) = match &empire_section {
+        Some(SaveFileObject::Map(map)) => empire::hre_rows(map),
+        _ => (Vec::new(), Vec::new()),
+    };
+    write_table(&out.join("hre.parquet"), to_rows(&hre_table))?;
+    write_table(&out.join("hre_emperors.parquet"), to_rows(&hre_emperor_table))?;
+    let great_power_table = match &great_powers_section {
+        Some(SaveFileObject::Map(map)) => empire::great_power_rows(map),
+        _ => Vec::new(),
+    };
+    write_table(&out.join("great_powers.parquet"), to_rows(&great_power_table))?;
 
     // Tells the front-end which game the tables belong to.
     fs::write(out.join("game.json"), json!({ "game": "eu4" }).to_string())?;

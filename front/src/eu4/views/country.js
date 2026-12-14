@@ -55,6 +55,8 @@ const t = makeT({
     noHistory: 'Aucune histoire rédigée pour ce pays.',
     generateHistory: 'Rédiger l’histoire du pays',
     provinces: 'Provinces',
+    greatPower: 'Grande puissance',
+    greatPowerRank: 'n° {rank}',
   },
   en: {
     notFound: 'Country not found',
@@ -95,6 +97,8 @@ const t = makeT({
     noHistory: 'No history written for this country.',
     generateHistory: 'Write the country\'s history',
     provinces: 'Provinces',
+    greatPower: 'Great power',
+    greatPowerRank: 'no. {rank}',
   },
 });
 
@@ -162,6 +166,12 @@ function ownedProvinces(tag) {
   );
 }
 
+// Rank among the great powers, or null when the country is not one (or the table is missing).
+async function greatPowerRank(tag) {
+  const rows = await query(`SELECT "rank" FROM eu4_great_powers WHERE country = ${sqlString(tag)}`);
+  return rows[0] ? Number(rows[0].rank) : null;
+}
+
 const n = (v) => Number(v) || 0;
 
 export async function render(container, params) {
@@ -170,7 +180,7 @@ export async function render(container, params) {
 
   // Diplomacy, opinions, economy and ledger feed the AI fact sheet only: a missing table must not break the page.
   // The frequent enemy feeds the wars intro only: a failed query must not break the page.
-  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate, relations, opinions, economyRows, ledger, enemy] =
+  const [c, monarchs, heirs, wars, provinces, storedBio, currentDate, relations, opinions, economyRows, ledger, enemy, greatPower] =
     await Promise.all([
       loadCountry(tag),
       loadRulers(tag, ['monarch']),
@@ -184,6 +194,7 @@ export async function render(container, params) {
       safely(economyRow(tag)),
       safely(ledgerRows(tag)),
       safely(frequentEnemy(tag)),
+      safely(greatPowerRank(tag)),
     ]);
   if (!c) throw new Error(t('notFound'));
 
@@ -258,6 +269,7 @@ export async function render(container, params) {
     [t('religion'), c.religion],
     [t('technologyGroup'), c.technology_group],
     [t('cities'), c.num_of_cities != null ? num(c.num_of_cities) : null],
+    [t('greatPower'), greatPower != null ? t('greatPowerRank', { rank: greatPower }) : null],
     [t('status'), c.is_player ? t('playerCountry') : null],
   ];
 
