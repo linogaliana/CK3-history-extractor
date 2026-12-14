@@ -45,7 +45,7 @@ const BORDER_SHADE = 0.6;
 const CROP_MARGIN = 0.15;
 // Rendered area around the crop, as a share of the crop size on each side, so that users can pan around.
 const AREA_MARGIN = 0.75;
-const MAX_AREA_PIXELS = 8_000_000;
+const MAX_AREA_PIXELS = 4_000_000;
 const CANVAS_CSS_WIDTH = 280;
 // Spans shorter than this many years get two maps (first and last year) instead of four.
 const SHORT_SPAN = 30;
