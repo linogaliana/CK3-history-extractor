@@ -6,6 +6,7 @@ import { GAME_INFO, setAvailableGames, hasGame, availableGames } from './core/ga
 import { gameBadges } from './core/badge.js';
 import { LANGS, lang, setLang, makeT } from './core/i18n.js';
 import { isDemo, showDemoIntro, maybeShowDemoIntro } from './core/demo.js';
+import { releaseBadge } from './core/releases.js';
 
 const t = makeT({
   fr: {
@@ -224,6 +225,7 @@ async function renderRoute() {
     const games = root.dataset.games ? root.dataset.games.split(/\s+/).filter(Boolean) : route.games;
     const title = root.querySelector('.firstHeading');
     if (title) title.appendChild(gameBadges(games));
+    if (title && isDemo()) title.appendChild(releaseBadge(segs));
 
     view.replaceChildren(root);
   } catch (err) {

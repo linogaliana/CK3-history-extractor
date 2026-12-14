@@ -108,3 +108,32 @@
 .battle-map-unavailable {
   font-size: 0.9em;
 }
+
+/* ---------- Switch between the maps of a war (Batailles / Traité de paix) ---------- */
+
+.map-tabs {
+  display: flex;
+  gap: 0.3em;
+  margin: 0.5em 0 0.4em;
+}
+
+.map-tab {
+  padding: 0.2em 0.8em;
+  font: inherit;
+  font-size: 0.9em;
+  color: #202122;
+  background: #f8f9fa;
+  border: 1px solid #a2a9b1;
+  border-bottom: 2px solid #a2a9b1;
+  cursor: pointer;
+}
+
+.map-tab:hover {
+  background: #eaecf0;
+}
+
+.map-tab[aria-selected='true'] {
+  background: #ffffff;
+  font-weight: bold;
+  border-bottom-color: #3366cc;
+}

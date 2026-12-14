@@ -13,6 +13,7 @@ const t = makeT({
     countries: 'Pays',
     wars: 'Guerres',
     diplomacy: 'Diplomatie',
+    holyRoman: 'Saint-Empire',
     rankings: 'Classements',
     politicalMap: 'Carte politique',
     diplomaticMap: 'Carte diplomatique',
@@ -25,6 +26,7 @@ const t = makeT({
     countries: 'Countries',
     wars: 'Wars',
     diplomacy: 'Diplomacy',
+    holyRoman: 'Holy Roman Empire',
     rankings: 'Rankings',
     politicalMap: 'Political map',
     diplomaticMap: 'Diplomatic map',
@@ -46,6 +48,11 @@ export const TABLES = [
   'country_economy',
   'ledger',
   'war_peace_terms',
+  'hre',
+  'hre_emperors',
+  'great_powers',
+  'province_history',
+  'advisors',
 ];
 
 export const OPTIONAL_TABLES = new Set([
@@ -54,6 +61,11 @@ export const OPTIONAL_TABLES = new Set([
   'country_economy',
   'ledger',
   'war_peace_terms',
+  'hre',
+  'hre_emperors',
+  'great_powers',
+  'province_history',
+  'advisors',
 ]);
 
 export const FOOTER_TEXT = t('footer');
@@ -92,6 +104,9 @@ export function resolveRoute(segs, search = '') {
   if (kind === 'diplomatie' && n === 1) {
     return { load: () => import('./views/diplomacy.js'), params: { search } };
   }
+  if (kind === 'saint-empire' && n === 1) {
+    return { load: () => import('./views/hre.js'), params: {} };
+  }
   if (kind === 'classements' && n === 1) {
     return { load: () => import('./views/rankings.js'), params: {} };
   }
@@ -127,6 +142,7 @@ export function sidebarSections() {
       navLink(t('countries'), '#/eu4/countries'),
       navLink(t('wars'), '#/guerres?jeu=eu4'),
       navLink(t('diplomacy'), '#/eu4/diplomatie'),
+      navLink(t('holyRoman'), '#/eu4/saint-empire'),
       navLink(t('rankings'), '#/eu4/classements'),
       navLink(t('politicalMap'), '#/eu4/map'),
       navLink(t('diplomaticMap'), '#/eu4/map?mode=diplomatie'),

@@ -12,6 +12,8 @@ const t = makeT({
     'sidebar.tree': 'Arbre de la dynastie',
     'sidebar.chronicle': 'Chronique',
     'sidebar.wars': 'Guerres',
+    'sidebar.accolades': 'Distinctions',
+    'sidebar.epidemics': 'Épidémies',
     'sidebar.maps': 'Cartes',
     'sidebar.mapPolitical': 'Carte politique',
     'sidebar.mapCultural': 'Carte culturelle',
@@ -26,6 +28,8 @@ const t = makeT({
     'sidebar.tree': 'Dynasty tree',
     'sidebar.chronicle': 'Chronicle',
     'sidebar.wars': 'Wars',
+    'sidebar.accolades': 'Accolades',
+    'sidebar.epidemics': 'Epidemics',
     'sidebar.maps': 'Maps',
     'sidebar.mapPolitical': 'Political map',
     'sidebar.mapCultural': 'Cultural map',
@@ -59,6 +63,10 @@ export const TABLES = [
   'active_wars',
   'active_war_participants',
   'active_war_battles',
+  'accolades',
+  'accolade_holders',
+  'epidemics',
+  'epidemic_provinces',
 ];
 
 // Tables that may be missing (extractor run without coats of arms, map data or wars in progress): only their features are lost.
@@ -69,6 +77,11 @@ export const OPTIONAL_TABLES = new Set([
   'active_wars',
   'active_war_participants',
   'active_war_battles',
+  // Knightly accolades and epidemics: extractions older than these tables do not have them.
+  'accolades',
+  'accolade_holders',
+  'epidemics',
+  'epidemic_provinces',
 ]);
 
 export const FOOTER_TEXT = t('footer');
@@ -117,6 +130,18 @@ export function resolveRoute(segs) {
   if (kind === 'chronicle' && segs.length === 1) {
     return { load: () => import('./views/chronicle.js'), params: {} };
   }
+  if (kind === 'accolades' && segs.length === 1) {
+    return { load: () => import('./views/accolades.js'), params: {} };
+  }
+  if (kind === 'accolade' && segs.length === 2) {
+    return { load: () => import('./views/accolade.js'), params: { id } };
+  }
+  if (kind === 'epidemics' && segs.length === 1) {
+    return { load: () => import('./views/epidemics.js'), params: {} };
+  }
+  if (kind === 'epidemic' && segs.length === 2) {
+    return { load: () => import('./views/epidemic.js'), params: { id } };
+  }
   return null;
 }
 
@@ -162,6 +187,8 @@ export function sidebarSections() {
       treeItem,
       h('li', null, h('a', { href: '#/chronicle' }, t('sidebar.chronicle'))),
       h('li', null, h('a', { href: '#/guerres?jeu=ck3' }, t('sidebar.wars'))),
+      h('li', null, h('a', { href: '#/accolades' }, t('sidebar.accolades'))),
+      h('li', null, h('a', { href: '#/epidemics' }, t('sidebar.epidemics'))),
     ),
     h('h2', { class: 'sidebar-heading' }, t('sidebar.maps')),
     h(

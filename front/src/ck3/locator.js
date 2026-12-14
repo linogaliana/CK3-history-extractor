@@ -209,10 +209,12 @@ function highlight(data, titleId) {
 }
 
 // 0: no border; 1: border between two counties; 2: border between two colour groups (a highlighted county on one side only).
-function edgeKind(county, grp, a, b) {
+// `soft` marks the palette groups of province fills (heatmaps): between two of them the border stays a county border.
+function edgeKind(county, grp, a, b, soft) {
   const cb = county[b];
   if (cb < 0 || cb === county[a]) return 0;
-  return grp[a] !== grp[b] ? 2 : 1;
+  if (grp[a] === grp[b]) return 1;
+  return soft && soft.has(grp[a]) && soft.has(grp[b]) ? 1 : 2;
 }
 
 // Source rectangle in raster pixels: the box padded on each side, at least MIN_W x MIN_H, 4:3, inside the raster.
@@ -300,8 +302,8 @@ function renderCrop(data, grp, palette, rect, outW, outH) {
 
       let edge = 0;
       if (cls[id] !== WATER && county[id] >= 0) {
-        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + 1]));
-        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + outW]));
+        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + 1], palette.soft));
+        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + outW], palette.soft));
       }
       // County outlines only when zoomed in enough; otherwise they turn the map into noise.
       if (edge === 1 && countyEdges) rgb = COL_EDGE;
@@ -382,8 +384,9 @@ function parseHex(hex) {
 }
 
 // Palette index per province for realmMap: `counties` in the highlight colour, `extra` (county id to '#rrggbb')
-// in their own colour. A county listed in both keeps the highlight.
-function countyGroups(data, counties, extra) {
+// in their own colour. A county listed in both keeps the highlight. `provinces` ([province id, '#rrggbb'] pairs or
+// a Map) colours single provinces and overrides the county fills; water and out-of-range ids are ignored.
+function countyGroups(data, counties, extra, provinces) {
   const palette = [null, COL_HIGHLIGHT];
   const index = new Map(); // county id to palette index
   const paletteOf = new Map(); // hex to palette index
@@ -405,6 +408,20 @@ function countyGroups(data, counties, extra) {
     const k = index.get(data.county[id]);
     if (k) grp[id] = k;
   }
+  const soft = new Set();
+  for (const [p, hex] of provinces ?? []) {
+    const id = Number(p);
+    const rgb = parseHex(hex);
+    if (!(id > 0 && id < N) || data.cls[id] === WATER || !rgb) continue;
+    if (!paletteOf.has(hex)) {
+      palette.push(rgb);
+      paletteOf.set(hex, palette.length - 1);
+    }
+    grp[id] = paletteOf.get(hex);
+    soft.add(grp[id]);
+  }
+  // Read by renderCrop through edgeKind: no dark border between two province fills.
+  palette.soft = soft;
   return { grp, palette };
 }
 
@@ -434,8 +451,8 @@ function provinceCentroid(data, province) {
 const POINT_RADIUS = 3.5;
 
 // Palette groups, placed points and bounding box (null when nothing is to be drawn) of a realm map.
-function prepareRealm(data, { counties, extra, points }) {
-  const { grp, palette } = countyGroups(data, counties, extra);
+function prepareRealm(data, { counties, extra, points, provinces }) {
+  const { grp, palette } = countyGroups(data, counties, extra, provinces);
   const placed = [];
   for (const p of points ?? []) {
     const c = provinceCentroid(data, p.province);
@@ -465,12 +482,14 @@ function realmFigure(data, prepared, rect, { outW, outH, caption, sync }) {
 
 // Locator map of several counties (`counties`, highlighted in red) and of other counties (`extra`, county id to
 // '#rrggbb'), with optional points ({ province, color, title }) drawn at the centroid of a province, each with a
-// hover tooltip. Resolves to a <figure class="locator">, or to null when the assets or tables are missing or
+// hover tooltip. `provinces` fills individual provinces: a Map or an array of [provinceId, '#rrggbb'] pairs; the
+// fill covers the province area (water ignored) and overrides the county colours.
+// Resolves to a <figure class="locator">, or to null when the assets or tables are missing or
 // nothing is to be drawn (the caller skips the map).
-export async function realmMap({ counties, extra, points, width, caption } = {}) {
+export async function realmMap({ counties, extra, points, provinces, width, caption } = {}) {
   const data = await loadData();
   if (!data) return null;
-  const prepared = prepareRealm(data, { counties, extra, points });
+  const prepared = prepareRealm(data, { counties, extra, points, provinces });
   if (!prepared.box) return null;
 
   const { x0, y0, x1, y1 } = prepared.box;
@@ -480,8 +499,8 @@ export async function realmMap({ counties, extra, points, width, caption } = {})
   return realmFigure(data, prepared, rect, { outW, outH, caption });
 }
 
-// Realm maps of several specs ({ counties, extra, points, caption }) sharing one crop (the union of their boxes),
-// so they have the same framing. Their views are synchronised through a common `sync` group.
+// Realm maps of several specs ({ counties, extra, points, provinces, caption }) sharing one crop (the union of
+// their boxes), so they have the same framing. Their views are synchronised through a common `sync` group.
 // Resolves to an array with a figure, or null for a spec with nothing to draw, per spec.
 export async function linkedRealmMaps(specs, { width } = {}) {
   const data = await loadData();

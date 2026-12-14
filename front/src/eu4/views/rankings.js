@@ -37,6 +37,7 @@ const t = makeT({
     noChartData: 'Aucune donnée pour cette statistique.',
     tableTitle: 'Tableau des pays',
     noEconomy: 'Aucun pays avec des données économiques.',
+    greatPowersTitle: 'Grandes puissances',
   },
   en: {
     title: 'Rankings',
@@ -66,6 +67,7 @@ const t = makeT({
     noChartData: 'No data for this statistic.',
     tableTitle: 'Table of countries',
     noEconomy: 'No country with economic data.',
+    greatPowersTitle: 'Great powers',
   },
 });
 
@@ -193,8 +195,31 @@ function rankingTable(rows) {
   return { table, more };
 }
 
+// Great powers in rank order. Null (section hidden) when the table is missing from the extraction or empty.
+async function greatPowersSection() {
+  let rows;
+  try {
+    rows = await query(
+      'SELECT g."rank", g.country, g.value, c.name, c.map_color FROM eu4_great_powers g ' +
+        'LEFT JOIN eu4_countries c ON c.tag = g.country ORDER BY g."rank"',
+    );
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+  if (rows.length === 0) return null;
+  return section(
+    t('greatPowersTitle'),
+    wikitable(
+      [t('colRank'), t('colCountry'), t('statScore')],
+      rows.map((r) => [`#${num(r.rank)}`, countryWithFlag(r.country, r.name, r.map_color), num(r.value)]),
+    ),
+  );
+}
+
 export async function render(container) {
   document.title = `${t('title')} — Chronique`;
+  const greatPowers = greatPowersSection();
 
   let rows;
   try {
@@ -205,7 +230,9 @@ export async function render(container) {
     );
   } catch (err) {
     console.error(err);
-    container.append(article(t('title'), { tagline: TAGLINE }, section(t('tableTitle'), muted(t('missing')))));
+    container.append(
+      article(t('title'), { tagline: TAGLINE }, await greatPowers, section(t('tableTitle'), muted(t('missing')))),
+    );
     return;
   }
   for (const r of rows) r.name = r.name || r.tag;
@@ -294,6 +321,7 @@ export async function render(container) {
     article(
       t('title'),
       { tagline: TAGLINE },
+      await greatPowers,
       section(
         t('topTitle'),
         controls,

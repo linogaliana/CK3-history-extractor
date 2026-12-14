@@ -42,6 +42,8 @@ The default port is 8642 and the default home is `Documents\Chronique`.
 
 `python tools/package_release.py` builds the site and the binaries and writes `release/Chronique-<version>-<platform>.zip`. Your own data in `front/public/` is never included. Pushing a `v*` tag runs the release workflow, which attaches the zip to a GitHub release.
 
+Before tagging a release, add the page keys of the new pages to [`front/releases.yaml`](../front/releases.yaml) under the new version, otherwise the demo keeps showing them as "In development".
+
 ## Demo site
 
 The demo is served on GitHub Pages. The "Demo site (GitHub Pages)" workflow rebuilds it on every push to `main`, or by hand from Actions > Demo site (GitHub Pages) > Run workflow.

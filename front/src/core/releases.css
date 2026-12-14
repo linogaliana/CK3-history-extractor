@@ -1,0 +1,25 @@
+/* Release badge next to the page title in demo mode (releases.js). A discreet pill, aligned with the game medallions. */
+.release-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid #a2a9b1;
+  border-radius: 999px;
+  background: #f8f9fa;
+  color: #54595d;
+  font-size: 0.7rem;
+  font-weight: normal;
+  line-height: 1.6;
+  vertical-align: middle;
+  margin-left: 0.5em;
+  text-decoration: none;
+}
+
+a.release-badge:hover {
+  text-decoration: underline;
+}
+
+.release-badge-dev {
+  background: #fef6e7;
+  border-color: #fc3;
+  color: #705000;
+}

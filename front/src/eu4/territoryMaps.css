@@ -21,18 +21,26 @@
   max-width: 100%;
 }
 
-.eu4-territory-canvas {
-  display: block;
-  width: 280px;
-  max-width: 100%;
-  height: auto;
+/* The pz-map wrapper (panZoom.css) centres the canvas, 280px wide (max-width 100%), in the figure. */
+.eu4-territory-figure .pz-map {
   margin: 0 auto;
+}
+
+.eu4-territory-hint {
+  margin: 0.5em 0 0;
+  font-size: 0.9em;
 }
 
 .eu4-territory-caption {
   margin-top: 0.4em;
   text-align: center;
   font-size: 0.9em;
+}
+
+/* Line of the hovered country on the HRE maps (empty when nothing is hovered). */
+.eu4-territory-detail {
+  display: block;
+  margin-top: 0.2em;
 }
 
 .eu4-territory-link {
