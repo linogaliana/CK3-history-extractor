@@ -42,7 +42,6 @@ const t = makeT({
     'table.end': 'Fin',
     'table.rate': 'Taux d’infection',
     'legend.hint': 'couleur : du plus ancien (rouge) au plus récent (jaune)',
-    'province.unknown': 'Province {id}',
     'empty.provinces': 'Aucune province enregistrée.',
     'empty.characters': 'Aucun personnage enregistré.',
     'characters.more': ({ count }) => `… et ${count} autres`,
@@ -76,7 +75,6 @@ const t = makeT({
     'table.end': 'End',
     'table.rate': 'Infection rate',
     'legend.hint': 'colour: from the earliest (red) to the latest (yellow)',
-    'province.unknown': 'Province {id}',
     'empty.provinces': 'No province recorded.',
     'empty.characters': 'No character recorded.',
     'characters.more': ({ count }) => `… and ${count} more`,
@@ -86,19 +84,17 @@ const t = makeT({
 
 // Characters listed on the page; the rest is a count.
 const CHARACTER_LIMIT = 50;
-// Colour scale of the spread map: earliest province dark red, latest pale yellow.
-const COLD = [122, 16, 32];
-const WARM = [255, 246, 196];
+// Colour scale of the spread map, from the earliest province (first stop) to the latest (last stop).
+const RAMP = ['#67000d', '#cb181d', '#fb6a4a', '#fdae61', '#ffffb2'];
+const RAMP_RGB = RAMP.map((hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
 
+// Colour at `ratio` (0 to 1) along RAMP, interpolated piecewise between consecutive stops.
 function heatColor(ratio) {
-  return (
-    '#' +
-    COLD.map((c, i) =>
-      Math.round(c + (WARM[i] - c) * ratio)
-        .toString(16)
-        .padStart(2, '0'),
-    ).join('')
-  );
+  const pos = Math.min(1, Math.max(0, ratio)) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(pos));
+  const f = pos - i;
+  const [a, b] = [RAMP_RGB[i], RAMP_RGB[i + 1]];
+  return '#' + a.map((c, k) => Math.round(c + (b[k] - c) * f).toString(16).padStart(2, '0')).join('');
 }
 
 export async function render(root, params) {
@@ -139,17 +135,10 @@ export async function render(root, params) {
     return heatColor(Math.min(1, Math.max(0, ratio)));
   };
 
-  // Map points: one per infected province with a known start date.
-  const points = dated.map((p) => {
-    const place = baronies.get(Number(p.province))?.name ?? t('province.unknown', { id: p.province });
-    return {
-      province: Number(p.province),
-      color: colorOf(p.start_date),
-      title: `${place} — ${ckDate(p.start_date)} → ${ckDate(p.end_date)}`,
-    };
-  });
+  // Map fills: each infected province with a known start date, coloured by its infection date.
+  const fills = dated.map((p) => [Number(p.province), colorOf(p.start_date)]);
   // The map is drawn after the page, into this slot.
-  const mapSlot = points.length ? h('div', { class: 'epidemic-map' }) : null;
+  const mapSlot = fills.length ? h('div', { class: 'epidemic-map' }) : null;
 
   const typeText = epidemicTypeLabel(e.type, e.type_name);
   const intensityText = intensityLabel(e.intensity, e.intensity_name);
@@ -233,9 +222,9 @@ export async function render(root, params) {
 
   if (mapSlot) {
     const legendBar = h('span', {
-      style: `display:inline-block;width:140px;height:10px;vertical-align:middle;background:linear-gradient(to right, ${heatColor(0)}, ${heatColor(1)})`,
+      style: `display:inline-block;width:180px;height:10px;vertical-align:middle;background:linear-gradient(to right, ${RAMP.join(', ')})`,
     });
-    realmMap({ counties: [], points, width: 420 })
+    realmMap({ provinces: fills, width: 560 })
       .then((figure) => {
         if (!figure) {
           mapSlot.remove();
