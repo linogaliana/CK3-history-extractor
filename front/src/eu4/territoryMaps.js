@@ -196,15 +196,20 @@ export async function territoryStats(tag) {
   }
 }
 
-// Paints the crop of the province raster. rgbOf(id) is the colour of a province (null: not drawn). edgeOf(id, neighbours)
-// is the colour of a pixel of province id next to other provinces (null: no edge); neighbours are the province ids of
-// its four adjacent pixels, given only for pixels that are not on the raster border.
+// Packs an [r, g, b] colour into the Uint32 layout of ImageData (opaque).
+function pack(rgb) {
+  return new Uint32Array(new Uint8Array([rgb[0], rgb[1], rgb[2], 255]).buffer)[0];
+}
+
+// Paints the crop of the province raster. rgbOf(id) is the colour of a province (null: transparent). For a pixel of
+// province id whose four neighbours (left, right, up, down province ids) are known, edgeOf(id, l, r, u, d) returns a
+// packed colour (see pack) to draw instead, or 0 for none. Nothing is allocated per pixel: crops can be millions of pixels.
 function renderMap(assets, crop, rgbOf, edgeOf) {
   const { W, H, ids, provinces } = assets;
-  const lut = new Uint8Array(N * 4);
+  const lut = new Uint32Array(N);
   for (const id of provinces.keys()) {
     const rgb = rgbOf(id);
-    if (rgb) lut.set([rgb[0], rgb[1], rgb[2], 255], id * 4);
+    if (rgb) lut[id] = pack(rgb);
   }
 
   const canvas = document.createElement('canvas');
@@ -212,20 +217,16 @@ function renderMap(assets, crop, rgbOf, edgeOf) {
   canvas.height = crop.h;
   const ctx = canvas.getContext('2d');
   const image = ctx.createImageData(crop.w, crop.h);
-  const out = image.data;
+  const out32 = new Uint32Array(image.data.buffer);
   for (let y = 0; y < crop.h; y++) {
     const sy = crop.y0 + y;
+    const inner = sy > 0 && sy < H - 1;
     for (let x = 0; x < crop.w; x++) {
       const sx = crop.x0 + x;
       const i = sy * W + sx;
       const id = ids[i];
-      const edge =
-        sx > 0 && sx < W - 1 && sy > 0 && sy < H - 1
-          ? edgeOf(id, [ids[i - 1], ids[i + 1], ids[i - W], ids[i + W]])
-          : null;
-      const o = (y * crop.w + x) * 4;
-      if (edge) out.set([edge[0], edge[1], edge[2], 255], o);
-      else out.set(lut.subarray(id * 4, id * 4 + 4), o);
+      const edge = inner && sx > 0 && sx < W - 1 ? edgeOf(id, ids[i - 1], ids[i + 1], ids[i - W], ids[i + W]) : 0;
+      out32[y * crop.w + x] = edge || lut[id];
     }
   }
   ctx.putImageData(image, 0, 0);
@@ -264,10 +265,12 @@ export async function territorySection(tag, { name, mapColor } = {}) {
 
   const { assets, colours, crop } = data;
   const tagRgb = parseHex(mapColor) ?? parseHex(DEFAULT_COLOUR);
-  const borderRgb = shade(tagRgb);
+  const borderPacked = pack(shade(tagRgb));
   const label = name || tag;
   const figures = data.snapshots.map((snapshot) => {
     const { owners } = snapshot;
+    const own = new Uint8Array(N);
+    for (const [id, owner] of owners) if (owner === tag) own[id] = 1;
     const source = renderMap(
       assets,
       crop,
@@ -276,7 +279,7 @@ export async function territorySection(tag, { name, mapColor } = {}) {
         const owner = owners.get(id);
         return owner === tag ? tagRgb : otherColour(owner, colours);
       },
-      (id, neighbours) => (owners.get(id) === tag && neighbours.some((n) => n !== id) ? borderRgb : null),
+      (id, l, r, u, d) => (own[id] && (l !== id || r !== id || u !== id || d !== id) ? borderPacked : 0),
     );
     return mapFigure(
       source,
@@ -427,13 +430,25 @@ export async function hreMapsSection() {
       if (!flags[id]) return otherColour(owner, colours);
       return (owner && colours.get(owner)) || HRE_FALLBACK;
     };
-    const edgeOf = (id, neighbours) => {
-      if (!flags[id]) return null;
-      // Gold where the Empire meets land outside it or water; darker where two imperial owners meet.
-      if (neighbours.some((n) => !flags[n])) return HRE_OUTLINE;
-      const owner = owners.get(id) ?? null;
-      if (neighbours.some((n) => (owners.get(n) ?? null) !== owner)) return shade(rgbOf(id));
-      return null;
+    // Per province: an owner code (0 = none) and the packed darker colour of its owner's border.
+    const ownerCode = new Int32Array(N);
+    const codes = new Map();
+    for (const [id, owner] of owners) {
+      if (!codes.has(owner)) codes.set(owner, codes.size + 1);
+      ownerCode[id] = codes.get(owner);
+    }
+    const shadeLut = new Uint32Array(N);
+    for (const id of assets.provinces.keys()) {
+      if (flags[id]) shadeLut[id] = pack(shade(rgbOf(id)));
+    }
+    const outline = pack(HRE_OUTLINE);
+    // Gold where the Empire meets land outside it or water; darker where two imperial owners meet.
+    const edgeOf = (id, l, r, u, d) => {
+      if (!flags[id]) return 0;
+      if (!flags[l] || !flags[r] || !flags[u] || !flags[d]) return outline;
+      const c = ownerCode[id];
+      if (ownerCode[l] !== c || ownerCode[r] !== c || ownerCode[u] !== c || ownerCode[d] !== c) return shadeLut[id];
+      return 0;
     };
     const source = renderMap(assets, crop, rgbOf, edgeOf);
     const emperor = emperorAt(emperors, year);
