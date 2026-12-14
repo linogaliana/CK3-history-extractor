@@ -1,6 +1,7 @@
 // Release badge for the public demo: the release in which each page first appeared, next to its title.
 
 import './releases.css';
+import releasesYaml from '../../releases.yaml?raw';
 import { h } from './ui.js';
 import { makeT } from './i18n.js';
 
@@ -19,40 +20,62 @@ const t = makeT({
 
 const RELEASES_URL = 'https://github.com/linogaliana/CK3-history-extractor/releases/tag/';
 
-// Page key -> first release containing the page. A page missing from the table is shown as "in development":
-// when a release is minted, add the keys of its new pages with that version (see docs/developers.md).
-const PAGE_RELEASES = {
-  '': 'v0.0.1',
-  search: 'v0.0.1',
-  guerres: 'v0.1.0',
-  'ck3/guerre': 'v0.1.0',
-  installation: 'v0.1.4',
-  parameters: 'v0.1.1',
-  etats: 'v0.1.0',
-  etat: 'v0.1.0',
-  dynastie: 'v0.1.0',
-  lineage: 'v0.0.1',
-  character: 'v0.0.1',
-  title: 'v0.0.1',
-  dynasty: 'v0.0.1',
-  'dynasty/tree': 'v0.0.1',
-  house: 'v0.0.1',
-  map: 'v0.0.1',
-  chronicle: 'v0.0.1',
-  'eu4/': 'v0.1.0',
-  'eu4/countries': 'v0.1.0',
-  'eu4/country': 'v0.1.0',
-  'eu4/province': 'v0.1.0',
-  'eu4/wars': 'v0.1.0',
-  'eu4/war': 'v0.1.0',
-  'eu4/map': 'v0.1.0',
-  'eu4/diplomatie': 'v0.1.0',
-  'eu4/classements': 'v0.1.0',
-  'eu4/chronique': 'v0.1.1',
-  'eu4/ruler': 'v0.1.4',
-};
+// Remove a trailing comment: a '#' outside quotes starts it.
+function stripComment(line) {
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === '#') {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
 
-// Page key of decoded hash segments, as used in PAGE_RELEASES.
+// Parses front/releases.yaml (subset: version lines at column 0, '  - key' items) into a Map from page key to the
+// first release containing the page. Malformed lines are ignored with a warning. When a key is listed twice, the
+// first (oldest) version wins.
+export function parseReleases(text) {
+  const releases = new Map();
+  let version = null;
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = stripComment(raw).trimEnd();
+    if (line.trim() === '') return;
+    const where = `releases.yaml line ${index + 1}`;
+    if (/^\S/.test(line)) {
+      const match = /^(\S+):$/.exec(line);
+      if (match) {
+        version = match[1];
+      } else {
+        version = null;
+        console.warn(`${where}: malformed version line, ignored: ${line}`);
+      }
+      return;
+    }
+    const item = /^ {2}- (.*)$/.exec(line);
+    if (!item) {
+      console.warn(`${where}: malformed line, ignored: ${line}`);
+      return;
+    }
+    if (version === null) {
+      console.warn(`${where}: page key outside of a version, ignored: ${line}`);
+      return;
+    }
+    const value = item[1].trim();
+    const quoted = /^(['"])(.*)\1$/.exec(value);
+    const key = quoted ? quoted[2] : value;
+    if (!releases.has(key)) releases.set(key, version);
+  });
+  return releases;
+}
+
+const pageReleases = parseReleases(releasesYaml);
+
+// Page key of decoded hash segments, as used as keys in releases.yaml.
 export function pageKey(segs) {
   if (segs.length === 0) return '';
   const [kind, ...rest] = segs;
@@ -64,7 +87,7 @@ export function pageKey(segs) {
 
 // Badge for the page of these segments: the release that added it (a link to its GitHub page), or "in development".
 export function releaseBadge(segs) {
-  const version = PAGE_RELEASES[pageKey(segs)];
+  const version = pageReleases.get(pageKey(segs));
   if (!version) {
     return h(
       'span',

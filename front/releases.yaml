@@ -1,0 +1,49 @@
+# Release in which each page of the site first appeared. The demo shows it as a badge next to the page title.
+#
+# A page missing from this file shows "In development" on the demo.
+# Before tagging a release, add the keys of its new pages under the new version.
+#
+# A key is the first segment of the page's hash route (e.g. #/lineage -> lineage). EU4 pages are 'eu4/<segment>'
+# (e.g. #/eu4/wars -> 'eu4/wars'). The home page is '' (empty key).
+#
+# Subset of YAML read by front/src/core/releases.js: one block per version, oldest first, each a list of page keys.
+# Comments start with '#' on their own line or after a value; keep the two-space indentation of the list items.
+
+v0.0.1:
+  - ''          # home
+  - search
+  - lineage
+  - character
+  - title
+  - dynasty
+  - dynasty/tree
+  - house
+  - map
+  - chronicle
+v0.1.0:
+  - guerres
+  - ck3/guerre
+  - etats
+  - etat
+  - dynastie
+  - 'eu4/'
+  - eu4/countries
+  - eu4/country
+  - eu4/province
+  - eu4/wars
+  - eu4/war
+  - eu4/map
+  - eu4/diplomatie
+  - eu4/classements
+v0.1.1:
+  - parameters
+  - eu4/chronique
+v0.1.4:
+  - installation
+  - eu4/ruler
+v0.1.5:
+  - accolades
+  - accolade
+  - epidemics
+  - epidemic
+  - eu4/saint-empire
