@@ -1,7 +1,7 @@
 import '../eu4.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, ckDate, ckYear, article, section, infobox, wikitable } from '../../core/ui.js';
-import { DATE_KEY, coalesceSql } from '../sql.js';
+import { DATE_KEY, coalesceSql, columnsOf } from '../sql.js';
 import { countryWithFlag } from '../links.js';
 import { num, muted, TAGLINE } from '../format.js';
 import { loadBattles, battlesTable } from '../shared.js';
@@ -121,18 +121,23 @@ function ownerHistory(id) {
 }
 
 // Events of the province: undated rows first, then in date order.
-function provinceHistory(id) {
+// value_name is absent when the extraction had no localisation files: it is then read as NULL.
+async function provinceHistory(id) {
+  const columns = await columnsOf('eu4_province_history');
+  const valueName = columns.has('value_name') ? 'value_name' : 'NULL AS value_name';
   return query(
-    `SELECT "date", kind, value, value_name FROM eu4_province_history ` +
+    `SELECT "date", kind, value, ${valueName} FROM eu4_province_history ` +
       `WHERE province_id = ${id} ` +
       `ORDER BY CASE WHEN "date" IS NULL THEN 0 ELSE 1 END, ${DATE_KEY('"date"')}`,
   );
 }
 
-// People born in the province, by appearance date.
-function advisorsOf(id) {
+// People born in the province, by appearance date. type_name is absent without localisation: read as NULL.
+async function advisorsOf(id) {
+  const columns = await columnsOf('eu4_advisors');
+  const typeName = columns.has('type_name') ? 'type_name' : 'NULL AS type_name';
   return query(
-    `SELECT name, type, type_name, skill, "date", death_date FROM eu4_advisors ` +
+    `SELECT name, type, ${typeName}, skill, "date", death_date FROM eu4_advisors ` +
       `WHERE province_id = ${id} ORDER BY ${DATE_KEY('"date"')} NULLS LAST, name`,
   );
 }
