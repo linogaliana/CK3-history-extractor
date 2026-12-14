@@ -6,6 +6,7 @@ import { h, ckDate, ckYear, article, section, infobox, wikitable } from '../../c
 import { countryWithFlag } from '../links.js';
 import { muted, TAGLINE } from '../format.js';
 import { rulerLink, rulerName } from '../shared.js';
+import { columnsOf } from '../sql.js';
 import { makeT, fmtNum } from '../../core/i18n.js';
 
 const t = makeT({
@@ -72,6 +73,32 @@ function optional(promise) {
   });
 }
 
+// Column as is when the extraction wrote it, otherwise NULL (an all-null or empty column is not written).
+const colOr = (columns, name) => (columns.has(name) ? name : `NULL AS ${name}`);
+
+// The single-row HRE table; its optional columns (electors, ...) are read as NULL when absent.
+async function hreRowQuery() {
+  const columns = await columnsOf('eu4_hre');
+  return query(
+    `SELECT emperor, ${colOr(columns, 'imperial_influence')}, ${colOr(columns, 'electors')}, ` +
+      `${colOr(columns, 'hre_inheritable')}, ${colOr(columns, 'allows_female_emperor')} FROM eu4_hre LIMIT 1`,
+  );
+}
+
+// Emperors in order. monarch_id may be absent: the ruler join then matches nothing.
+async function emperorRowsQuery() {
+  const columns = await columnsOf('eu4_hre_emperors');
+  const hasMonarch = columns.has('monarch_id');
+  return query(
+    'SELECT e.position, e."date", e.country, ' +
+      (hasMonarch ? 'e.monarch_id' : 'NULL AS monarch_id') +
+      ', r.id AS ruler_id, r.name, r.monarch_name ' +
+      'FROM eu4_hre_emperors e ' +
+      `LEFT JOIN (SELECT DISTINCT ON (id) id, name, monarch_name FROM eu4_rulers) r ON ${hasMonarch ? 'r.id = e.monarch_id' : 'FALSE'} ` +
+      'ORDER BY e.position',
+  );
+}
+
 // Joins nodes with a separator text between them.
 function joinNodes(nodes, sep = ', ') {
   return nodes.flatMap((node, i) => (i === 0 ? [node] : [sep, node]));
@@ -84,15 +111,8 @@ export async function render(container) {
   document.title = `${t('title')} — Chronique`;
 
   const [hreRows, emperorRows, countries, meta] = await Promise.all([
-    optional(query('SELECT emperor, imperial_influence, electors, hre_inheritable, allows_female_emperor FROM eu4_hre LIMIT 1')),
-    optional(
-      query(
-        'SELECT e.position, e."date", e.country, e.monarch_id, r.id AS ruler_id, r.name, r.monarch_name ' +
-          'FROM eu4_hre_emperors e ' +
-          'LEFT JOIN (SELECT DISTINCT ON (id) id, name, monarch_name FROM eu4_rulers) r ON r.id = e.monarch_id ' +
-          'ORDER BY e.position',
-      ),
-    ),
+    optional(hreRowQuery()),
+    optional(emperorRowsQuery()),
     optional(query('SELECT tag, name, map_color FROM eu4_countries')),
     optional(query('SELECT "date" AS game_date FROM eu4_meta LIMIT 1')),
   ]);
