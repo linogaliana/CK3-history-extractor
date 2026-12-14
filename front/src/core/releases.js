@@ -19,7 +19,8 @@ const t = makeT({
 
 const RELEASES_URL = 'https://github.com/linogaliana/CK3-history-extractor/releases/tag/';
 
-// A page missing from the table is shown as "in development"; when a release is minted, add the keys of the new pages with that version (see docs/developers.md). The new pages accolades, accolade, epidemics, epidemic, eu4/saint-empire are deliberately absent.
+// Page key -> first release containing the page. A page missing from the table is shown as "in development":
+// when a release is minted, add the keys of its new pages with that version (see docs/developers.md).
 const PAGE_RELEASES = {
   '': 'v0.0.1',
   search: 'v0.0.1',
