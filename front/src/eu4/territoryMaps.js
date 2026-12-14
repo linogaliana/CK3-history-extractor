@@ -67,7 +67,7 @@ const HRE_FALLBACK = parseHex('#c8a400');
 const WHITE = [0xff, 0xff, 0xff];
 const WASH_SHARE = 0.7;
 // Highlighted renders kept per snapshot map (oldest dropped first).
-const HIGHLIGHT_CACHE = 6;
+const HIGHLIGHT_CACHE = 2;
 
 // Computation per country tag, shared by territorySection and territoryStats. A failed computation is dropped.
 const cache = new Map();
