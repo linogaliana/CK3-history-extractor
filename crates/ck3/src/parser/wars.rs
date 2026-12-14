@@ -8,6 +8,8 @@ use std::str::FromStr;
 
 use serde::Serialize;
 
+use crate::display::Localizer;
+
 use super::{GameObjectArray, GameObjectMap, SaveFileObject, SaveFileValue};
 
 /// The value the save uses for "no entity" (4294967295 = u32::MAX).
@@ -81,7 +83,7 @@ pub struct ActiveWars {
 }
 
 /// The raw text of a scalar key, None if the key is missing or holds an object.
-fn scalar<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a str> {
+pub(super) fn scalar<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a str> {
     match map.get(key)? {
         SaveFileValue::String(s) => Some(s.as_str()),
         _ => None,
@@ -89,17 +91,17 @@ fn scalar<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a str> {
 }
 
 /// An integer key, None if it is missing or not an integer.
-fn int(map: &GameObjectMap, key: &str) -> Option<i64> {
+pub(super) fn int(map: &GameObjectMap, key: &str) -> Option<i64> {
     scalar(map, key)?.parse::<i64>().ok()
 }
 
 /// An entity id key, None if it is missing, malformed or the "none" sentinel.
-fn entity(map: &GameObjectMap, key: &str) -> Option<i64> {
+pub(super) fn entity(map: &GameObjectMap, key: &str) -> Option<i64> {
     int(map, key).filter(|id| *id != NONE_ID)
 }
 
 /// A float key, None if it is missing or not a number.
-fn float(map: &GameObjectMap, key: &str) -> Option<f64> {
+pub(super) fn float(map: &GameObjectMap, key: &str) -> Option<f64> {
     scalar(map, key)?.parse::<f64>().ok()
 }
 
@@ -113,7 +115,7 @@ fn boolean(map: &GameObjectMap, key: &str) -> Option<bool> {
 }
 
 /// The object under a key, None if it is missing or not a map.
-fn sub_map<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectMap> {
+pub(super) fn sub_map<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectMap> {
     match map.get(key)? {
         SaveFileValue::Object(SaveFileObject::Map(m)) => Some(m),
         _ => None,
@@ -121,7 +123,7 @@ fn sub_map<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectMap> {
 }
 
 /// The array under a key, None if it is missing or not an array.
-fn sub_array<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectArray> {
+pub(super) fn sub_array<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectArray> {
     match map.get(key)? {
         SaveFileValue::Object(SaveFileObject::Array(a)) => Some(a),
         _ => None,
@@ -130,7 +132,7 @@ fn sub_array<'a>(map: &'a GameObjectMap, key: &str) -> Option<&'a GameObjectArra
 
 /// The scalar elements of the array under a key parsed as `T`, skipping the ones that do not parse.
 /// Missing arrays give an empty list.
-fn array_of<T: FromStr>(map: &GameObjectMap, key: &str) -> Vec<T> {
+pub(super) fn array_of<T: FromStr>(map: &GameObjectMap, key: &str) -> Vec<T> {
     match sub_array(map, key) {
         Some(array) => array
             .into_iter()
@@ -141,6 +143,31 @@ fn array_of<T: FromStr>(map: &GameObjectMap, key: &str) -> Vec<T> {
             .collect(),
         None => Vec::new(),
     }
+}
+
+/// The entries of a map keyed by an integer id (such as `database`), sorted by id. Entries whose
+/// key is not an integer or whose value is not a map (such as the bare `none` the save writes) are
+/// skipped.
+pub(super) fn id_entries(map: &GameObjectMap) -> Vec<(i64, &GameObjectMap)> {
+    let mut entries: Vec<(i64, &GameObjectMap)> = map
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let id = key.parse::<i64>().ok()?;
+            match value {
+                SaveFileValue::Object(SaveFileObject::Map(m)) => Some((id, m)),
+                _ => None,
+            }
+        })
+        .collect();
+    entries.sort_by_key(|(id, _)| *id);
+    entries
+}
+
+/// The localised text of the first of `keys` the localizer knows, None if it knows none of them.
+/// Unknown keys are not looked up with [Localizer::localize], so no demangled fallback is produced.
+pub(super) fn first_localized(keys: &[String], localization: &mut Localizer) -> Option<String> {
+    let known = keys.iter().find(|key| localization.has(key.as_str()))?;
+    Some(localization.localize(known.as_str()).as_str().to_owned())
 }
 
 /// Removes the localisation markup from a war name. The save delimits it with U+0015: `\u{15}`

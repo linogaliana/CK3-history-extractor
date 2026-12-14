@@ -9,6 +9,12 @@ pub use game_state::GameState;
 /// A submodule that reads the active wars of the `wars` section into flat row tables.
 mod wars;
 
+/// A submodule that reads the knight distinctions of the `accolades` section into flat row tables.
+mod accolades;
+
+/// A submodule that reads the epidemics of the `epidemics` section into flat row tables.
+mod epidemics;
+
 use super::{
     structures::{FromGameObject, Player},
     tolerance,
@@ -271,6 +277,14 @@ pub fn process_section(i: &mut Section, game_state: &mut GameState, players: &mu
         "wars" => {
             let r = i.parse().unwrap();
             game_state.add_active_wars(wars::parse_active_wars(r.as_map()));
+        }
+        "accolades" => {
+            let r = i.parse().unwrap();
+            game_state.add_accolades(accolades::parse_accolades(r.as_map()));
+        }
+        "epidemics" => {
+            let r = i.parse().unwrap();
+            game_state.add_epidemics(epidemics::parse_epidemics(r.as_map()));
         }
         "council_task_manager" => {
             let r = i.parse().unwrap();
