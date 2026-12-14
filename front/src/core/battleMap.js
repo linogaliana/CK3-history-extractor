@@ -25,6 +25,11 @@ const t = makeT({
     legend_defender_win: 'Victoire défensive',
     legend_unknown: 'Issue inconnue',
     legend_size: 'Taille : pertes',
+    peace_hint: 'Molette : zoom. Glisser : déplacement. Flèches : déplacement, + et − : zoom.',
+    peace_label: 'Carte du traité de paix. Flèches : déplacement ; plus et moins : zoom.',
+    peace_line: '{name} : {count}',
+    peace_count_one: '1 province',
+    peace_count_many: '{count} provinces',
   },
   en: {
     hint: 'Mouse wheel: zoom. Drag: pan. Arrow keys: pan; + and −: zoom. Hover: details. Click a marker: select the battle.',
@@ -47,6 +52,11 @@ const t = makeT({
     legend_defender_win: 'Defender victory',
     legend_unknown: 'Unknown outcome',
     legend_size: 'Size: losses',
+    peace_hint: 'Mouse wheel: zoom. Drag: pan. Arrow keys: pan; + and −: zoom.',
+    peace_label: 'Peace treaty map. Arrow keys: pan; plus and minus: zoom.',
+    peace_line: '{name}: {count}',
+    peace_count_one: '1 province',
+    peace_count_many: '{count} provinces',
   },
 });
 
@@ -93,6 +103,11 @@ function parseHex(hex) {
 
 function rgbOf(hex) {
   return parseHex(hex);
+}
+
+// '#rrggbb' (or 'rrggbb') as a CSS colour, null when not a valid colour.
+function cssHex(hex) {
+  return parseHex(hex) ? `#${String(hex).trim().replace(/^#/, '')}` : null;
 }
 
 // Colour `tint` laid over `base` with the given alpha.
@@ -225,24 +240,19 @@ async function sideOfProvinces(game, sets) {
 
 // ---------- Base layer ----------
 
-// Full-size raster of the provinces: land by side (blue, orange tints or grey), water very light, province borders.
-function composeBase(model, sideOf) {
+// Full-size raster of the provinces: land coloured by colorOf(id) (an [r, g, b] per land province, called once per
+// province, not per pixel), water very light, province borders.
+function composeBase(model, colorOf) {
   const { W, H, ids, provinces } = model;
   const lut8 = new Uint8Array(N * 4);
   const lut32 = new Uint32Array(lut8.buffer);
   const water = rgbOf(WATER);
-  const land = rgbOf(LAND);
-  const bySide = [
-    land,
-    mix(land, rgbOf(ATTACKER), TINT_ALPHA),
-    mix(land, rgbOf(DEFENDER), TINT_ALPHA),
-  ];
   const isLand = new Uint8Array(N);
   for (let id = 0; id < N; id++) writeRgb(lut8, id, water);
   for (const [id, p] of provinces) {
     if (p.kind === 'land') {
       isLand[id] = 1;
-      writeRgb(lut8, id, bySide[sideOf[id]]);
+      writeRgb(lut8, id, colorOf(id));
     } else {
       writeRgb(lut8, id, water);
     }
@@ -340,6 +350,19 @@ function unavailable(game) {
   return h('p', { class: 'muted battle-map-unavailable' }, t('unavailable', { script }));
 }
 
+// Legend of the peace map: one swatch per receiving country, with its number of provinces.
+function buildPeaceLegend(groups) {
+  const swatch = (color) => h('span', { class: 'battle-map-swatch', style: `background:${color}` });
+  return h(
+    'ul',
+    { class: 'battle-map-legend' },
+    groups.map((g) => {
+      const count = g.count === 1 ? t('peace_count_one') : t('peace_count_many', { count: fmtNum(g.count) });
+      return h('li', null, swatch(g.color), t('peace_line', { name: g.name, count }));
+    }),
+  );
+}
+
 function buildLegend() {
   const swatch = (color) => h('span', { class: 'battle-map-swatch', style: `background:${color}` });
   const dot = (color) => h('span', { class: 'battle-map-dot', style: `background:${color}` });
@@ -357,7 +380,37 @@ function buildLegend() {
 
 // ---------- Figure ----------
 
-function buildFigure({ base, W, H, markers }) {
+// Corners of the box around a list of { x, y } points.
+function boundingBox(points) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of points) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x0, y0, x1, y1 };
+}
+
+// Optional: focus (province ids) frames the initial view when there are no markers; provinces is the id -> centroid map.
+// legend, hint and label replace the battle texts (the peace map).
+function buildFigure({
+  base,
+  W,
+  H,
+  markers,
+  focus = [],
+  provinces = null,
+  legend = null,
+  hint = null,
+  label = null,
+}) {
+  const focusPoints = (provinces ? focus : [])
+    .map((id) => provinces.get(Number(id)))
+    .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
   const state = {
     cw: 0,
     ch: 0,
@@ -374,7 +427,7 @@ function buildFigure({ base, W, H, markers }) {
   const canvas = h('canvas', {
     class: 'battle-map-canvas',
     tabindex: '0',
-    'aria-label': t('canvas_label'),
+    'aria-label': label ?? t('canvas_label'),
   });
   const ctx = canvas.getContext('2d');
   const tooltip = h('div', { class: 'battle-map-tooltip is-hidden', role: 'tooltip' });
@@ -406,8 +459,8 @@ function buildFigure({ base, W, H, markers }) {
     { class: 'battle-map' },
     toolbar,
     viewport,
-    buildLegend(),
-    h('p', { class: 'battle-map-hint muted' }, t('hint')),
+    legend ?? buildLegend(),
+    h('p', { class: 'battle-map-hint muted' }, hint ?? t('hint')),
   );
 
   // Map pixel -> canvas CSS pixel, and back.
@@ -441,24 +494,16 @@ function buildFigure({ base, W, H, markers }) {
     zoomAt(state.cw / 2, state.ch / 2, factor);
   }
 
-  // Initial view: the battles' bounding box, with a margin, fitted in the canvas.
+  // Initial view: the bounding box of the markers (or of the focus provinces), with a margin, fitted in the canvas.
   function fitView() {
     state.fitted = true;
-    if (markers.length === 0) {
+    const points = markers.length ? markers : focusPoints;
+    if (points.length === 0) {
       state.scale = state.kmin;
       state.cx = W / 2;
       state.cy = H / 2;
     } else {
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      for (const m of markers) {
-        x0 = Math.min(x0, m.x);
-        y0 = Math.min(y0, m.y);
-        x1 = Math.max(x1, m.x);
-        y1 = Math.max(y1, m.y);
-      }
+      const { x0, y0, x1, y1 } = boundingBox(points);
       const bw = Math.max(x1 - x0, MIN_BOX) * (1 + 2 * MARGIN);
       const bh = Math.max(y1 - y0, MIN_BOX) * (1 + 2 * MARGIN);
       state.scale = Math.min(state.cw / bw, state.ch / bh);
@@ -702,7 +747,57 @@ export async function battleMap(game, battles, sides) {
   }
   const sets = { attackers: keySet(sides?.attackers), defenders: keySet(sides?.defenders) };
   const sideOf = await sideOfProvinces(game, sets);
-  const base = composeBase(model, sideOf);
+  const bySide = [
+    rgbOf(LAND),
+    mix(rgbOf(LAND), rgbOf(ATTACKER), TINT_ALPHA),
+    mix(rgbOf(LAND), rgbOf(DEFENDER), TINT_ALPHA),
+  ];
+  const base = composeBase(model, (id) => bySide[sideOf[id]]);
   const markers = buildMarkers(Array.isArray(battles) ? battles : [], model.provinces);
   return buildFigure({ base, W: model.W, H: model.H, markers });
+}
+
+/**
+ * Peace map: the provinces that changed hands at the peace, filled with the colour of the receiving country (attacker
+ * colour when unknown), the other land in grey. transfers: [{ province, toTag, toName, toColor ('#rrggbb' or null),
+ * fromName, date }]. No markers: the view is framed on the transferred provinces. Returns a <figure>, null when there
+ * is no transfer, or a muted <p> when the map assets are missing.
+ */
+export async function peaceMap(game, transfers) {
+  const list = Array.isArray(transfers) ? transfers : [];
+  if (list.length === 0) return null;
+  let model;
+  try {
+    model = await loadAssets(game);
+  } catch (error) {
+    console.error(error);
+    return unavailable(game);
+  }
+  const attacker = rgbOf(ATTACKER);
+  const colourOf = new Map();
+  const groups = new Map();
+  for (const tr of list) {
+    const id = Number(tr?.province);
+    if (!(id > 0 && id < N)) continue;
+    const key = String(tr.toTag ?? tr.toName ?? '');
+    colourOf.set(id, parseHex(tr.toColor) ?? attacker);
+    if (!groups.has(key)) {
+      groups.set(key, { name: tr.toName || tr.toTag || '', color: cssHex(tr.toColor) ?? ATTACKER, count: 0 });
+    }
+    groups.get(key).count += 1;
+  }
+  const land = rgbOf(LAND);
+  const base = composeBase(model, (id) => colourOf.get(id) ?? land);
+  const legend = buildPeaceLegend([...groups.values()].sort((a, b) => b.count - a.count));
+  return buildFigure({
+    base,
+    W: model.W,
+    H: model.H,
+    markers: [],
+    focus: [...colourOf.keys()],
+    provinces: model.provinces,
+    legend,
+    hint: t('peace_hint'),
+    label: t('peace_label'),
+  });
 }

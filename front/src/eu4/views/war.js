@@ -1,7 +1,7 @@
 import '../eu4.css';
 import { query, sqlId } from '../../core/db.js';
 import { h, ckDate, article, section, subsection, infobox, loading } from '../../core/ui.js';
-import { battleMap } from '../../core/battleMap.js';
+import { battleMap, peaceMap } from '../../core/battleMap.js';
 import { DATE_KEY, columnsOf } from '../sql.js';
 import { countryWithFlag, provinceLink } from '../links.js';
 import { num, outcomeText, muted, TAGLINE } from '../format.js';
@@ -34,7 +34,7 @@ const t = makeT({
     noBattle: 'Aucune bataille enregistrée.',
     subtitle: 'Guerre',
     startedOn: ' a débuté le {date}.',
-    battleMap: 'Carte des batailles',
+    map: 'Carte',
     participants: 'Participants',
     battles: 'Batailles',
     peaceTreaty: 'Traité de paix',
@@ -82,7 +82,7 @@ const t = makeT({
     noBattle: 'No battle recorded.',
     subtitle: 'War',
     startedOn: ' began on {date}.',
-    battleMap: 'Battle map',
+    map: 'Map',
     participants: 'Participants',
     battles: 'Battles',
     peaceTreaty: 'Peace treaty',
@@ -427,9 +427,63 @@ export async function render(container, params) {
     });
   }
 
-  // The map loads its assets asynchronously: the slot shows a placeholder until the figure is ready.
-  // A click on a battle on the map scrolls to its row and highlights it (the event bubbles to the slot).
-  const mapSlot = h('div', { class: 'war-battle-map' }, loading());
+  // Province transfers of the peace: one entry per province that changed hands.
+  const transfers = showPeace
+    ? terms
+        .filter((r) => r.kind === 'province' && r.province_id !== null && r.province_id !== undefined)
+        .map((r) => ({
+          province: r.province_id,
+          toTag: r.second_tag,
+          toName: r.second_name || r.second_tag,
+          toColor: r.second_color ?? null,
+          fromName: r.first_name || r.first_tag,
+          date: r.date,
+        }))
+    : [];
+
+  // The map section: the battle map and the peace map, one at a time. Each map is built on its first display and kept.
+  // The loading placeholder shows until the figure is ready. A click on a battle on the battle map scrolls to its row
+  // and highlights it (the event bubbles to the slot).
+  const body = h('div', { class: 'war-map-body' }, loading());
+  const sides = {
+    attackers: new Set(attackers.map((p) => p.tag)),
+    defenders: new Set(defenders.map((p) => p.tag)),
+  };
+  const builders = {
+    battles: () => battleMap('eu4', mapBattles(battles), sides),
+    peace: () => peaceMap('eu4', transfers),
+  };
+  const labels = { battles: t('battles'), peace: t('peaceTreaty') };
+  const available = [battles.length ? 'battles' : null, transfers.length ? 'peace' : null].filter(Boolean);
+  const built = new Map();
+  const tabButtons = new Map();
+  let active = null;
+  const showMap = (name) => {
+    active = name;
+    for (const [key, button] of tabButtons) button.setAttribute('aria-selected', String(key === name));
+    if (!built.has(name)) built.set(name, builders[name]());
+    built.get(name).then((node) => {
+      if (active === name) body.replaceChildren(node);
+    });
+  };
+  // The switch only when both maps are available.
+  const tabs =
+    available.length > 1
+      ? h(
+          'div',
+          { class: 'map-tabs', role: 'tablist', 'aria-label': t('map') },
+          available.map((name) => {
+            const button = h(
+              'button',
+              { type: 'button', class: 'map-tab', role: 'tab', 'aria-selected': 'false', onclick: () => showMap(name) },
+              labels[name],
+            );
+            tabButtons.set(name, button);
+            return button;
+          }),
+        )
+      : null;
+  const mapSlot = h('div', { class: 'war-battle-map' }, tabs, body);
   mapSlot.addEventListener('battle-select', (event) => {
     const row = battlesNode.querySelector(`tbody tr[data-index="${Number(event.detail)}"]`);
     if (!row) return;
@@ -439,13 +493,7 @@ export async function render(container, params) {
       row.style.background = '';
     }, FLASH_MS);
   });
-  if (battles.length) {
-    const sides = {
-      attackers: new Set(attackers.map((p) => p.tag)),
-      defenders: new Set(defenders.map((p) => p.tag)),
-    };
-    battleMap('eu4', mapBattles(battles), sides).then((node) => mapSlot.replaceChildren(node));
-  }
+  if (available.length) showMap(available[0]);
 
   container.append(
     article(
@@ -455,7 +503,7 @@ export async function render(container, params) {
         infobox: infobox(name, infoRows, { subtitle: t('subtitle') }),
         lead: h('p', null, h('b', null, name), w.start_date ? t('startedOn', { date: ckDate(w.start_date) }) : '.'),
       },
-      battles.length ? section(t('battleMap'), mapSlot) : null,
+      available.length ? section(t('map'), mapSlot) : null,
       showPeace ? section(t('peaceTreaty'), peaceSection(w, parts, terms)) : null,
       section(t('participants'), participantsTable(w, parts)),
       section(t('battles'), battlesNode),
