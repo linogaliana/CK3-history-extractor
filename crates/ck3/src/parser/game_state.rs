@@ -7,6 +7,8 @@ use super::{
         },
         types::{HashMap, HashMapIter, RefOrRaw, Shared, Wrapper, WrapperMut},
     },
+    accolades::{self, AccoladeHolderRow, AccoladeRow, Accolades},
+    epidemics::{self, EpidemicProvinceRow, EpidemicRow, Epidemics},
     game_object::{GameId, GameObjectMap, GameString},
     wars::{ActiveWarBattleRow, ActiveWarParticipantRow, ActiveWarRow, ActiveWars},
 };
@@ -97,6 +99,18 @@ pub struct GameState {
     /// One row per battle of an active war, exported as active_war_battles.parquet
     #[serde(skip)]
     active_war_battles: Vec<ActiveWarBattleRow>,
+    /// One row per knight distinction, exported as accolades.parquet
+    #[serde(skip)]
+    accolades: Vec<AccoladeRow>,
+    /// One row per history entry of a knight distinction, exported as accolade_holders.parquet
+    #[serde(skip)]
+    accolade_holders: Vec<AccoladeHolderRow>,
+    /// One row per epidemic, exported as epidemics.parquet
+    #[serde(skip)]
+    epidemics: Vec<EpidemicRow>,
+    /// One row per province hit by an epidemic, exported as epidemic_provinces.parquet
+    #[serde(skip)]
+    epidemic_provinces: Vec<EpidemicProvinceRow>,
     /// Council task id->(task type key, owner character id) from the save's council_task_manager, not part of the extract
     #[serde(skip)]
     council_tasks: HashMap<GameId, (GameString, GameId)>,
@@ -130,6 +144,10 @@ impl GameState {
             active_wars: Vec::new(),
             active_war_participants: Vec::new(),
             active_war_battles: Vec::new(),
+            accolades: Vec::new(),
+            accolade_holders: Vec::new(),
+            epidemics: Vec::new(),
+            epidemic_provinces: Vec::new(),
             council_tasks: HashMap::default(),
             council_positions: HashMap::default(),
         }
@@ -170,6 +188,18 @@ impl GameState {
         self.active_wars.extend(wars.wars);
         self.active_war_participants.extend(wars.participants);
         self.active_war_battles.extend(wars.battles);
+    }
+
+    /// Adds the knight distinctions read from the save's accolades section
+    pub fn add_accolades(&mut self, data: Accolades) {
+        self.accolades.extend(data.accolades);
+        self.accolade_holders.extend(data.holders);
+    }
+
+    /// Adds the epidemics read from the save's epidemics section
+    pub fn add_epidemics(&mut self, data: Epidemics) {
+        self.epidemics.extend(data.epidemics);
+        self.epidemic_provinces.extend(data.provinces);
     }
 
     /// Adds house definitions read from the game files (house key -> (prefix loc key, name loc key))
@@ -531,6 +561,30 @@ impl GameState {
             .map(serde_json::to_value)
             .collect::<Result<Vec<Value>, _>>()?;
         write_table(&dir.join("active_war_battles.parquet"), active_war_battles)?;
+        let accolade_rows = self
+            .accolades
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("accolades.parquet"), accolade_rows)?;
+        let accolade_holder_rows = self
+            .accolade_holders
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("accolade_holders.parquet"), accolade_holder_rows)?;
+        let epidemic_rows = self
+            .epidemics
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("epidemics.parquet"), epidemic_rows)?;
+        let epidemic_province_rows = self
+            .epidemic_provinces
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<Result<Vec<Value>, _>>()?;
+        write_table(&dir.join("epidemic_provinces.parquet"), epidemic_province_rows)?;
         // one row per province known from the save or from the game files, barony_id is the title whose key is the barony key
         let title_ids: HashMap<String, GameId> = self
             .titles
@@ -593,6 +647,8 @@ impl GameState {
 
 impl Localizable for GameState {
     fn localize(&mut self, localization: &mut Localizer) {
+        accolades::localize_accolades(&mut self.accolades, localization);
+        epidemics::localize_epidemics(&mut self.epidemics, localization);
         for (_, character) in &mut self.characters {
             character.get_internal_mut().localize(localization);
         }
