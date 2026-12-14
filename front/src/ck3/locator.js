@@ -209,10 +209,12 @@ function highlight(data, titleId) {
 }
 
 // 0: no border; 1: border between two counties; 2: border between two colour groups (a highlighted county on one side only).
-function edgeKind(county, grp, a, b) {
+// `soft` marks the palette groups of province fills (heatmaps): between two of them the border stays a county border.
+function edgeKind(county, grp, a, b, soft) {
   const cb = county[b];
   if (cb < 0 || cb === county[a]) return 0;
-  return grp[a] !== grp[b] ? 2 : 1;
+  if (grp[a] === grp[b]) return 1;
+  return soft && soft.has(grp[a]) && soft.has(grp[b]) ? 1 : 2;
 }
 
 // Source rectangle in raster pixels: the box padded on each side, at least MIN_W x MIN_H, 4:3, inside the raster.
@@ -300,8 +302,8 @@ function renderCrop(data, grp, palette, rect, outW, outH) {
 
       let edge = 0;
       if (cls[id] !== WATER && county[id] >= 0) {
-        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + 1]));
-        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + outW]));
+        if (x + 1 < outW) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + 1], palette.soft));
+        if (y + 1 < outH) edge = Math.max(edge, edgeKind(county, grp, id, sid[i + outW], palette.soft));
       }
       // County outlines only when zoomed in enough; otherwise they turn the map into noise.
       if (edge === 1 && countyEdges) rgb = COL_EDGE;
@@ -406,6 +408,7 @@ function countyGroups(data, counties, extra, provinces) {
     const k = index.get(data.county[id]);
     if (k) grp[id] = k;
   }
+  const soft = new Set();
   for (const [p, hex] of provinces ?? []) {
     const id = Number(p);
     const rgb = parseHex(hex);
@@ -415,7 +418,10 @@ function countyGroups(data, counties, extra, provinces) {
       paletteOf.set(hex, palette.length - 1);
     }
     grp[id] = paletteOf.get(hex);
+    soft.add(grp[id]);
   }
+  // Read by renderCrop through edgeKind: no dark border between two province fills.
+  palette.soft = soft;
   return { grp, palette };
 }
 
