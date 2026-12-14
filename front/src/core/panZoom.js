@@ -39,11 +39,14 @@ export function createSyncGroup() {
 
 // Canvas showing the view `initial` (source pixels, default: the whole source) of `source`, an offscreen canvas.
 // Returns the wrapper element (div.pz-map) holding the canvas, its controls and the wheel hint.
-// opts: { initial: {x, y, w, h}, width (CSS pixels), alt, sync (group from createSyncGroup, or null) }.
+// opts: { initial: {x, y, w, h}, width (CSS pixels), alt, sync (group from createSyncGroup, or null),
+//         onHover (called with { x, y } in source pixels as the pointer moves, or null when it leaves or a drag starts) }.
 // Every change of view is passed to the other members of `sync`, which repaint without passing it on.
+// wrap.setSource(canvas) draws another offscreen canvas of the same size in place of the current one.
 export function panZoomCanvas(source, opts = {}) {
-  const { width = DEFAULT_WIDTH, alt = '', sync = null } = opts;
+  const { width = DEFAULT_WIDTH, alt = '', sync = null, onHover = null } = opts;
   const initial = { ...(opts.initial ?? { x: 0, y: 0, w: source.width, h: source.height }) };
+  // The source can be swapped (setSource); the view and the sizes above stay valid for a canvas of the same size.
   const aspect = initial.w / initial.h;
   // Whole source at most, and the view height must fit too.
   const maxW = Math.min(source.width, source.height * aspect);
@@ -61,6 +64,8 @@ export function panZoomCanvas(source, opts = {}) {
   let frame = 0;
   let drag = null;
   let hintTimer = 0;
+  let hoverFrame = 0;
+  let hoverPoint = null;
 
   // Keeps the view inside the source, at the fixed aspect and within the zoom limits.
   function clampView(v) {
@@ -76,6 +81,24 @@ export function panZoomCanvas(source, opts = {}) {
     ctx.imageSmoothingEnabled = !(view.w < canvas.width);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(source, view.x, view.y, view.w, view.h, 0, 0, canvas.width, canvas.height);
+  }
+
+  // Hover: at most one call per animation frame, with the last pending point. A null point is sent at once.
+  function sendHover() {
+    hoverFrame = 0;
+    if (onHover) onHover(hoverPoint);
+  }
+  function hover(point) {
+    if (!onHover) return;
+    if (point) {
+      hoverPoint = point;
+      if (!hoverFrame) hoverFrame = requestAnimationFrame(sendHover);
+      return;
+    }
+    cancelAnimationFrame(hoverFrame);
+    hoverFrame = 0;
+    hoverPoint = null;
+    onHover(null);
   }
 
   // At most one repaint per animation frame.
@@ -126,6 +149,12 @@ export function panZoomCanvas(source, opts = {}) {
 
   const wrap = h('div', { class: 'pz-map' }, canvas);
 
+  // Replaces the drawn source (same size as the current one) and repaints.
+  wrap.setSource = (next) => {
+    source = next;
+    schedule();
+  };
+
   const hint = h('div', { class: 'pz-hint', role: 'status' }, t('hint'));
   function showHint() {
     hint.classList.add('is-visible');
@@ -136,12 +165,23 @@ export function panZoomCanvas(source, opts = {}) {
   // Drag to pan. A press without a move changes nothing.
   wrap.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || e.target.closest('.pz-controls')) return;
+    hover(null);
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, view: { ...view } };
     wrap.setPointerCapture(e.pointerId);
     wrap.classList.add('is-dragging');
   });
   wrap.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag) {
+      if (onHover && !e.target.closest('.pz-controls')) {
+        const { fx, fy } = fractionOf(e);
+        hover({
+          x: Math.min(source.width - 1, Math.floor(view.x + fx * view.w)),
+          y: Math.min(source.height - 1, Math.floor(view.y + fy * view.h)),
+        });
+      }
+      return;
+    }
+    if (e.pointerId !== drag.id) return;
     const cssW = canvas.clientWidth || width;
     const cssH = canvas.clientHeight || width / aspect;
     view = { ...drag.view };
@@ -159,6 +199,7 @@ export function panZoomCanvas(source, opts = {}) {
   };
   wrap.addEventListener('pointerup', endDrag);
   wrap.addEventListener('pointercancel', endDrag);
+  wrap.addEventListener('pointerleave', () => hover(null));
 
   // Wheel: zooms around the pointer with Ctrl or Meta held. Without it, the page scrolls and a hint shows.
   wrap.addEventListener(

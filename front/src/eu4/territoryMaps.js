@@ -17,7 +17,12 @@ const t = makeT({
     hreTitle: 'L’Empire au fil du temps',
     hreAlt: 'Le Saint-Empire en {year}',
     emperor: 'empereur : {name}',
-    hreLegend: 'Les provinces de l’Empire sont colorées selon leur propriétaire ; liseré doré : frontière de l’Empire.',
+    hreLegend:
+      'Les provinces de l’Empire sont colorées selon leur propriétaire ; liseré doré : frontière de l’Empire. ' +
+      'Survoler une province met en évidence son propriétaire sur toutes les cartes.',
+    share: ({ name, hre, total }) =>
+      `${name} : ${fmtNum(hre)} province${Number(hre) > 1 ? 's' : ''} dans l’Empire, ${fmtNum(total)} au total`,
+    absent: ({ name }) => `${name} : absent`,
     panHint: 'Glisser pour se déplacer, Ctrl + molette ou double-clic pour zoomer ; les cartes bougent ensemble.',
   },
   en: {
@@ -28,7 +33,12 @@ const t = makeT({
     hreTitle: 'The Empire over time',
     hreAlt: 'The Holy Roman Empire in {year}',
     emperor: 'emperor: {name}',
-    hreLegend: 'Imperial provinces are coloured by owner; gold edge: border of the Empire.',
+    hreLegend:
+      'Imperial provinces are coloured by owner; gold edge: border of the Empire. ' +
+      'Hover a province to highlight its owner on every map.',
+    share: ({ name, hre, total }) =>
+      `${name}: ${fmtNum(hre)} imperial province${hre === 1 ? '' : 's'}, ${fmtNum(total)} in total`,
+    absent: ({ name }) => `${name}: none`,
     panHint: 'Drag to move, Ctrl + scroll or double-click to zoom; the maps move together.',
   },
 });
@@ -53,6 +63,11 @@ const SHORT_SPAN = 30;
 // imperial provinces whose owner has no map colour.
 const HRE_OUTLINE = [0x5c, 0x4a, 0x00];
 const HRE_FALLBACK = parseHex('#c8a400');
+// Hovered country on the HRE maps: the other land provinces are mixed this share toward white.
+const WHITE = [0xff, 0xff, 0xff];
+const WASH_SHARE = 0.7;
+// Highlighted renders kept per snapshot map (oldest dropped first).
+const HIGHLIGHT_CACHE = 2;
 
 // Computation per country tag, shared by territorySection and territoryStats. A failed computation is dropped.
 const cache = new Map();
@@ -79,6 +94,11 @@ function mix(a, b, share) {
 
 function shade(rgb) {
   return rgb.map((c) => Math.round(c * BORDER_SHADE));
+}
+
+// Colour washed out toward white, for the land provinces that are not the hovered country.
+function washOut(rgb) {
+  return mix(rgb, WHITE, WASH_SHARE);
 }
 
 // Colour of a land province by its owner: another country's province is grey blended with the owner's colour,
@@ -267,11 +287,19 @@ function renderMap(assets, crop, rgbOf, edgeOf) {
   return canvas;
 }
 
-// One map as a pannable figure at the grid's CSS width, with its caption nodes. `initial` is the first view and
-// `sync` the group shared by the maps of the section (see panZoomCanvas).
-function mapFigure(source, alt, caption, { initial, sync }) {
-  const map = panZoomCanvas(source, { initial, width: CANVAS_CSS_WIDTH, alt, sync });
-  return h('figure', { class: 'eu4-territory-figure' }, map, h('figcaption', { class: 'eu4-territory-caption' }, ...caption));
+// One map as a pannable figure at the grid's CSS width, with its caption nodes. `initial` is the first view,
+// `sync` the group shared by the maps of the section (see panZoomCanvas) and `onHover` the pointer callback.
+// Returns { figure, map, detail }: `detail` is an empty span at the end of the caption, for a line about the hover.
+function mapFigure(source, alt, caption, { initial, sync, onHover = null }) {
+  const map = panZoomCanvas(source, { initial, width: CANVAS_CSS_WIDTH, alt, sync, onHover });
+  const detail = h('span', { class: 'eu4-territory-detail' });
+  const figure = h(
+    'figure',
+    { class: 'eu4-territory-figure' },
+    map,
+    h('figcaption', { class: 'eu4-territory-caption' }, ...caption, detail),
+  );
+  return { figure, map, detail };
 }
 
 // Section for the country page: one map per snapshot year, linked. Null when the country never owned land or the assets are missing.
@@ -310,7 +338,7 @@ export async function territorySection(tag, { name, mapColor } = {}) {
       t('alt', { name: label, year: String(snapshot.year) }),
       [h('strong', null, String(snapshot.year)), ' — ', t('provinces', { n: snapshot.count })],
       { initial, sync },
-    );
+    ).figure;
   });
 
   return section(
@@ -451,7 +479,8 @@ export async function hreMapsSection() {
   const { assets, crop, colours, names, emperors } = data;
   const { area, initial } = expandCrop(crop, assets);
   const sync = createSyncGroup();
-  const figures = data.snapshots.map(({ year, flags, count, owners }) => {
+  const entries = data.snapshots.map((snapshot) => {
+    const { year, flags, count, owners } = snapshot;
     const rgbOf = (id) => {
       if (assets.provinces.get(id).kind !== 'land') return WATER;
       const owner = owners.get(id);
@@ -482,12 +511,81 @@ export async function hreMapsSection() {
     const emperor = emperorAt(emperors, year);
     const caption = [h('strong', null, String(year)), ' — ', t('provinces', { n: count })];
     if (emperor) caption.push(' — ', t('emperor', { name: names.get(emperor) || emperor }));
-    return mapFigure(source, t('hreAlt', { year: String(year) }), caption, { initial, sync });
+    const entry = { snapshot, source, rgbOf, edgeOf, highlights: new Map() };
+    const { figure, map, detail } = mapFigure(source, t('hreAlt', { year: String(year) }), caption, {
+      initial,
+      sync,
+      onHover: (point) => hoverMap(entry, point),
+    });
+    Object.assign(entry, { figure, map, detail });
+    return entry;
   });
+
+  // Owner of the land province under a point (source pixels of the map's canvas), or null for water and unowned land.
+  function ownerAtPoint(entry, { x, y }) {
+    const rx = area.x0 + x;
+    const ry = area.y0 + y;
+    if (rx < 0 || ry < 0 || rx >= assets.W || ry >= assets.H) return null;
+    return entry.snapshot.owners.get(assets.ids[ry * assets.W + rx]) ?? null;
+  }
+
+  // Render of a map with the country `tag` kept and the other land provinces washed out (cached per map).
+  function highlightSource(entry, tag) {
+    const cached = entry.highlights.get(tag);
+    if (cached) return cached;
+    const { owners } = entry.snapshot;
+    const canvas = renderMap(
+      assets,
+      area,
+      (id) => {
+        if (assets.provinces.get(id).kind !== 'land') return WATER;
+        const rgb = entry.rgbOf(id);
+        return owners.get(id) === tag ? rgb : washOut(rgb);
+      },
+      entry.edgeOf,
+    );
+    entry.highlights.set(tag, canvas);
+    if (entry.highlights.size > HIGHLIGHT_CACHE) entry.highlights.delete(entry.highlights.keys().next().value);
+    return canvas;
+  }
+
+  // Caption line of a map for the hovered country: its imperial provinces and its total at that year.
+  function detailText(entry, tag) {
+    const { owners, flags } = entry.snapshot;
+    let hre = 0;
+    let total = 0;
+    for (const [id, owner] of owners) {
+      if (owner !== tag) continue;
+      total++;
+      if (flags[id]) hre++;
+    }
+    const name = names.get(tag) || tag;
+    return total ? t('share', { name, hre, total }) : t('absent', { name });
+  }
+
+  // Highlights the country `tag` on every map (null: restores the normal maps). Does nothing when it is already shown.
+  let highlighted = null;
+  function highlight(tag) {
+    if (tag === highlighted) return;
+    highlighted = tag;
+    for (const entry of entries) {
+      if (tag) {
+        entry.map.setSource(highlightSource(entry, tag));
+        entry.detail.textContent = detailText(entry, tag);
+      } else {
+        entry.map.setSource(entry.source);
+        entry.detail.textContent = '';
+      }
+    }
+  }
+
+  function hoverMap(entry, point) {
+    highlight(point ? ownerAtPoint(entry, point) : null);
+  }
 
   return section(
     t('hreTitle'),
-    h('div', { class: 'eu4-territory-grid' }, figures),
+    h('div', { class: 'eu4-territory-grid' }, entries.map((entry) => entry.figure)),
     h('p', { class: 'muted eu4-territory-hint' }, t('panHint')),
     h('p', { class: 'muted' }, t('hreLegend')),
   );
