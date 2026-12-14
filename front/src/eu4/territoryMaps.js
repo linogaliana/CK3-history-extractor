@@ -1,10 +1,11 @@
-// Territory of one country at a few dates: static province maps for the EU4 country pages.
+// Territory of one country at a few dates: province maps (pannable, linked) for the EU4 country pages.
 // Built from the owner history of the political map (mapModel.js), so the map assets are shared with that page.
 
 import './territoryMaps.css';
 import { query } from '../core/db.js';
 import { h, section } from '../core/ui.js';
 import { makeT, fmtNum } from '../core/i18n.js';
+import { createSyncGroup, panZoomCanvas } from '../core/panZoom.js';
 import { N, WATER, parseHex, dateKey, loadAssets, loadOwnerHistory, ownersAt } from './mapModel.js';
 
 const t = makeT({
@@ -17,6 +18,7 @@ const t = makeT({
     hreAlt: 'Le Saint-Empire en {year}',
     emperor: 'empereur : {name}',
     hreLegend: 'Les provinces de l’Empire sont colorées selon leur propriétaire ; liseré doré : frontière de l’Empire.',
+    panHint: 'Glisser pour se déplacer, Ctrl + molette ou double-clic pour zoomer ; les cartes bougent ensemble.',
   },
   en: {
     title: 'Territory over time',
@@ -27,6 +29,7 @@ const t = makeT({
     hreAlt: 'The Holy Roman Empire in {year}',
     emperor: 'emperor: {name}',
     hreLegend: 'Imperial provinces are coloured by owner; gold edge: border of the Empire.',
+    panHint: 'Drag to move, Ctrl + scroll or double-click to zoom; the maps move together.',
   },
 });
 
@@ -40,6 +43,9 @@ const UNOWNED = [0xec, 0xec, 0xec];
 const BORDER_SHADE = 0.6;
 // Crop margin on each side, as a share of the bounding box.
 const CROP_MARGIN = 0.15;
+// Rendered area around the crop, as a share of the crop size on each side, so that users can pan around.
+const AREA_MARGIN = 0.75;
+const MAX_AREA_PIXELS = 4_000_000;
 const CANVAS_CSS_WIDTH = 280;
 // Spans shorter than this many years get two maps (first and last year) instead of four.
 const SHORT_SPAN = 30;
@@ -111,6 +117,34 @@ function boundingCrop(assets, flags) {
   crop.w = crop.x1 - crop.x0 + 1;
   crop.h = crop.y1 - crop.y0 + 1;
   return crop;
+}
+
+// Crop of `crop` expanded by `margin` (a share of its size) on each side, clamped to the raster.
+function expandedBy(crop, assets, margin) {
+  const mx = Math.round(crop.w * margin);
+  const my = Math.round(crop.h * margin);
+  const area = {
+    x0: Math.max(0, crop.x0 - mx),
+    y0: Math.max(0, crop.y0 - my),
+    x1: Math.min(assets.W - 1, crop.x1 + mx),
+    y1: Math.min(assets.H - 1, crop.y1 + my),
+  };
+  area.w = area.x1 - area.x0 + 1;
+  area.h = area.y1 - area.y0 + 1;
+  return area;
+}
+
+// Larger area around the crop, to render once and pan in. The margin is halved while the area exceeds
+// MAX_AREA_PIXELS, down to none (the crop itself). Returns { area, initial }, where initial is the crop in area coordinates.
+function expandCrop(crop, assets) {
+  let margin = AREA_MARGIN;
+  let area = expandedBy(crop, assets, margin);
+  while (area.w * area.h > MAX_AREA_PIXELS && margin > 0) {
+    margin = margin > 1 / 64 ? margin / 2 : 0;
+    area = expandedBy(crop, assets, margin);
+  }
+  const initial = { x: crop.x0 - area.x0, y: crop.y0 - area.y0, w: crop.w, h: crop.h };
+  return { area, initial };
 }
 
 // Owned years and the snapshot maps of one country. Returns null when it never owned a land province.
@@ -233,26 +267,14 @@ function renderMap(assets, crop, rgbOf, edgeOf) {
   return canvas;
 }
 
-// One map as a figure at the grid's CSS width (device pixel ratio included), with its caption nodes.
-function mapFigure(source, alt, caption) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const pixelWidth = Math.round(CANVAS_CSS_WIDTH * dpr);
-  const pixelHeight = Math.round((source.height * pixelWidth) / source.width);
-  const canvas = h('canvas', {
-    class: 'eu4-territory-canvas',
-    width: String(pixelWidth),
-    height: String(pixelHeight),
-    role: 'img',
-    'aria-label': alt,
-  });
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, 0, 0, pixelWidth, pixelHeight);
-  return h('figure', { class: 'eu4-territory-figure' }, canvas, h('figcaption', { class: 'eu4-territory-caption' }, ...caption));
+// One map as a pannable figure at the grid's CSS width, with its caption nodes. `initial` is the first view and
+// `sync` the group shared by the maps of the section (see panZoomCanvas).
+function mapFigure(source, alt, caption, { initial, sync }) {
+  const map = panZoomCanvas(source, { initial, width: CANVAS_CSS_WIDTH, alt, sync });
+  return h('figure', { class: 'eu4-territory-figure' }, map, h('figcaption', { class: 'eu4-territory-caption' }, ...caption));
 }
 
-// Section for the country page: one static map per snapshot year. Null when the country never owned land or the assets are missing.
+// Section for the country page: one map per snapshot year, linked. Null when the country never owned land or the assets are missing.
 export async function territorySection(tag, { name, mapColor } = {}) {
   let data;
   try {
@@ -264,6 +286,8 @@ export async function territorySection(tag, { name, mapColor } = {}) {
   if (!data) return null;
 
   const { assets, colours, crop } = data;
+  const { area, initial } = expandCrop(crop, assets);
+  const sync = createSyncGroup();
   const tagRgb = parseHex(mapColor) ?? parseHex(DEFAULT_COLOUR);
   const borderPacked = pack(shade(tagRgb));
   const label = name || tag;
@@ -273,7 +297,7 @@ export async function territorySection(tag, { name, mapColor } = {}) {
     for (const [id, owner] of owners) if (owner === tag) own[id] = 1;
     const source = renderMap(
       assets,
-      crop,
+      area,
       (id) => {
         if (assets.provinces.get(id).kind !== 'land') return WATER;
         const owner = owners.get(id);
@@ -285,12 +309,14 @@ export async function territorySection(tag, { name, mapColor } = {}) {
       source,
       t('alt', { name: label, year: String(snapshot.year) }),
       [h('strong', null, String(snapshot.year)), ' — ', t('provinces', { n: snapshot.count })],
+      { initial, sync },
     );
   });
 
   return section(
     t('title'),
     h('div', { class: 'eu4-territory-grid' }, figures),
+    h('p', { class: 'muted eu4-territory-hint' }, t('panHint')),
     h('p', { class: 'eu4-territory-link' }, h('a', { href: '#/eu4/map' }, t('seeMap'))),
   );
 }
@@ -423,6 +449,8 @@ export async function hreMapsSection() {
   if (!data) return null;
 
   const { assets, crop, colours, names, emperors } = data;
+  const { area, initial } = expandCrop(crop, assets);
+  const sync = createSyncGroup();
   const figures = data.snapshots.map(({ year, flags, count, owners }) => {
     const rgbOf = (id) => {
       if (assets.provinces.get(id).kind !== 'land') return WATER;
@@ -450,16 +478,17 @@ export async function hreMapsSection() {
       if (ownerCode[l] !== c || ownerCode[r] !== c || ownerCode[u] !== c || ownerCode[d] !== c) return shadeLut[id];
       return 0;
     };
-    const source = renderMap(assets, crop, rgbOf, edgeOf);
+    const source = renderMap(assets, area, rgbOf, edgeOf);
     const emperor = emperorAt(emperors, year);
     const caption = [h('strong', null, String(year)), ' — ', t('provinces', { n: count })];
     if (emperor) caption.push(' — ', t('emperor', { name: names.get(emperor) || emperor }));
-    return mapFigure(source, t('hreAlt', { year: String(year) }), caption);
+    return mapFigure(source, t('hreAlt', { year: String(year) }), caption, { initial, sync });
   });
 
   return section(
     t('hreTitle'),
     h('div', { class: 'eu4-territory-grid' }, figures),
+    h('p', { class: 'muted eu4-territory-hint' }, t('panHint')),
     h('p', { class: 'muted' }, t('hreLegend')),
   );
 }
