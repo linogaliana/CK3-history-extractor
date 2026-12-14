@@ -254,24 +254,24 @@ async function characterAccolades(id) {
   const sid = sqlId(id);
   const [held, owned, epidemics] = await Promise.all([
     tryQuery(
-      `SELECT a.id AS id, a.name AS name, a."primary", a.primary_name AS primary_name, a.acclaimed AS acclaimed, ah.date AS date
+      `SELECT a.*, ah.date AS held_date
        FROM accolade_holders ah
        JOIN accolades a ON a.id = ah.accolade_id
        WHERE ah."character" = ${sid}`,
     ),
-    tryQuery(`SELECT id, name, "primary", primary_name FROM accolades WHERE owner = ${sid}`),
-    tryQuery(`SELECT id, name, type, type_name FROM epidemics WHERE list_contains(characters, ${sid})`),
+    tryQuery(`SELECT * FROM accolades WHERE owner = ${sid}`),
+    tryQuery(`SELECT * FROM epidemics WHERE list_contains(characters, ${sid})`),
   ]);
 
   const heldItems = [...held]
-    .sort((x, y) => dateIndex(x.date) - dateIndex(y.date))
+    .sort((x, y) => dateIndex(x.held_date) - dateIndex(y.held_date))
     .map((r) =>
       h(
         'li',
         null,
         plainLink('accolade', { id: Number(r.id), name: accoladeName(r) }),
         ' — ',
-        ckDate(r.date),
+        ckDate(r.held_date),
         Number(r.acclaimed) === Number(id) ? h('span', { class: 'muted' }, ` ${t('accolades.current')}`) : null,
       ),
     );

@@ -187,7 +187,7 @@ export async function render(root, params) {
       ckDate(p.max_infection_date),
       ckDate(p.recovery_start_date),
       ckDate(p.end_date),
-      p.infection_rate != null ? `${fmtNum(p.infection_rate * 100, { maximumFractionDigits: 1 })} %` : '—',
+      p.infection_rate != null ? `${fmtNum(p.infection_rate, { maximumFractionDigits: 1 })} %` : '—',
     ];
   });
 
